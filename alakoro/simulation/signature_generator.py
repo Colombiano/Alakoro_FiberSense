@@ -21,6 +21,35 @@ from alakoro.processing.fracture_signature_detection import compute_strain_rate
 
 
 class SurveyPhaseType(Enum):
+    """Fases operacionais de um levantamento ou intervenção de poço DFOS.
+
+    Cada membro é definido pela tupla `(pt, en)`, contendo os rótulos legíveis
+    da fase operacional em português e em inglês para relatórios e interface
+    gráfica.
+
+    Membros (12 fases):
+
+    - `BASELINE`: Baseline — condição inicial de referência do poço.
+    - `ANNULUS_BLEED`: Bleed de Ânulo — sangria de pressão do ânulo.
+    - `SHUT_IN`: Shut-In — fechamento do poço.
+    - `PRODUCTION`: Produção — fluxo de fluidos da formação para a superfície.
+    - `PRESSURIZATION`: Pressurização — elevação controlada de pressão.
+    - `WARM_BACK`: Warm-Back — recuperação térmica após injeção/circulação.
+    - `STEP_RATE_TEST`: Step Rate Test — teste de degraus de vazão/pressão.
+    - `INJECTION`: Injeção — injeção de fluido (água, gás ou cimento).
+    - `PERFORATION`: Canhoneio — abertura de comunicação com a formação.
+    - `FRAC_STIMULATION`: Estimulação por Fraturamento — fraturamento hidráulico.
+    - `CEMENTING`: Cimentação — colocação da bainha de cimento.
+    - `RE_CEMENTING`: Recimentação — squeeze ou reparo de cimentação existente.
+
+    Attributes
+    ----------
+    pt : str
+        Rótulo da fase em português.
+    en : str
+        Rótulo da fase em inglês.
+    """
+
     BASELINE = ("Baseline", "Baseline")
     ANNULUS_BLEED = ("Bleed de Ânulo", "Annulus Bleed")
     SHUT_IN = ("Shut-In", "Shut-In")
@@ -40,6 +69,45 @@ class SurveyPhaseType(Enum):
 
 
 class EventSignatureType(Enum):
+    """Tipos de assinaturas canônicas de eventos simulados em poços DFOS.
+
+    Cada membro é definido pela tupla `(code, pt, en)`, contendo o identificador
+    estável em `snake_case` (usado em metadados, serialização e validação), o
+    rótulo em português e o rótulo em inglês. Abrange as **15 assinaturas
+    canônicas originais (M15)** mais a assinatura estendida `FRAC_INTERFERENCE`
+    (CL-09), totalizando **16 assinaturas**.
+
+    Membros (15 canônicas M15 + 1 estendida CL-09):
+
+    - `JOULE_THOMSON` (`"dipolo_thermal_jt"`): Dipolo Térmico Joule-Thomson.
+    - `SLOPE_VELOCITY` (`"slope_velocity_tracking"`): Rastreamento de Inclinação (Velocidade).
+    - `WARM_BACK` (`"warm_back_recovery"`): Recuperação Térmica (Warm-Back).
+    - `VALVE_CHATTER` (`"valve_chatter_multipointing"`): Chatter/Multipointing de Válvula.
+    - `SLUGGING_CYCLE` (`"slugging_cyclic"`): Ciclo de Slugging.
+    - `LEAK_PATH` (`"leak_path_tubing_annulus"`): Caminho de Vazamento Tubing↔Ânulo.
+    - `GLV_BELLOW_RUPTURE` (`"glv_bellow_rupture"`): Fole Furado de Válvula de Gás Lift (GLV).
+    - `PERFORATION_EFFECTIVENESS` (`"perforation_effectiveness"`): Efetividade de Canhoneio.
+    - `FRAC_SCREENOUT` (`"frac_screenout"`): Embuchamento de Fratura (Screen-out).
+    - `FRAC_PROPPANT_DISTRIBUTION` (`"frac_proppant_distribution"`): Distribuição de Propante.
+    - `FRAC_HEIGHT_GROWTH` (`"frac_height_growth"`): Crescimento de Altura de Fratura.
+    - `CEMENT_BOND_EVALUATION` (`"cement_bond_evaluation"`): Avaliação de Cimentação (CBL/VDL).
+    - `RE_CEMENTING_ASSESSMENT` (`"re_cementing_assessment"`): Avaliação de Recimentação.
+    - `CROSSFLOW_ZONAL` (`"crossflow_zonal"`): Fluxo Cruzado Zonal.
+    - `CEMENT_CHANNELING` (`"cement_channeling"`): Canalização de Cimento.
+    - `FRAC_INTERFERENCE` (`"frac_interference"`): Interferência de Fraturamento
+      (Morfologia em Strain, CL-09 — adiciona `strain`, `strain_rate`, `metadata`
+      e `ground_truth` ao dicionário de saída).
+
+    Attributes
+    ----------
+    code : str
+        Código identificador estável da assinatura em `snake_case`.
+    pt : str
+        Rótulo da assinatura em português.
+    en : str
+        Rótulo da assinatura em inglês.
+    """
+
     JOULE_THOMSON = ("dipolo_thermal_jt", "Dipolo Térmico Joule-Thomson", "Joule-Thomson Thermal Dipole")
     SLOPE_VELOCITY = ("slope_velocity_tracking", "Rastreamento de Inclinação (Velocidade)", "Slope Tracking (Velocity)")
     WARM_BACK = ("warm_back_recovery", "Recuperação Térmica (Warm-Back)", "Thermal Recovery (Warm-Back)")
@@ -65,6 +133,42 @@ class EventSignatureType(Enum):
 
 @dataclass
 class WellGeometry:
+    """Geometria espacial do trecho de poço monitorado por fibra óptica.
+
+    Define a grade unidimensional de profundidades MD (*measured depth*) ao longo
+    da qual os canais DFOS são sintetizados. Para `n_channels > 1`, os canais são
+    distribuídos uniformemente entre `depth_top` e `depth_bottom` (inclusive),
+    de modo que o espaçamento real `dx_m` é ditado pelo intervalo e pelo número
+    de canais, e não por `channel_spacing`.
+
+    Attributes
+    ----------
+    depth_top : float
+        Profundidade MD do topo do trecho monitorado (m, `>= 0`; padrão `0.0`).
+    depth_bottom : float
+        Profundidade MD do fundo do trecho monitorado (m, `> depth_top`;
+        padrão `3000.0`).
+    n_channels : int
+        Número de canais espaciais da fibra (inteiro `>= 1`; padrão `3000`).
+    channel_spacing : float
+        Espaçamento nominal entre canais (m, `> 0`; padrão `1.0`). Usado apenas
+        como valor de fallback em `dx_m` quando `n_channels == 1`.
+    depth_array : np.ndarray
+        Vetor `float64` de shape `(n_channels,)` com as profundidades MD dos
+        canais (m), calculado por `np.linspace(depth_top, depth_bottom, n_channels)`.
+    dx_m : float
+        Espaçamento espacial real entre canais consecutivos (m):
+        `(depth_bottom - depth_top) / (n_channels - 1)` para `n_channels > 1`,
+        ou `float(channel_spacing)` para `n_channels == 1`.
+
+    Notes
+    -----
+    O dataclass não valida os atributos em `__post_init__`: intervalos invertidos
+    (`depth_bottom <= depth_top`) ou `n_channels < 1` propagam-se para a grade e
+    podem levantar `ValueError` em `_apply_spatial_gauge` quando o filtro de
+    gauge está ativo (`dx_m <= 0`).
+    """
+
     depth_top: float = 0.0
     depth_bottom: float = 3000.0
     n_channels: int = 3000
@@ -72,6 +176,14 @@ class WellGeometry:
 
     @property
     def depth_array(self) -> np.ndarray:
+        """Vetor 1D `float64` `(n_channels,)` com as profundidades MD dos canais (m).
+
+        Returns
+        -------
+        np.ndarray
+            Profundidades MD em metros (m), de shape `(n_channels,)`, geradas por
+            `np.linspace(depth_top, depth_bottom, n_channels)`.
+        """
         return np.linspace(self.depth_top, self.depth_bottom, self.n_channels)
 
     @property
@@ -80,6 +192,11 @@ class WellGeometry:
 
         Para `n_channels > 1`, corresponde a `(depth_bottom - depth_top) / (n_channels - 1)`,
         coerente com `depth_array`; para `n_channels == 1`, retorna `float(channel_spacing)`.
+
+        Returns
+        -------
+        float
+            Espaçamento espacial real entre canais em metros (m).
         """
         if self.n_channels > 1:
             return (self.depth_bottom - self.depth_top) / (self.n_channels - 1)
@@ -97,21 +214,57 @@ class AcquisitionConfig:
     escala espacial menor que L_G e limitando a resolução espacial efetiva a ≈ L_G
     (Dean et al., 2017; Shragge et al., 2022).
 
-    Atributos
-    ---------
+    Attributes
+    ----------
+    spatial_resolution_m : float
+        Resolução espacial nominal do interrogador (m, `> 0`; padrão `1.0`).
+        Atua como **metadado**: não altera a grade espacial, que é definida por
+        `WellGeometry` (`dx_m`).
+    gauge_length_m : float
+        Comprimento de gauge (*gauge length*, L_G) do interrogador DAS (m, `> 0`;
+        padrão `5.0`, valor típico entre 1 e 15 m em interrogadores comerciais).
+        Define a largura do filtro espacial quando `apply_gauge_filter=True` e a
+        largura da banda de convergência em `generate_frac_interference`.
+    sampling_rate_hz : float
+        Taxa de amostragem temporal nominal do interrogador (Hz, `> 0`; padrão
+        `1000.0`). **Importante:** é apenas metadado do interrogador; a grade
+        temporal efetiva do gerador é construída a partir de `trace_interval_s`,
+        cuja taxa de amostragem efetiva é `1 / trace_interval_s` (0,5 Hz no padrão).
+    trace_interval_s : float
+        Intervalo entre traços temporais consecutivos (s, `> 0`; padrão `2.0` s,
+        correspondendo a taxa efetiva de `0.5` Hz). Define
+        `np.arange(0, duration_s, trace_interval_s)` em `SignatureGenerator.time`.
+    duration_s : float
+        Duração total da aquisição sintética (s, `> 0`; padrão `3600.0` s = 1 h).
     apply_gauge_filter : bool
         Ativa o filtro espacial de gauge no DAS (padrão `False`, preservando
         integralmente os valores legados).
     gauge_filter_kind : str
-        `"boxcar"` (padrão): média móvel física de largura L_G
-        (`scipy.ndimage.uniform_filter1d`); `"gaussian"`: filtro gaussiano com
-        `sigma = gauge_sigma_ratio * gauge_length_m`
-        (`scipy.ndimage.gaussian_filter1d`).
+        Tipo de filtro espacial de gauge: `"boxcar"` (padrão), média móvel física
+        de largura L_G (`scipy.ndimage.uniform_filter1d`, borda reflexiva), ou
+        `"gaussian"`, filtro gaussiano com `sigma = gauge_sigma_ratio * gauge_length_m`
+        (`scipy.ndimage.gaussian_filter1d`, borda reflexiva). Qualquer outro valor
+        levanta `ValueError` quando o filtro está ativo e há sinal DAS não nulo.
     gauge_sigma_ratio : float
-        Razão `sigma / L_G` do filtro gaussiano (padrão `0.5`).
+        Razão adimensional `sigma / L_G` do filtro gaussiano (`> 0`; padrão `0.5`,
+        isto é, `sigma ≈ L_G / 2`). Ignorada quando `gauge_filter_kind == "boxcar"`.
+    n_time_samples : int
+        Número nominal de amostras temporais `int(duration_s / trace_interval_s)`,
+        truncando a parte fracionária (padrão `1800` para 3600 s / 2 s).
 
-    Referências
-    -----------
+    Notes
+    -----
+    A frequência de Nyquist da grade efetiva é `f_N = 1 / (2 * trace_interval_s)`
+    (0,25 Hz para `trace_interval_s = 2.0` s). Oscilações DAS sintéticas com
+    frequência superior a `f_N` sofrem aliasing na grade temporal do gerador,
+    independentemente de `sampling_rate_hz`. Além disso, `SignatureGenerator`
+    calcula `n_t = len(self.time)` via `np.arange`, que pode diferir de
+    `n_time_samples` por erro de ponto flutuante (ex.: `0.3 / 0.1`). Não há
+    validação em `__post_init__`: `trace_interval_s <= 0` causa `ZeroDivisionError`
+    em `n_time_samples` e `duration_s <= 0` produz grade temporal vazia.
+
+    References
+    ----------
     Dean et al. (2017) e Shragge et al. (2022): resolução espacial e efeito do
     comprimento de gauge em medições DAS de campo distribuído.
     """
@@ -127,20 +280,104 @@ class AcquisitionConfig:
 
     @property
     def n_time_samples(self) -> int:
+        """Número nominal de amostras temporais `int(duration_s / trace_interval_s)` (inteiro >= 0).
+
+        Returns
+        -------
+        int
+            Número de amostras temporais nominais (amostras), truncado para
+            inteiro a partir de `duration_s / trace_interval_s`.
+        """
         return int(self.duration_s / self.trace_interval_s)
 
 
 class SignatureGenerator:
-    """Gerador de 15 assinaturas canônicas de poço de petróleo / 
-    Generator of 15 canonical oil well signatures"""
+    """Gerador de 16 assinaturas canônicas de poço de petróleo e gás (15 M15 + fraturamento CL-09).
+
+    Sintetiza respostas DTS (temperatura distribuída) e DAS (deformação acústica
+    distribuída / LF-DAS) sobre uma grade temporal `(n_times,)` e espacial
+    `(n_channels,)`, partindo de um perfil geotérmico linear
+    `T_base(z) = T_SURFACE + T_GRADIENT * z`. Inclui as 15 assinaturas canônicas
+    originais (M15) e `generate_frac_interference` (CL-09), que adiciona campos
+    morfológicos de strain geomecânico.
+
+    Attributes
+    ----------
+    well : WellGeometry
+        Geometria do poço (fornece `n_channels` e `depth_array`).
+    acq : AcquisitionConfig
+        Configuração de aquisição (`duration_s`, `trace_interval_s`, parâmetros
+        de gauge e metadados do interrogador).
+    depth : np.ndarray
+        Vetor 1D `float64` de shape `(n_channels,)` com as profundidades MD (m).
+    time : np.ndarray
+        Vetor 1D `float64` de shape `(n_times,)` com os instantes de aquisição
+        (s), dado por `np.arange(0, acq.duration_s, acq.trace_interval_s)`.
+    n_t : int
+        Número de amostras temporais (`len(time)`).
+    n_z : int
+        Número de canais espaciais (`well.n_channels`).
+
+    Notes
+    -----
+    Convenções de saída dos métodos `generate_*`:
+
+    - `dts` : `np.ndarray` 2D `float64` de shape `(n_times, n_channels)` em °C,
+      sempre com ruído gaussiano aditivo de SNR `SNR_DTS` (25 dB).
+    - `das` : `np.ndarray` 2D `float64` de shape `(n_times, n_channels)` em
+      amplitude sintética / rad equivalente. **Limitação conhecida:** a escala
+      de amplitude **não é calibrada entre geradores** — os fatores de escala
+      variam de `1e-4` a `10.0` conforme o método e não representam uma unidade
+      física única (µε, µε/s ou rad) comparável entre eventos distintos. Quando
+      `apply_gauge_filter=True` e há sinal DAS não nulo, o array passa pelo filtro
+      espacial de L_G antes da adição de ruído (`SNR_DAS` = 20 dB). Se o DAS for
+      identicamente nulo (ex.: assinaturas puramente térmicas), nenhum ruído é
+      adicionado ao DAS.
+    - `signature_type` : `EventSignatureType` correspondente ao evento simulado.
+    - `parameters` : `dict` com os argumentos de entrada e grandezas derivadas;
+      quando o filtro de gauge é aplicado, inclui `gauge_length_m`,
+      `gauge_filter_applied=True` e `gauge_filter_kind`.
+    - `strain` (µε), `strain_rate` (µε/s), `metadata` e `ground_truth`: presentes
+      apenas em `generate_frac_interference` (CL-09), com shape
+      `(n_times, n_channels)` para os arrays 2D.
+
+    Justificativa das constantes físicas e de ruído:
+
+    - `T_GRADIENT = 0.03` °C/m (30 °C/km): gradiente geotérmico típico de bacias
+      sedimentares (faixa usual de 15 a 40 °C/km).
+    - `T_SURFACE = 20.0` °C: temperatura de superfície de referência (média
+      anual típica de clima tropical/subtropical em regiões de exploração).
+    - `SNR_DTS = 25.0` dB e `SNR_DAS = 20.0` dB: razões sinal-ruído nominais de
+      interrogadores DFOS comerciais em fibra bem acoplada (instalação típica
+      em revestimento cimentado ou formação consolidada). O SNR do DAS é menor
+      que o do DTS devido ao acoplamento mecânico fibra–cimento–formação e ao
+      ruído de fase coerente do φ-OTDR. O ruído é branco gaussiano com potência
+      `P_ruido = P_sinal / 10^(SNR_dB / 10)`.
+    """
 
     # Parâmetros físicos padrão / Default physical parameters
-    T_GRADIENT: float = 0.03       # °C/m
-    T_SURFACE: float = 20.0      # °C
-    SNR_DTS: float = 25.0          # dB
-    SNR_DAS: float = 20.0        # dB
+    T_GRADIENT: float = 0.03  # °C/m: gradiente geotérmico típico de bacias sedimentares (~30 °C/km; usual 15–40 °C/km)
+    T_SURFACE: float = 20.0   # °C: temperatura de superfície de referência; T_base(z) = T_SURFACE + T_GRADIENT * z
+    SNR_DTS: float = 25.0     # dB: SNR nominal de interrogador DTS comercial em fibra bem acoplada
+    SNR_DAS: float = 20.0     # dB: SNR nominal de interrogador DAS (φ-OTDR) comercial em fibra bem acoplada
 
     def __init__(self, well: WellGeometry, acq: AcquisitionConfig, seed: Optional[int] = 42):
+        """Inicializa o gerador com a geometria do poço, a aquisição e a semente aleatória.
+
+        Parameters
+        ----------
+        well : WellGeometry
+            Geometria do poço; define `depth_array` (m), `n_channels` e `dx_m`.
+        acq : AcquisitionConfig
+            Configuração de aquisição; `duration_s` (s) e `trace_interval_s` (s)
+            definem a grade temporal efetiva (`self.time`), e `apply_gauge_filter`
+            controla a aplicação do filtro espacial de L_G.
+        seed : int, opcional
+            Semente para o gerador de números pseudoaleatórios local
+            `np.random.default_rng(seed)` (padrão `42`). Torna a geração
+            determinística e isolada do estado global do NumPy; `None` sorteia
+            uma semente aleatória do sistema operacional.
+        """
         self.well = well
         self.acq = acq
         self.depth = well.depth_array
@@ -157,17 +394,57 @@ class SignatureGenerator:
     # ─────────────────────────────────────────────────────────
 
     def _add_noise(self, data: np.ndarray, snr_db: float = 25) -> np.ndarray:
+        """Adiciona ruído branco gaussiano de média zero com SNR especificada em dB.
+
+        A potência do sinal é `P = mean(data**2)`. A potência do ruído é
+        `P_ruido = P / 10**(snr_db / 10)` e o desvio padrão é `sqrt(P_ruido)`,
+        sorteado de `self._rng.normal` com o mesmo shape de `data`.
+
+        Parameters
+        ----------
+        data : np.ndarray
+            Array de entrada (1D, 2D ou N-D), tipicamente `float64`.
+        snr_db : float
+            Razão sinal-ruído em decibéis (dB; padrão `25`). Valores maiores
+            reduzem a variância do ruído.
+
+        Returns
+        -------
+        np.ndarray
+            Cópia de `data` acrescida do ruído gaussiano, com o mesmo shape e
+            dtype promovido a `float64`.
+
+        Notes
+        -----
+        Quando `P <= 0` (sinal identicamente nulo), aplica-se o piso de potência
+        `P = 1e-10` para evitar potência de ruído nula/inválida, gerando um piso
+        de ruído de fundo com variância `1e-10 / 10**(snr_db / 10)`. Em
+        `_finalize`, o DAS só recebe ruído quando já contém ao menos um elemento
+        não nulo, de modo que assinaturas sem resposta DAS permanecem zeradas.
+        """
         signal_power = np.mean(data**2) if np.mean(data**2) > 0 else 1e-10
         noise_power = signal_power / (10**(snr_db/10))
         noise = self._rng.normal(0, np.sqrt(noise_power), data.shape)
         return data + noise
 
     def _init_arrays(self) -> Tuple[np.ndarray, np.ndarray]:
-        """Inicializa arrays DTS e DAS zerados / Initialize zeroed DTS and DAS arrays"""
+        """Inicializa arrays DTS e DAS zerados / Initialize zeroed DTS and DAS arrays.
+
+        Returns
+        -------
+        tuple of np.ndarray
+            Par `(dts, das)` de arrays `float64` zerados com shape `(n_t, n_z)`.
+        """
         return np.zeros((self.n_t, self.n_z)), np.zeros((self.n_t, self.n_z))
 
     def _get_baseline(self) -> np.ndarray:
-        """Retorna perfil de temperatura base geotérmica / Returns geothermal baseline temperature profile"""
+        """Retorna perfil de temperatura base geotérmica / Returns geothermal baseline temperature profile.
+
+        Returns
+        -------
+        np.ndarray
+            Cópia 1D `float64` de shape `(n_z,)` em °C (`T_SURFACE + T_GRADIENT * depth`).
+        """
         return self._baseline_temp.copy()
 
     def _apply_spatial_gauge(self, das: np.ndarray) -> np.ndarray:
@@ -179,12 +456,12 @@ class SignatureGenerator:
         Atua somente no eixo de canais (`axis=1`); nunca altera DTS, `strain` ou
         `strain_rate` e não consome o estado do gerador aleatório.
 
-        Parâmetros
+        Parameters
         ----------
         das : np.ndarray
             Array DAS 2D `(n_t, n_z)` antes da adição de ruído.
 
-        Retorna
+        Returns
         -------
         np.ndarray
             DAS filtrado, ou o próprio `das` (sem cópia) quando o filtro está
@@ -251,6 +528,24 @@ class SignatureGenerator:
 
         Com `apply_gauge_filter=False` (padrão), o fluxo e os valores numéricos
         legados são preservados bit a bit.
+
+        Parameters
+        ----------
+        dts : np.ndarray
+            Array DTS 2D `float64` `(n_t, n_z)` em °C antes do ruído.
+        das : np.ndarray
+            Array DAS 2D `float64` `(n_t, n_z)` em unidade sintética antes do
+            filtro de gauge e do ruído.
+        sig_type : EventSignatureType
+            Tipo de assinatura canônica a registrar no dicionário de saída.
+        parameters : dict
+            Metadados e parâmetros do evento a incluir na saída.
+
+        Returns
+        -------
+        dict
+            Dicionário com chaves `'dts'`, `'das'`, `'signature_type'` e
+            `'parameters'`, com shapes `(n_t, n_z)` em `dts` e `das`.
         """
         dts = self._add_noise(dts, snr_db=self.SNR_DTS)
         tem_sinal_das = bool(np.any(das != 0))
@@ -276,6 +571,63 @@ class SignatureGenerator:
     def generate_joule_thomson(self, interface_depth=1500.0, delta_t_cold=-50.0,
                                 delta_t_hot=30.0, transition_width=15.0,
                                 pressure_event_times=None, das_lf_amplitude=2e-1):
+        """Gera o dipolo térmico de Joule-Thomson associado a eventos de pressão.
+
+        Simula o resfriamento por expansão de gás acima de uma interface de
+        fluido (ex.: contato gás/óleo ou influxo gasoso) e o aquecimento no lado
+        profundo durante transientes de pressão (drawdown/buildup), com transição
+        hiperbólica suave na interface e resposta LF-DAS de baixa frequência.
+
+        Parameters
+        ----------
+        interface_depth : float
+            Profundidade MD da interface de fluido (m; padrão `1500.0`).
+            Fisicamente, deve situar-se dentro de `[depth_top, depth_bottom]`.
+        delta_t_cold : float
+            Variação de temperatura no lado raso (acima da interface) devido à
+            expansão Joule-Thomson (°C; padrão `-50.0`; tipicamente `< 0`).
+        delta_t_hot : float
+            Variação de temperatura no lado profundo (abaixo da interface) (°C;
+            padrão `30.0`; tipicamente `>= 0`).
+        transition_width : float
+            Escala espacial da transição térmica na interface (m, `> 0`; padrão
+            `15.0`). O argumento de `tanh` é `(z - interface_depth) / (w / 2)`,
+            de modo que a largura 10%–90% da transição é `≈ 2,2 * transition_width`.
+        pressure_event_times : list of float, opcional
+            Instantes centrais dos eventos de pressão (s; padrão
+            `[300, 900, 1500, 2100, 2700]`). Cada evento tem envelope gaussiano
+            `exp(-((t - t_ev) / 150)**2)` e atua na janela `|t - t_ev| < 400` s.
+            Se `None`, utiliza a lista padrão.
+        das_lf_amplitude : float
+            Amplitude do sinal DAS de baixa frequência (unidade sintética / rad
+            equivalente, `>= 0`; padrão `2e-1` = 0,2). Escala linearmente tanto
+            a componente oscilatória quanto a componente contínua (DC) do DAS.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.JOULE_THOMSON`) e
+            `'parameters'` (`dict` com `interface_depth_m`, `delta_t_cold_c`,
+            `delta_t_hot_c`, `pressure_events_s` e `das_lf_amplitude`, mais as
+            chaves de gauge quando `apply_gauge_filter=True`).
+
+        Notes
+        -----
+        - O DTS acumula as perturbações de todos os eventos simultaneamente ativos
+          no mesmo instante `t`, sem saturação térmica. No DAS, a atribuição é
+          sobrescrita (`das_data[i, :] = ...`) a cada evento ativo: se dois
+          eventos se sobrepuserem no tempo, apenas o último da lista contribui
+          para o DAS daquele traço.
+        - A oscilação DAS usa frequência fixa de `0.1` Hz e envelope espacial fixo
+          com `sigma_z = 50` m; a componente DC usa fatores fixos `+0.8` (lado
+          frio) e `-0.5` (lado quente). Com `trace_interval_s = 2.0` s, `0.1` Hz
+          é amostrada com 5 pontos por ciclo (abaixo de Nyquist, `0.25` Hz).
+        - `transition_width <= 0` degenera a transição em degrau ou gera `NaN`
+          exatamente em `z == interface_depth` (`0 / 0`). A lista passada em
+          `pressure_event_times` é armazenada por referência em `parameters`.
+        """
         if pressure_event_times is None:
             pressure_event_times = [300, 900, 1500, 2100, 2700]
         dts_data, das_data = self._init_arrays()
@@ -301,6 +653,51 @@ class SignatureGenerator:
     # --- 2. Slope Velocity ---
     def generate_slope_velocity(self, flow_start_depth=1000.0, flow_velocity_ms=0.3,
                                  flow_duration_s=600.0, start_time_s=300.0):
+        """Gera o rastreamento de frente térmica em deslocamento (Slope Velocity).
+
+        Simula um pistão/slug de fluido frio deslocando-se verticalmente a
+        velocidade constante ao longo do poço; a inclinação da anomalia térmica
+        no diagrama profundidade × tempo (`dz/dt`) permite estimar a velocidade
+        de fluxo no poço.
+
+        Parameters
+        ----------
+        flow_start_depth : float
+            Profundidade MD inicial da frente de fluxo em `start_time_s` (m;
+            padrão `1000.0`). Fisicamente dentro de `[depth_top, depth_bottom]`.
+        flow_velocity_ms : float
+            Velocidade vertical da frente de fluxo (m/s; padrão `0.3` m/s).
+            Valores positivos indicam deslocamento descendente (para maiores
+            profundidades); valores negativos indicam deslocamento ascendente.
+        flow_duration_s : float
+            Duração da janela de fluxo ativo (s, `>= 0`; padrão `600.0` s).
+        start_time_s : float
+            Instante inicial do evento de fluxo (s, `>= 0`; padrão `300.0` s).
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.SLOPE_VELOCITY`) e
+            `'parameters'` (`dict` com `flow_start_depth_m`, `flow_velocity_ms`,
+            `flow_duration_s` e `start_time_s`, mais as chaves de gauge quando
+            aplicável).
+
+        Notes
+        -----
+        - O resfriamento térmico tem amplitude fixa de `-50.0` °C e largura
+          espacial fixa `sigma_z = 50` m, sem parâmetros de configuração. A frente
+          não sofre reflexão nem truncamento ao ultrapassar `depth_bottom`: o
+          envelope gaussiano simplesmente se desloca para fora da grade.
+        - **Limitação de aliasing no DAS:** o DAS usa amplitude fixa `5e-4`,
+          envelope `sigma_z = 30` m e oscilação fixa de `2` Hz. Com o padrão
+          `trace_interval_s = 2.0` s (taxa efetiva `0.5` Hz, Nyquist `0.25` Hz) e
+          `start_time_s = 300.0` s, `sin(2π * 2 * elapsed)` degenera para resíduos
+          de ponto flutuante (`~1e-16`), tornando o DAS fisicamente nulo nessa
+          grade. Para observar o DAS de `2` Hz sem aliasing, utilize
+          `trace_interval_s <= 0.2` s.
+        """
         dts_data, das_data = self._init_arrays()
 
         for i, t in enumerate(self.time):
@@ -322,6 +719,54 @@ class SignatureGenerator:
     # --- 3. Warm-Back ---
     def generate_warm_back(self, injection_depths=None, injection_temp_delta=-60.0,
                             warm_back_tau_s=1800.0, injection_start_s=300.0, injection_duration_s=600.0):
+        """Gera a recuperação térmica (warm-back) após injeção de fluido frio.
+
+        Simula o resfriamento do poço durante a injeção em zonas permeáveis e a
+        subsequente recuperação exponencial da temperatura em direção ao perfil
+        geotérmico de equilíbrio após o cessamento da injeção.
+
+        Parameters
+        ----------
+        injection_depths : list of float, opcional
+            Profundidades MD dos pontos de injeção/perda de fluido frio (m;
+            padrão `[1200.0, 1500.0, 1800.0]`). Cada ponto gera um resfriamento
+            gaussiano com largura fixa `sigma_z = 30` m. Se `None`, usa o padrão.
+        injection_temp_delta : float
+            Variação de temperatura durante a injeção ativa (°C; padrão `-60.0`,
+            tipicamente `< 0` para fluido de injeção mais frio que a formação).
+        warm_back_tau_s : float
+            Constante de tempo da recuperação térmica exponencial (s, `> 0`;
+            padrão `1800.0` s = 30 min). Define `recovery = 1 - exp(-t_pos / tau)`;
+            a recuperação atinge ~63% em `tau` e ~95% em `3 * tau`.
+        injection_start_s : float
+            Instante de início da injeção (s, `>= 0`; padrão `300.0` s).
+        injection_duration_s : float
+            Duração da injeção ativa (s, `>= 0`; padrão `600.0` s = 10 min).
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.WARM_BACK`) e `'parameters'`
+            (`dict` com `injection_depths_m`, `injection_temp_delta_c` e
+            `warm_back_tau_s`, mais as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - Durante a injeção (`injection_start_s <= t < injection_start_s +
+          injection_duration_s`), o resfriamento é constante (sem rampa de
+          entrada); a recuperação exponencial inicia-se somente após o fim da
+          injeção. Com `warm_back_tau_s <= 0`, ocorre divisão por zero ou
+          recuperação instantânea.
+        - **Limitação do DAS:** o DAS não acompanha a dinâmica térmica do
+          warm-back: para todo `t >= injection_start_s` (incluindo a fase de
+          recuperação), gera senoide fixa de `0.05` Hz com amplitude `5e-3` e
+          envelope espacial fixo centrado em `1500` m (`sigma_z = 200` m),
+          independentemente de `injection_depths`.
+        - `injection_start_s` e `injection_duration_s` **não** são incluídos no
+          dicionário `parameters` retornado.
+        """
         if injection_depths is None:
             injection_depths = [1200.0, 1500.0, 1800.0]
         dts_data, das_data = self._init_arrays()
@@ -353,6 +798,56 @@ class SignatureGenerator:
     # --- 4. Valve Chatter ---
     def generate_valve_chatter(self, valve_depth=1400.0, chatter_frequency_hz=0.5,
                                 multipointing_cycle_min=30.0, n_cycles=8, start_time_s=600.0):
+        """Gera chatter/multipointing de válvula de gás lift (GLV).
+
+        Simula a vibração mecânica de alta frequência do obturador de uma válvula
+        de gás lift durante a fase aberta de ciclos intermitentes (multipointing),
+        gerando resposta DAS localizada na válvula e aquecimento térmico por
+        expansão de gás.
+
+        Parameters
+        ----------
+        valve_depth : float
+            Profundidade MD da válvula (m; padrão `1400.0`). Fisicamente dentro
+            de `[depth_top, depth_bottom]`.
+        chatter_frequency_hz : float
+            Frequência da oscilação de chatter da válvula (Hz, `> 0`; padrão
+            `0.5` Hz). Deve ser `< 1 / (2 * trace_interval_s)` para evitar
+            aliasing na grade temporal efetiva.
+        multipointing_cycle_min : float
+            Período do ciclo de multipointing (min, `> 0`; padrão `30.0` min =
+            1800 s). A válvula permanece ativa nos primeiros 30% de cada ciclo.
+        n_cycles : int
+            Número nominal de ciclos (inteiro `>= 1`; padrão `8`). **Limitação:**
+            é apenas informativo/registrado em `parameters` — **não limita** o
+            loop temporal nem encerra o sinal após `n_cycles` ciclos.
+        start_time_s : float
+            Instante de início dos ciclos (s, `>= 0`; padrão `600.0` s).
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.VALVE_CHATTER`) e
+            `'parameters'` (`dict` com `valve_depth_m`, `chatter_frequency_hz`,
+            `multipointing_cycle_min` e `n_cycles`, mais as chaves de gauge quando
+            aplicável).
+
+        Notes
+        -----
+        - **Periocidade na duração total:** `n_cycles` não interrompe a geração;
+          o sinal repete-se periodicamente até o fim de `acq.duration_s`.
+        - **Aliasing com o padrão de 2 s:** com `chatter_frequency_hz = 0.5` Hz e
+          `trace_interval_s = 2.0` s (taxa efetiva `0.5` Hz, Nyquist `0.25` Hz), a
+          frequência de chatter coincide com a taxa de amostragem, fazendo com que
+          `sin(2π * 0.5 * elapsed)` seja nulo (resíduo `~1e-15`) nos traços de
+          tempo par (`elapsed` múltiplo de 2 s). Para resolver o chatter sem
+          aliasing, use `trace_interval_s < 1.0` s (ex.: `0.1` s).
+        - Constantes fixas no modelo: fase ativa de 30% do ciclo com envelope
+          `sin(π * fase / 0.3)`, DAS com amplitude `5e-3` e `sigma_z = 5` m, e
+          aquecimento térmico de até `+20.0` °C com `sigma_z = 10` m.
+        """
         dts_data, das_data = self._init_arrays()
 
         for i, t in enumerate(self.time):
@@ -376,6 +871,49 @@ class SignatureGenerator:
     # --- 5. Slugging Cycle ---
     def generate_slugging_cycle(self, slug_period_min=27.5, slug_depth_range=(1000.0, 2000.0),
                                  start_time_s=300.0, n_cycles=8):
+        """Gera o ciclo periódico de slugging em trecho de produção bifásica.
+
+        Simula flutuações cíclicas de pressão e temperatura causadas pela
+        alternância de slugs de líquido e gás em um intervalo produtor, com
+        defasagem de fase que aumenta com a profundidade (propagação do slug).
+
+        Parameters
+        ----------
+        slug_period_min : float
+            Período do ciclo de slugging (min, `> 0`; padrão `27.5` min = 1650 s;
+            ciclos típicos de slugging severo variam de ~5 a 60 min).
+        slug_depth_range : tuple of float
+            Par `(z_topo, z_fundo)` delimitando o trecho afetado pelo slugging
+            (m; padrão `(1000.0, 2000.0)`). Fora desse intervalo, o DTS permanece
+            no baseline geotérmico e o DAS é nulo.
+        start_time_s : float
+            Instante de início do slugging (s, `>= 0`; padrão `300.0` s).
+        n_cycles : int
+            Número nominal de ciclos (inteiro `>= 1`; padrão `8`). **Limitação:**
+            parâmetro meramente informativo — **não limita** o loop temporal nem
+            o número de ciclos sintetizados.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.SLUGGING_CYCLE`) e
+            `'parameters'` (`dict` com `slug_period_min`, `slug_depth_range_m` e
+            `n_cycles`, mais as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - **Periocidade na duração total:** assim como em `generate_valve_chatter`,
+          `n_cycles` não encerra o sinal; a oscilação periódica persiste durante
+          toda `acq.duration_s` após `start_time_s`.
+        - Constantes fixas: amplitude térmica senoidal de `30.0` °C com defasagem
+          espacial linear `sin(fase - z / 100)` (comprimento de onda espacial
+          `2π * 100 ≈ 628` m) e DAS de amplitude `5e-4` modulado espacialmente por
+          `sin(2π * 0.1 * z / depth_bottom)`. Se `well.depth_bottom == 0`, ocorre
+          divisão por zero no cálculo do DAS.
+        - `start_time_s` não é registrado no dicionário `parameters`.
+        """
         dts_data, das_data = self._init_arrays()
 
         for i, t in enumerate(self.time):
@@ -401,6 +939,48 @@ class SignatureGenerator:
     # --- 6. Leak Path ---
     def generate_leak_path(self, leak_depth=1914.0, leak_strength=30.0,
                             bleed_start_s=300.0, bleed_duration_s=900.0):
+        """Gera o caminho de vazamento entre tubing e ânulo durante bleed.
+
+        Simula a comunicação indevida entre a coluna de produção e o ânulo
+        durante uma operação de sangria (bleed), produzindo anomalia térmica
+        progressiva no ponto de vazamento e resposta DAS crescente com o volume
+        de fluido deslocado.
+
+        Parameters
+        ----------
+        leak_depth : float
+            Profundidade MD do ponto de vazamento (m; padrão `1914.0`).
+            Fisicamente dentro de `[depth_top, depth_bottom]`.
+        leak_strength : float
+            Amplitude máxima da anomalia térmica ao final do bleed (°C; padrão
+            `30.0`). Valores positivos representam aquecimento (fluido quente do
+            tubing para o ânulo) e negativos representam resfriamento.
+        bleed_start_s : float
+            Instante de início do bleed de ânulo (s, `>= 0`; padrão `300.0` s).
+        bleed_duration_s : float
+            Duração do bleed (s, `> 0`; padrão `900.0` s = 15 min). Define a
+            rampa linear `progress = (t - bleed_start_s) / bleed_duration_s`.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.LEAK_PATH`) e `'parameters'`
+            (`dict` com `leak_depth_m`, `leak_strength_c` e `bleed_duration_s`,
+            mais as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - A anomalia térmica cresce linearmente com `progress` (envelope espacial
+          fixo `sigma_z = 20` m) e **cessa abruptamente** ao final de
+          `bleed_duration_s`: não há fase de relaxamento/warm-back pós-bleed.
+        - O DAS é uma função puramente espacial modulada por `progress`
+          (`5e-4 * progress * sin(2π * 3 * z / depth_bottom)` com `sigma_z = 15` m),
+          sem conteúdo espectral temporal de jato turbulento. Com
+          `well.depth_bottom == 0`, ocorre divisão por zero.
+        - `bleed_start_s` não é incluído no dicionário `parameters` retornado.
+        """
         dts_data, das_data = self._init_arrays()
 
         for i, t in enumerate(self.time):
@@ -420,6 +1000,60 @@ class SignatureGenerator:
     def generate_glv_bellow_rupture(self, valve_depth=1400.0, n_valves=5,
                                      rupture_valve_idx=2, start_time_s=0.0,
                                      rupture_duration_s=300.0):
+        """Gera a ruptura de fole (bellow) em válvula de gás lift (GLV).
+
+        Simula a operação cíclica de uma mandrilha de válvulas de gás lift e a
+        perda de estanqueidade do fole de uma válvula específica: após
+        `rupture_duration_s`, a válvula rompida deixa de injetar gás e sua
+        assinatura cessa, enquanto as demais válvulas continuam ciclando.
+
+        Parameters
+        ----------
+        valve_depth : float
+            Profundidade MD da válvula mais rasa, de índice 0 (m; padrão
+            `1400.0`). As demais válvulas são posicionadas com espaçamento fixo
+            de `50.0` m (`valve_depth + 50 * i`).
+        n_valves : int
+            Número total de válvulas na mandrilha (inteiro `>= 1`; padrão `5`).
+        rupture_valve_idx : int
+            Índice baseado em zero da válvula com fole furado (inteiro em
+            `[0, n_valves - 1]`; padrão `2`, ou seja, 3ª válvula em `1500.0` m).
+            Índices fora dos limites levantam `IndexError` ao montar `parameters`.
+        start_time_s : float
+            Instante inicial do ciclo de injeção de gás (s, `>= 0`; padrão `0.0` s).
+        rupture_duration_s : float
+            Tempo de operação normal antes da ruptura do fole (s, `>= 0`; padrão
+            `300.0` s). Para `elapsed > rupture_duration_s`, a válvula rompida é
+            desativada.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.GLV_BELLOW_RUPTURE`) e
+            `'parameters'` (`dict` com `valve_depth_m`, `n_valves`,
+            `rupture_valve_idx`, `rupture_valve_depth_m`, `rupture_duration_s` e
+            `valve_depths_m`, mais as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - Ciclo de multipointing fixo em `30.0` min com fase ativa de 30%
+          (envelope `sin(π * fase / 0.3)`), aquecimento térmico de até `+30.0` °C
+          (`sigma_z = 10` m) e DAS acumulado (`+=`) por válvula.
+        - **Chatter limitado a `0.3` Hz:** a frequência do chatter é fixa em
+          `0.3` Hz (não configurável) para evitar aliasing exato com
+          `trace_interval_s = 2.0` s — `0.5` Hz seria sempre nulo nas amostras de
+          tempo par, pois coincide com a taxa efetiva `1 / dt = 0.5` Hz. Ainda
+          assim, `0.3` Hz supera a frequência de Nyquist (`0.25` Hz em `dt = 2` s)
+          e aliasa para `0.2` Hz na grade padrão; para resolvê-la sem aliasing,
+          use `trace_interval_s < 1 / 0.6 ≈ 1.67` s.
+        - **Amplitude DAS não calibrada:** cada válvula ativa contribui com
+          amplitude `10.0` (muito maior que os `1e-4`–`5e-3` de outros geradores)
+          propositalmente para destacar o sinal sobre o ruído de 20 dB. Não
+          compare amplitudes DAS deste método diretamente com outros eventos.
+        - `start_time_s` não é registrado em `parameters`.
+        """
         dts_data, das_data = self._init_arrays()
         valve_spacing = 50.0
         valve_depths = [valve_depth + i * valve_spacing for i in range(n_valves)]
@@ -454,6 +1088,62 @@ class SignatureGenerator:
     # --- 8. Perforation Effectiveness ---
     def generate_perforation_effectiveness(self, perf_depths=None, effective_perfs=None,
                                             shot_density_spm=6.0, start_time_s=300.0, flow_duration_s=1800.0):
+        """Gera a avaliação de efetividade de canhoneio em intervalos produtores/injetores.
+
+        Compara o perfil térmico e acústico de intervalos canhoneados efetivos
+        (fluxo distribuído uniformemente ao longo do intervalo) com intervalos
+        inefetivos/parcialmente entupidos (fluxo concentrado em poucos canais
+        abertos associados a tiros de canhoneio).
+
+        Parameters
+        ----------
+        perf_depths : list of tuple of float, opcional
+            Lista de intervalos `(z_top, z_bottom)` de canhoneio (m; padrão
+            `[(1500.0, 1520.0), (1600.0, 1620.0)]`). Requer `z_bottom > z_top`
+            para evitar divisão por zero no DAS dos intervalos efetivos.
+        effective_perfs : list of bool, opcional
+            Indica se cada intervalo correspondente em `perf_depths` é efetivo
+            (`True`) ou inefetivo/entupido (`False`); padrão `[True, False]`.
+        shot_density_spm : float
+            Densidade de tiros de canhoneio (tiros/m — *shots per meter*;
+            padrão `6.0` tiros/m; faixa típica de campo de 4 a 16 tiros/m).
+            Utilizada **somente** nos intervalos com `is_effective=False` para
+            estimar o número de canais abertos (`n_open = max(1, n_shots // 3)`).
+        start_time_s : float
+            Instante de início do fluxo (s, `>= 0`; padrão `300.0` s).
+        flow_duration_s : float
+            Duração do fluxo (s, `> 0`; padrão `1800.0` s = 30 min). Define a
+            rampa linear `progress = (t - start_time_s) / flow_duration_s`.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.PERFORATION_EFFECTIVENESS`) e
+            `'parameters'` (`dict` com `perf_depths_m`, `effective_perfs`,
+            `shot_density_spm` e `flow_duration_s`, mais as chaves de gauge quando
+            aplicável).
+
+        Notes
+        -----
+        - **Conversão fixa `0.3048` m/ft (limitação legada):** o código calcula
+          `n_shots = int((z_bottom - z_top) * shot_density_spm / 0.3048)`. Como
+          o comprimento já está em metros e `shot_density_spm` já é dada em
+          tiros/m, dividir por `0.3048` m/ft aplica indevidamente um fator de
+          conversão pé–metro, inflando `n_shots` em `1 / 0.3048 ≈ 3,281` vezes
+          (ex.: 20 m a 6 tiros/m dariam 120 tiros, mas o código obtém `393` tiros
+          e `131` canais abertos). O comportamento numérico é preservado por
+          compatibilidade com os testes legados.
+        - Nos intervalos efetivos, o resfriamento atinge `-30.0` °C e o DAS usa
+          oscilação espacial `sin(2π * 0.05 * z / (z_bottom - z_top))` (sem
+          oscilação temporal); nos inefetivos, cada canal aberto gera resfriamento
+          gaussiano de até `-60.0` °C (`sigma_z = 2` m) e DAS de `5e-4` a `0.1` Hz.
+        - As listas são percorridas com `zip`: o número de intervalos simulados é
+          `min(len(perf_depths), len(effective_perfs))`. `start_time_s` não é salvo
+          em `parameters`, e as anomalias desaparecem abruptamente após
+          `flow_duration_s` (sem warm-back).
+        """
         if perf_depths is None:
             perf_depths = [(1500.0, 1520.0), (1600.0, 1620.0)]
         if effective_perfs is None:
@@ -487,6 +1177,60 @@ class SignatureGenerator:
     # --- 9. Frac Screen-out ---
     def generate_frac_screenout(self, perf_depth=2000.0, frac_half_length_m=100.0,
                                  screenout_time_s=1800.0, start_time_s=300.0, injection_rate_bpm=10.0):
+        """Gera o embuchamento de fratura (screen-out) durante estimulação hidráulica.
+
+        Simula a propagação inicial da fratura seguida de um *screen-out*
+        (ponte de propante próxima ao poço), caracterizado pela mudança do
+        resfriamento ao longo da fratura para aquecimento localizado por atrito
+        e picos acústicos de alta amplitude junto ao canhoneio.
+
+        Parameters
+        ----------
+        perf_depth : float
+            Profundidade MD do canhoneio (m; padrão `2000.0`). Origem da fratura
+            e centro da anomalia pós-screen-out.
+        frac_half_length_m : float
+            Semi-comprimento máximo da fratura (m, `>= 0`; padrão `100.0`).
+        screenout_time_s : float
+            Tempo decorrido desde `start_time_s` até a ocorrência do screen-out
+            (s, `> 0`; padrão `1800.0` s = 30 min).
+        start_time_s : float
+            Instante de início da injeção de fluido de fraturamento (s, `>= 0`;
+            padrão `300.0` s).
+        injection_rate_bpm : float
+            Vazão de injeção de fluido (bbl/min — barris por minuto; padrão
+            `10.0` bbl/min; faixa típica de fraturamento de 5 a 60 bbl/min).
+            **Limitação:** atua apenas como metadado em `parameters`, sem alterar
+            a velocidade de propagação nem as amplitudes térmicas/DAS.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.FRAC_SCREENOUT`) e
+            `'parameters'` (`dict` com `perf_depth_m`, `frac_half_length_m`,
+            `screenout_time_s` e `injection_rate_bpm`, mais as chaves de gauge
+            quando aplicável).
+
+        Notes
+        -----
+        - Antes do screen-out, a ponta da fratura avança unidirecionalmente para
+          profundidades maiores a `0.05` m/s fixo (`min(0.05 * elapsed,
+          frac_half_length_m)`), com resfriamento de `-30.0` °C (`sigma_z = 30` m)
+          e ruído DAS branco `1e-4 * N(0, 1)` na zona fracturada.
+        - Após o screen-out, a zona afetada estende-se fixamente por `±20` m além
+          de `[perf_depth, perf_depth + frac_half_length_m]`, com aquecimento de
+          até `+40.0` °C (`tau = 60` s, `sigma_z = 50` m).
+        - **Aliasing no DAS pós-screen-out:** o DAS usa oscilações fixas de `5` Hz
+          e, nos primeiros 60 s pós-screen-out, um transiente de `50` Hz com
+          decaimento `exp(-t / 10)`. Com `trace_interval_s = 2.0` s e
+          `screenout_time_s = 1800.0` s (Nyquist `0.25` Hz), ambas as senoides
+          degeneram para zero numérico (`~1e-15`); assim, na grade padrão, o DAS
+          pós-screen-out fica essencialmente nulo. Use `trace_interval_s < 0.01` s
+          para resolver o transiente de `50` Hz.
+        - `start_time_s` não é salvo em `parameters`.
+        """
         dts_data, das_data = self._init_arrays()
         baseline = self._get_baseline()
 
@@ -516,6 +1260,63 @@ class SignatureGenerator:
     # --- 10. Frac Proppant Distribution ---
     def generate_frac_proppant_distribution(self, perf_depth=2000.0, frac_height_m=50.0,
                                                proppant_stages=None, start_time_s=300.0, stage_duration_s=300.0):
+        """Gera a distribuição de propante ao longo de estágios de fraturamento.
+
+        Simula a sequência de estágios de injeção (pad, estágios com concentração
+        crescente de propante e flush), refletindo a variação de altura efetiva
+        e o resfriamento térmico proporcional à concentração de propante em cada
+        estágio.
+
+        Parameters
+        ----------
+        perf_depth : float
+            Profundidade MD de referência do canhoneio (m; padrão `2000.0`).
+            Centro da janela vertical da fratura antes do deslocamento `depth_bias`.
+        frac_height_m : float
+            Altura total da fratura em cada estágio (m, `> 0`; padrão `50.0`),
+            definindo a janela `[perf_depth - H/2 + bias, perf_depth + H/2 + bias]`.
+        proppant_stages : list of dict, opcional
+            Sequência de estágios de injeção. Cada dicionário deve conter:
+
+            - `'name'` (`str`): rótulo do estágio (ex.: `'Pad'`, `'Stage_1'`).
+            - `'concentration_ppg'` (`float`): concentração de propante em lb/gal
+              (*pounds per gallon*, `>= 0`; padrão de 0 a 3 ppg nos estágios).
+            - `'depth_bias'` (`float`): deslocamento vertical da janela de altura
+              (m; valores negativos deslocam para cima, positivos para baixo).
+
+            Padrão: `Pad` (0 ppg, 0 m), `Stage_1` (1 ppg, -10 m), `Stage_2`
+            (2 ppg, +5 m), `Stage_3` (3 ppg, -5 m) e `Flush` (0 ppg, 0 m).
+        start_time_s : float
+            Instante de início da injeção (s, `>= 0`; padrão `300.0` s).
+        stage_duration_s : float
+            Duração de cada estágio (s, `> 0`; padrão `300.0` s = 5 min).
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.FRAC_PROPPANT_DISTRIBUTION`) e
+            `'parameters'` (`dict` com `perf_depth_m`, `frac_height_m`,
+            `proppant_stages` e `stage_duration_s`, mais as chaves de gauge quando
+            aplicável).
+
+        Notes
+        -----
+        - A concentração `concentration_ppg` (lb/gal) é usada como fator de escala
+          adimensional no resfriamento (`-15 * progress * (1 + 0.5 * ppg)` °C) e
+          no ruído DAS (`2e-4 * ppg * N(0, 1)` quando `ppg > 0`); não há modelo
+          físico de assentamento gravitacional (*proppant settling*) ou formação
+          de leito de propante. `depth_bias` apenas translada rigidamente a janela
+          de altura, sem modelar crescimento assimétrico.
+        - Nos primeiros 10% de cada estágio (`stage_progress < 0.1`), adiciona-se
+          um marcador térmico fixo de `+5.0` °C (`sigma_z = 3` m) 20 m acima do
+          topo base da fratura (`perf_depth - frac_height_m / 2 - 20`), sem aplicar
+          `depth_bias` ao marcador.
+        - Após o último estágio (`elapsed >= len(proppant_stages) * stage_duration_s`),
+          DTS e DAS retornam ao baseline/zero. Dicionários de estágio sem as três
+          chaves levantam `KeyError`, e `start_time_s` não é salvo em `parameters`.
+        """
         if proppant_stages is None:
             proppant_stages = [
                 {'name': 'Pad', 'concentration_ppg': 0, 'depth_bias': 0},
@@ -555,6 +1356,61 @@ class SignatureGenerator:
     def generate_frac_height_growth(self, perf_depth=2000.0, target_height_m=80.0,
                                      actual_height_m=120.0, barrier_depth=2050.0,
                                      start_time_s=300.0, injection_duration_s=1800.0):
+        """Gera o crescimento vertical de altura de fratura durante a injeção.
+
+        Simula a expansão progressiva da altura da fratura em relação à altura
+        projetada (alvo), destacando o crescimento fora da zona-alvo (*out-of-zone
+        growth*) e os eventos acústicos associados à ruptura na zona de excesso.
+
+        Parameters
+        ----------
+        perf_depth : float
+            Profundidade MD do canhoneio (m; padrão `2000.0`). Centro de
+            simetria das alturas alvo e real.
+        target_height_m : float
+            Altura de fratura projetada/desejada (m, `> 0`; padrão `80.0` m),
+            delimitando a janela `[perf_depth - H_alvo/2, perf_depth + H_alvo/2]`.
+        actual_height_m : float
+            Altura de fratura real ao final da injeção (m, `> 0`; padrão
+            `120.0` m). Cresce linearmente com `progress = elapsed / injection_duration_s`,
+            de forma simétrica para cima e para baixo a partir de `perf_depth`.
+        barrier_depth : float
+            Profundidade MD nominal de uma barreira geomecânica (m; padrão
+            `2050.0`). **Limitação:** parâmetro **apenas informativo** — é salvo
+            em `parameters['barrier_depth_m']`, mas não restringe nem altera o
+            crescimento vertical da fratura no cálculo.
+        start_time_s : float
+            Instante de início da injeção (s, `>= 0`; padrão `300.0` s).
+        injection_duration_s : float
+            Duração da injeção (s, `> 0`; padrão `1800.0` s = 30 min).
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.FRAC_HEIGHT_GROWTH`) e
+            `'parameters'` (`dict` com `perf_depth_m`, `target_height_m`,
+            `actual_height_m`, `barrier_depth_m` e `injection_duration_s`, mais
+            as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - A zona-alvo recebe resfriamento linear de até `-20.0` °C; o excesso de
+          altura (`z_excess`, faixas entre a altura real e a alvo) recebe
+          resfriamento de até `-8.0 * 0.5 = -4.0` °C. O crescimento é sempre
+          simétrico em torno de `perf_depth` e atravessa `barrier_depth` sem
+          impedimento.
+        - **Eventos DAS e aliasing:** somente para `progress > 0.5`, sorteiam-se
+          `int(5 * progress)` eventos por traço (de 1 a 4) na máscara `z_excess`
+          (ou em `perf_depth` se `z_excess` estiver vazio, embora `actual_height_m
+          <= target_height_m` não gere excesso), com envelope `sigma_z = 5` m,
+          amplitude `2e-4` e frequência aleatória uniforme entre `10` e `100` Hz.
+          Com `trace_interval_s = 2.0` s (Nyquist `0.25` Hz), essas oscilações
+          sofrem forte aliasing na grade padrão.
+        - `start_time_s` não é salvo em `parameters`, e as anomalias térmicas
+          cessam abruptamente ao fim de `injection_duration_s`.
+        """
         dts_data, das_data = self._init_arrays()
         baseline = self._get_baseline()
 
@@ -589,6 +1445,68 @@ class SignatureGenerator:
                                          cement_quality=None,
                                          start_time_s=300.0,
                                          evaluation_duration_s=600.0):
+        """Gera a avaliação de aderência de cimentação (CBL/VDL ou equivalente térmico).
+
+        Simula um perfil de qualidade de cimentação ao longo do revestimento,
+        distinguindo trechos bem cimentados, aderência moderada e microcanais de
+        cimento deficiente que permitem migração de fluidos e ruído acústico.
+
+        Parameters
+        ----------
+        casing_depths : list of tuple of float, opcional
+            Intervalos de revestimento `(z_top, z_bottom)` (m; padrão
+            `[(500.0, 3000.0)]`). **Limitação:** atua apenas como metadado em
+            `parameters['casing_depths_m']`; não restringe espacialmente o
+            cálculo, que é governado por `cement_quality`.
+        cement_quality : list of dict, opcional
+            Lista de zonas de cimentação. Cada dicionário contém:
+
+            - `'depth_range'` (`tuple` de `float`): intervalo `(z_top, z_bottom)`
+              em metros (m).
+            - `'quality'` (`float`): índice adimensional de qualidade da
+              cimentação em `[0, 1]` (`1` = aderência perfeita; `0` = ausência
+              de cimento).
+
+            Padrão: cinco zonas de 500 m entre 500 e 3000 m com qualidades
+            `0.9`, `0.7`, `0.3`, `0.8` e `0.2`.
+        start_time_s : float
+            Instante de início da avaliação (s, `>= 0`; padrão `300.0` s).
+        evaluation_duration_s : float
+            Duração da avaliação (s, `> 0`; padrão `600.0` s = 10 min). Define a
+            rampa temporal `progress = (t - start_time_s) / evaluation_duration_s`.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.CEMENT_BOND_EVALUATION`) e
+            `'parameters'` (`dict` com `casing_depths_m`, `cement_quality` e
+            `evaluation_duration_s`, mais as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - Classificação fixa de qualidade:
+
+          - `quality > 0.7`: cimentação boa, sem anomalia (`pass`).
+          - `0.4 < quality <= 0.7`: aderência moderada, com ondulação térmica de
+            amplitude `progress * (-10 * (1 - quality))` °C e período espacial
+            de `100` m, sem sinal DAS.
+          - `quality <= 0.4`: cimentação ruim/canalizada, com `max(1, int(5 * (1 - quality)))`
+            microcanais sorteados em `[z_top, z_bottom]`, resfriamento local de
+            até `-40.0` °C (`sigma_z = 5` m) e DAS de `1e-3` a `0.5` Hz
+            (`sigma_z = 3` m).
+
+        - Os microcanais são ressorteados a cada traço (sem persistência espacial
+          ao longo do tempo), e valores de `quality` fora de `[0, 1]` não são
+          validados.
+        - **Aliasing com `dt = 2` s:** o DAS de `0.5` Hz coincide com a taxa
+          efetiva `1 / trace_interval_s = 0.5` Hz; com os parâmetros padrão
+          (`start_time_s = 300` s, `trace_interval_s = 2.0` s), `sin(2π * 0.5 * t)`
+          é nulo em todos os traços (resíduo `~1e-16`), deixando o DAS fisicamente
+          nulo na grade padrão. Use `trace_interval_s < 1.0` s para resolvê-lo.
+        - `start_time_s` não é salvo em `parameters`.
+        """
         if casing_depths is None:
             casing_depths = [(500.0, 3000.0)]
         if cement_quality is None:
@@ -632,6 +1550,57 @@ class SignatureGenerator:
                                           squeeze_zones=None,
                                           start_time_s=300.0,
                                           squeeze_duration_s=900.0):
+        """Gera a avaliação de recimentação (squeeze) em zonas deficientes.
+
+        Simula a injeção de cimento de reparo (*squeeze*) sobre intervalos com
+        cimentação original deficiente e avalia a efetividade do reparo durante
+        o resfriamento/cura pós-squeeze, contrastando zonas de squeeze efetivo e
+        inefetivo.
+
+        Parameters
+        ----------
+        original_cement_depths : list of tuple of float, opcional
+            Intervalos da cimentação original a reparar `(z_top, z_bottom)` (m;
+            padrão `[(1500, 1600)]`). **Limitação:** apenas metadado em
+            `parameters['original_cement_depths_m']`; não entra no cálculo numérico.
+        squeeze_zones : list of dict, opcional
+            Lista de zonas de squeeze. Cada dicionário contém:
+
+            - `'depth_range'` (`tuple` de `float`): intervalo `(z_top, z_bottom)`
+              em metros (m).
+            - `'effectiveness'` (`float`): efetividade adimensional do squeeze em
+              `[0, 1]` (limiar interno em `0.6`).
+
+            Padrão: `(1500, 1550)` com efetividade `0.8` e `(1550, 1600)` com
+            efetividade `0.3`.
+        start_time_s : float
+            Instante de início do squeeze (s, `>= 0`; padrão `300.0` s).
+        squeeze_duration_s : float
+            Duração da injeção do cimento (s, `> 0`; padrão `900.0` s = 15 min).
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.RE_CEMENTING_ASSESSMENT`) e
+            `'parameters'` (`dict` com `original_cement_depths_m`, `squeeze_zones`
+            e `squeeze_duration_s`, mais as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - Durante o squeeze (`elapsed < squeeze_duration_s`), todas as zonas
+          recebem a mesma rampa de resfriamento de até `-40.0` °C e ruído DAS
+          `2e-4 * progress * N(0, 1)`, sem distinguir `effectiveness`.
+        - Após o squeeze, usa-se recuperação exponencial fixa `recovery = 1 -
+          exp(-post_squeeze / 600)` (`tau = 600` s fixo): zonas com `effectiveness > 0.6`
+          relaxam para `-20.0` °C residuais sem DAS; zonas com `effectiveness <= 0.6`
+          retêm `-40 * (1 - 0.3 * recovery)` °C (resíduo permanente de `-28` °C)
+          e DAS residual de `2e-4` a `0.1` Hz com envelope `1 - recovery`.
+        - `original_cement_depths` e `start_time_s` não entram no cálculo (este
+          último também não é salvo em `parameters`), e não há validação de
+          `effectiveness` fora de `[0, 1]`.
+        """
         if original_cement_depths is None:
             original_cement_depths = [(1500, 1600)]
         if squeeze_zones is None:
@@ -678,6 +1647,58 @@ class SignatureGenerator:
                                   crossflow_rate_ms=None,
                                   start_time_s=300.0,
                                   crossflow_duration_s=1800.0):
+        """Gera o fluxo cruzado zonal (*crossflow*) entre camadas permeáveis.
+
+        Simula a migração de fluidos entre zonas de diferentes pressões quando o
+        poço está fechado ou em desequilíbrio de pressão, produzindo frentes
+        térmicas móveis e anomalias inter-zonais ao longo do poço.
+
+        Parameters
+        ----------
+        zone_depths : list of float, opcional
+            Profundidades MD das zonas permeáveis (m; padrão `[1200.0, 1800.0,
+            2400.0]`). Recomenda-se ordenação crescente, pois o código adiciona
+            anomalias nos pontos médios entre zonas consecutivas.
+        crossflow_rate_ms : list of float, opcional
+            Velocidades de deslocamento das frentes de fluxo em cada zona (m/s;
+            padrão `[0.1, -0.05, 0.08]`). **Convenção de sinal:**
+
+            - `z_rate > 0`: fluxo descendente (perda/injeção da coluna para a
+              formação), gerando anomalia fria de até `-20.0 * progress` °C.
+            - `z_rate < 0`: **refluxo** (fluxo ascendente da formação para o
+              poço), gerando anomalia quente de até `+15.0 * progress` °C.
+            - `z_rate == 0`: cai no ramo `else` (anomalia quente estacionária),
+              com DAS nulo pois a frequência é proporcional a `abs(z_rate)`.
+
+        start_time_s : float
+            Instante de início do fluxo cruzado (s, `>= 0`; padrão `300.0` s).
+        crossflow_duration_s : float
+            Duração do fluxo cruzado (s, `> 0`; padrão `1800.0` s = 30 min).
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.CROSSFLOW_ZONAL`) e
+            `'parameters'` (`dict` com `zone_depths_m`, `crossflow_rate_ms` e
+            `crossflow_duration_s`, mais as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - As frentes deslocam-se como `front_depth = z_depth + z_rate * elapsed`
+          (envelope `sigma_z = 40` m), enquanto o DAS é centrado na profundidade
+          estática `z_depth` (`sigma_z = 25` m) com amplitude `1e-4` e frequência
+          `abs(z_rate) * 10` Hz (ex.: `1.0` Hz e `0.5` Hz no padrão, sujeitas a
+          aliasing em `trace_interval_s = 2.0` s).
+        - Adiciona aquecimento fixo de `+8.0 * progress` °C (`sigma_z = 30` m)
+          nos pontos médios `(zone_depths[j] + zone_depths[j+1]) / 2`.
+        - As listas são combinadas via `zip` (número de zonas ativas =
+          `min(len(zone_depths), len(crossflow_rate_ms))`), sem validação de
+          comprimento ou balanço de massa entre zonas. `start_time_s` não é salvo
+          em `parameters`, e as anomalias cessam abruptamente após
+          `crossflow_duration_s`.
+        """
         if zone_depths is None:
             zone_depths = [1200.0, 1800.0, 2400.0]
         if crossflow_rate_ms is None:
@@ -715,6 +1736,51 @@ class SignatureGenerator:
                                      channel_widths=None,
                                      start_time_s=300.0,
                                      flow_duration_s=1800.0):
+        """Gera a canalização de cimento (*cement channeling*) atrás do revestimento.
+
+        Simula microcanais/contínuos de vazio na bainha de cimento que permitem
+        migração de fluidos, produzindo resfriamento localizado e ruído DAS na
+        largura do canal, além de um halo térmico estendido ao seu redor.
+
+        Parameters
+        ----------
+        channel_depths : list of float, opcional
+            Profundidades MD centrais dos canais de cimento (m; padrão
+            `[1300.0, 1700.0, 2200.0]`). Fisicamente dentro de
+            `[depth_top, depth_bottom]`.
+        channel_widths : list of float, opcional
+            Larguras espaciais de cada canal (m, `> 0`; padrão `[5.0, 8.0, 3.0]`).
+            O resfriamento principal e o DAS atuam na janela
+            `[z_chan - w_chan / 2, z_chan + w_chan / 2]`.
+        start_time_s : float
+            Instante de início do fluxo pelos canais (s, `>= 0`; padrão `300.0` s).
+        flow_duration_s : float
+            Duração do fluxo (s, `> 0`; padrão `1800.0` s = 30 min). Define a
+            rampa linear `progress = (t - start_time_s) / flow_duration_s`.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade sintética),
+            `'signature_type'` (`EventSignatureType.CEMENT_CHANNELING`) e
+            `'parameters'` (`dict` com `channel_depths_m`, `channel_widths_m` e
+            `flow_duration_s`, mais as chaves de gauge quando aplicável).
+
+        Notes
+        -----
+        - Dentro da largura `w_chan`, o resfriamento atinge `-25.0 * progress` °C
+          e o DAS recebe ruído branco `2e-4 * progress * N(0, 1)`. Adicionalmente,
+          um halo térmico gaussiano de extensão fixa `channel_extension = 50.0` m
+          (`±50` m em torno de `z_chan`, `sigma_z = 25` m) adiciona resfriamento
+          de `-10.0 * progress` °C a todo o perfil de profundidades.
+        - A máscara `z_ext_mask` (`±50` m) é calculada no laço, mas não utilizada
+          para restringir `distance_factor` (variável morta do código legado).
+        - As listas são combinadas via `zip` (número de canais simulados =
+          `min(len(channel_depths), len(channel_widths))`), sem validação de
+          dimensão. `start_time_s` não é salvo em `parameters`, e as anomalias
+          desaparecem abruptamente após `flow_duration_s`, sem relaxamento térmico.
+        """
         if channel_depths is None:
             channel_depths = [1300.0, 1700.0, 2200.0]
         if channel_widths is None:
@@ -823,8 +1889,15 @@ class SignatureGenerator:
         Returns
         -------
         dict
-            Assinatura com `dts`, `das`, `signature_type`, `parameters` e, apenas
-            nesta assinatura, `strain`, `strain_rate`, `metadata` e `ground_truth`.
+            Assinatura com `dts` (`np.ndarray` 2D `float64` `(n_t, n_z)` em °C,
+            com resfriamento de injeção de até `-25.0` °C na banda e relaxamento
+            exponencial pós-shut-in), `das` (`np.ndarray` 2D `float64` `(n_t, n_z)`
+            em unidade sintética, amplitude `2e-3` entre hit e shut-in),
+            `signature_type` (`EventSignatureType.FRAC_INTERFERENCE`), `parameters`
+            (`dict` com `perf_depth_m`, `hit_depth_m`, `hit_time_s`, `shutin_time_s`,
+            `gauge_length_m`, `dt_s`, `dx_m`, `sampling_rate_hz`, amplitudes,
+            largura esperada da banda e flags) e, apenas nesta assinatura,
+            `strain` (µε), `strain_rate` (µε/s), `metadata` e `ground_truth`.
 
         Raises
         ------

@@ -41,30 +41,71 @@ from alakoro.simulation.signature_generator import EventSignatureType
 
 
 class SignatureValidator:
-    """Validador de assinaturas sintéticas / Synthetic signature validator"""
+    """Validador de assinaturas sintéticas DTS/DAS/LF-DAS / Synthetic signature validator.
 
+    Executa verificações de integridade numérica, SNR, gradiente geotérmico,
+    localização espacial de eventos, morfologia de fraturas e conteúdo
+    espectral/temporal sobre assinaturas sintéticas, confrontando-as com a
+    geometria do poço (`well`) e os parâmetros de aquisição (`acq`).
+    """
+
+    # Piso mínimo de SNR (dB) para distinguir a perturbação física do ruído de fundo.
     MIN_SNR_DB: float = 0.5
+    # Tolerância espacial (m) na localização de eventos, interfaces e gradientes ao longo do poço.
     LOC_TOLERANCE_M: float = 150.0
+    # Amplitude térmica mínima (°C) exigida no LF-DAS; 0.0 desativa o corte por amplitude.
     LF_DAS_MIN_AMP: float = 0.0
 
     # ─── CL-09: tolerâncias de validação morfológica (FRAC_INTERFERENCE) ───
-    MORPH_MIN_CONFIDENCE: float = 0.40       # Confiança mínima por padrão esperado
+    MORPH_MIN_CONFIDENCE: float = 0.40       # Confiança mínima [0, 1] por padrão morfológico esperado
     MORPH_HIT_TIME_TOL_S: float = 8.0        # Tolerância temporal do hit (s; ou 4·dt_s)
     MORPH_HIT_DEPTH_TOL_M: float = 5.0       # Tolerância de profundidade do hit (m; ou 3·dx_m)
     MORPH_BAND_WIDTH_REL_TOL: float = 0.45   # Tolerância relativa da largura da banda (±45%)
     MORPH_EVENT_TIME_TOL_S: float = 10.0     # Tolerância temporal de antena/asas (s; ou 5·dt_s)
 
     # ─── CL-10: diagnóstico de resolução espacial do gauge (SP:B-03 / ST:B-03) ───
-    GAUGE_HIGH_K_FRAC_REF: float = 0.15      # Fração típica esperada acima de k_gauge em sinal filtrado
-    GAUGE_HIGH_K_FRAC_MAX: float = 0.25      # Limiar heurístico de falha quando gauge_filter_applied=True
+    # Fração típica de energia espacial acima de k_gauge em campos coerentes filtrados.
+    GAUGE_HIGH_K_FRAC_REF: float = 0.15
+    # Limiar heurístico de falha (fração > k_gauge) quando gauge_filter_applied=True.
+    GAUGE_HIGH_K_FRAC_MAX: float = 0.25
 
     def __init__(self, well, acq):
+        """Inicializa o validador com a geometria do poço e a configuração de aquisição.
+
+        Parameters
+        ----------
+        well : WellGeometry
+            Geometria do poço; fornece `depth_array` (profundidades MD dos canais, em m)
+            e `n_channels`.
+        acq : AcquisitionConfig
+            Configuração de aquisição; fornece `trace_interval_s` (s), `gauge_length_m` (m)
+            e demais parâmetros do interrogador.
+        """
         self.well = well
         self.acq = acq
         self.depth = well.depth_array
         self.results = []
 
     def _check_temporal_consistency(self, data: np.ndarray, name: str) -> Tuple[bool, str]:
+        """Verifica a integridade numérica de uma série temporal DTS ou DAS.
+
+        Garante a ausência de valores não finitos (`NaN` e `Inf`) em toda a matriz.
+        Por convenção, espera-se um array 2D `(n_times, n_channels)` em °C (DTS) ou
+        unidade sintética de deformação (DAS); este check avalia apenas finitude,
+        sem validar dimensionalidade nem modificar os dados.
+
+        Parameters
+        ----------
+        data : np.ndarray
+            Série temporal a validar (tipicamente 2D, `(n_times, n_channels)`).
+        name : str
+            Rótulo da modalidade exibido no relatório (ex.: `"DTS"`, `"DAS"`).
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se não houver `NaN` nem `Inf`; `(False, mensagem)` caso contrário.
+        """
         has_nan = np.any(np.isnan(data))
         has_inf = np.any(np.isinf(data))
         if has_nan:
@@ -74,6 +115,34 @@ class SignatureValidator:
         return True, f"{name}: OK (sem NaN/Inf / no NaN/Inf)"
 
     def _check_signal_to_noise(self, data: np.ndarray, name: str, min_snr_db: float = None) -> Tuple[bool, str]:
+        """Estima a razão sinal-ruído (SNR) em dB e a compara com o piso mínimo.
+
+        O baseline de cada canal é a média dos 10 primeiros traços (`data[:10, :]`).
+        A potência do sinal é a variância global da perturbação (`data - baseline`),
+        e a potência do ruído é estimada pela diferença temporal sucessiva:
+        `noise_power = var(diff(data, axis=0)) * 0.5`, sob a hipótese de ruído branco
+        independente entre amostras consecutivas. Quando `noise_power < 1e-20`,
+        aplica-se o teto numérico de SNR = 100 dB.
+
+        Parameters
+        ----------
+        data : np.ndarray
+            Série temporal 2D `(n_times, n_channels)` em °C (DTS) ou unidade sintética (DAS).
+        name : str
+            Rótulo da modalidade no relatório.
+        min_snr_db : float, opcional
+            SNR mínima para aprovação (dB). Padrão: `self.MIN_SNR_DB` (0.5 dB).
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se `snr_db >= min_snr_db`; `(False, mensagem)` caso contrário.
+
+        Notes
+        -----
+        Se `data` tiver menos de 10 traços, todos entram no baseline, fazendo a
+        variância da perturbação tender a zero e podendo reprovar o check.
+        """
         if min_snr_db is None:
             min_snr_db = self.MIN_SNR_DB
         baseline = np.mean(data[:10, :], axis=0)
@@ -92,6 +161,24 @@ class SignatureValidator:
         return True, f"{name}: SNR = {snr_db:.1f} dB ✓"
 
     def _check_thermal_gradient(self, dts_data: np.ndarray, name: str) -> Tuple[bool, str]:
+        """Valida o gradiente geotérmico médio do baseline DTS por regressão linear.
+
+        Ajusta uma reta `T(z) = a + b·z` (mínimos quadrados via `np.polyfit`) sobre
+        o perfil térmico médio dos 10 primeiros traços em função da profundidade.
+
+        Parameters
+        ----------
+        dts_data : np.ndarray
+            Matriz DTS 2D `(n_times, n_channels)` em °C.
+        name : str
+            Rótulo da modalidade no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se o gradiente `b` estiver na faixa geotérmica plausível
+            `[0.015, 0.045]` °C/m (15–45 °C/km); `(False, mensagem)` caso contrário.
+        """
         baseline = np.mean(dts_data[:10, :], axis=0)
         gradient = np.polyfit(self.depth, baseline, 1)[0]
 
@@ -101,6 +188,28 @@ class SignatureValidator:
 
     def _detect_interface_by_gradient(self, data: np.ndarray,
                                        pressure_events: Optional[List[float]] = None) -> Tuple[int, float]:
+        """Localiza a profundidade de interface pelo máximo gradiente espacial da perturbação.
+
+        Quando `pressure_events` é informado, restringe a análise à janela de ±400 s
+        (`|t - pe_t| < 400` s, com `t = arange(n_t) * acq.trace_interval_s`) em torno
+        de cada evento de pressão, usando os valores brutos nessa janela; se nenhum
+        traço cair na janela, utiliza todos os traços. Sem eventos, subtrai o baseline
+        médio dos primeiros `min(10, n_t)` traços. Em seguida, calcula o gradiente
+        espacial do perfil temporal médio (`np.gradient` com `dz = mean(diff(depth))`)
+        e seleciona o canal de maior `|gradiente|`.
+
+        Parameters
+        ----------
+        data : np.ndarray
+            Série temporal 2D `(n_times, n_channels)` em °C ou unidade sintética.
+        pressure_events : list of float, opcional
+            Instantâneos de eventos de pressão (s) que delimitam a janela de análise.
+
+        Returns
+        -------
+        tuple[int, float]
+            `(peak_idx, peak_depth)`: índice do canal (base 0) e profundidade MD (m).
+        """
         n_t = data.shape[0]
         time = np.arange(n_t) * self.acq.trace_interval_s
 
@@ -124,6 +233,25 @@ class SignatureValidator:
 
     def _detect_peak_by_perturbation(self, data: np.ndarray,
                                       pressure_events: Optional[List[float]] = None) -> Tuple[int, float]:
+        """Localiza a profundidade do pico máximo de perturbação absoluta ao longo do poço.
+
+        Aplica a mesma seleção temporal de ±400 s (`|t - pe_t| < 400` s) em torno de
+        `pressure_events` (ou subtração do baseline dos primeiros `min(10, n_t)` traços
+        na ausência de eventos). O perfil espacial é o máximo de `|perturbação|` em
+        cada canal ao longo do tempo selecionado.
+
+        Parameters
+        ----------
+        data : np.ndarray
+            Série temporal 2D `(n_times, n_channels)` em °C ou unidade sintética.
+        pressure_events : list of float, opcional
+            Instantâneos de eventos de pressão (s) que delimitam a janela de análise.
+
+        Returns
+        -------
+        tuple[int, float]
+            `(peak_idx, peak_depth)`: índice do canal (base 0) e profundidade MD (m).
+        """
         n_t = data.shape[0]
         time = np.arange(n_t) * self.acq.trace_interval_s
 
@@ -146,9 +274,33 @@ class SignatureValidator:
     def _detect_multiple_peaks(self, data: np.ndarray, expected_depths: List[float],
                                 tolerance_m: float = None, name: str = "",
                                 pressure_events: Optional[List[float]] = None) -> Tuple[bool, str]:
-        """
-        Detecta múltiplos picos correspondentes a múltiplas zonas/canais.
-        Detects multiple peaks corresponding to multiple zones/channels.
+        """Detecta múltiplos picos correspondentes a zonas de fluxo cruzado ou canais de cimentação.
+
+        Usa a janela de ±400 s (`|t - pe_t| < 400` s) em torno de `pressure_events`
+        (ou subtração do baseline inicial) e extrai picos de `|mean(perturbação)|`
+        com `scipy.signal.find_peaks(height=0.15 * max, distance=100)` — altura mínima
+        de 15% do pico global e espaçamento mínimo de 100 canais. Cada profundidade
+        esperada é associada ao pico detectado mais próximo dentro de `tolerance_m`.
+
+        Parameters
+        ----------
+        data : np.ndarray
+            Série temporal 2D `(n_times, n_channels)` em °C ou unidade sintética.
+        expected_depths : list of float
+            Profundidades MD esperadas das zonas/canais (m).
+        tolerance_m : float, opcional
+            Tolerância espacial de casamento por zona (m). Padrão: `self.LOC_TOLERANCE_M` (150.0 m).
+        name : str, opcional
+            Rótulo da assinatura no relatório.
+        pressure_events : list of float, opcional
+            Instantâneos de eventos de pressão (s) que delimitam a janela de análise.
+
+        Returns
+        -------
+        tuple[bool, str]
+            Aprova (`True`) se todas as zonas esperadas forem encontradas (✓) ou se ao
+            menos uma for encontrada (casamento parcial com aviso ⚠️); reprova (`False`)
+            somente quando nenhuma zona esperada é localizada.
         """
         if tolerance_m is None:
             tolerance_m = self.LOC_TOLERANCE_M
@@ -195,6 +347,34 @@ class SignatureValidator:
                                        tolerance_m: float = None, name: str = "",
                                        pressure_events: Optional[List[float]] = None,
                                        is_interface: bool = False) -> Tuple[bool, str]:
+        """Verifica se o pico detectado coincide com a profundidade física esperada.
+
+        Delega a detecção a `_detect_interface_by_gradient` (quando `is_interface=True`,
+        apropriado para contatos de fluido e degraus térmicos) ou a
+        `_detect_peak_by_perturbation` (demais eventos localizados).
+
+        Parameters
+        ----------
+        data : np.ndarray
+            Série temporal 2D `(n_times, n_channels)` em °C ou unidade sintética.
+        expected_depth : float
+            Profundidade MD esperada do evento (m).
+        tolerance_m : float, opcional
+            Tolerância espacial máxima (m). Padrão: `self.LOC_TOLERANCE_M` (150.0 m).
+        name : str, opcional
+            Rótulo do teste no relatório.
+        pressure_events : list of float, opcional
+            Instantâneos de eventos de pressão (s) para recorte da janela temporal.
+        is_interface : bool, opcional
+            Se True, localiza pelo máximo gradiente espacial; se False (padrão),
+            pelo máximo valor absoluto da perturbação.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se `|peak_depth - expected_depth| <= tolerance_m`;
+            `(False, mensagem)` caso contrário.
+        """
         if tolerance_m is None:
             tolerance_m = self.LOC_TOLERANCE_M
 
@@ -210,6 +390,30 @@ class SignatureValidator:
         return False, f"{name}: Pico em {peak_depth:.1f}m (esperado: {expected_depth:.1f}m, método: {method})"
 
     def _check_lfdas_output(self, lfdas_result: Dict, name: str) -> Tuple[bool, str]:
+        """Valida a consistência espacial, temporal e térmica da saída LF-DAS.
+
+        Confere se o número de canais corresponde ao poço, se o período de
+        atualização (`refresh_rate_s`) não excede 15.0 s e se a amplitude máxima
+        da perturbação térmica (`max|temperature - mean(temperature)|`) atende ao
+        piso `LF_DAS_MIN_AMP` (aplicado somente quando `LF_DAS_MIN_AMP > 0`).
+
+        Parameters
+        ----------
+        lfdas_result : dict
+            Dicionário produzido por `LFDASProcessor.process`, contendo ao menos
+            `'temperature'` (array 2D `(n_lf_times, n_channels)` em °C) e,
+            opcionalmente, `'refresh_rate_s'` (float, s; ausente equivale a 0 s).
+        name : str
+            Rótulo do teste no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(False, mensagem)` se `temperature.shape[1] != well.n_channels`, se
+            `refresh_rate_s > 15.0` s ou se a perturbação ficar abaixo de
+            `LF_DAS_MIN_AMP` (°C) com piso positivo configurado; `(True, mensagem)`
+            caso contrário.
+        """
         temp = lfdas_result['temperature']
 
         if temp.shape[1] != self.well.n_channels:
@@ -233,9 +437,38 @@ class SignatureValidator:
                                   min_freq_hz: float = 1.0,
                                   max_freq_hz: float = 100.0,
                                   name: str = "DAS") -> Tuple[bool, str]:
-        """
-        Verifica se há energia significativa na banda de frequência esperada
-        usando PSD do alakoro_core.
+        """Verifica a fração de energia espectral DAS na banda de frequência esperada.
+
+        Calcula a PSD pelo núcleo C++20 (`cpp_psd`) e integra a energia na banda
+        `[min_freq_hz, max_freq_hz]`, definida sobre `n_freq = n_t // 2 + 1` bins
+        uniformes entre 0 e `sample_rate_hz / 2` (Nyquist).
+
+        Parameters
+        ----------
+        das : np.ndarray
+            Série DAS 2D `(n_times, n_channels)` em unidade sintética de deformação.
+        sample_rate_hz : float, opcional
+            Taxa de amostragem temporal efetiva (Hz, > 0). Padrão legado: 1000.0 Hz.
+        min_freq_hz : float, opcional
+            Limite inferior da banda de interesse (Hz). Padrão: 1.0 Hz.
+        max_freq_hz : float, opcional
+            Limite superior da banda de interesse (Hz), idealmente `<= sample_rate_hz / 2`.
+            Padrão: 100.0 Hz.
+        name : str, opcional
+            Rótulo do teste no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se a energia total for desprezível (`< 1e-20`) ou se a
+            razão `energia_banda / energia_total > 0.10` (> 10%); `(False, mensagem)`
+            caso contrário ou em caso de exceção no cálculo da PSD.
+
+        Notes
+        -----
+        Se `sample_rate_hz` for muito maior que a taxa real de aquisição (ex.: 1000 Hz
+        para traços gerados a 0.5 Hz), a banda 1–100 Hz pode cair fora da faixa útil
+        do sinal; informe sempre a taxa efetiva em `1 / acq.trace_interval_s`.
         """
         try:
             patch = DASDAEAdapter.array_to_patch(das.astype(np.float64), modality="das")
@@ -259,9 +492,29 @@ class SignatureValidator:
                                    sample_rate_hz: float = 1000.0,
                                    scales: List[float] = None,
                                    name: str = "DAS") -> Tuple[bool, str]:
-        """
-        Usa CWT para verificar a presença de transientes localizados no tempo.
-        Útil para assinaturas como valve chatter, slugging e leaks.
+        """Detecta transientes localizados no tempo via transformada wavelet contínua (CWT).
+
+        Aplica CWT com wavelet de Morlet (`cpp_cwt` C++20), adequada a assinaturas
+        como *valve chatter*, *slugging* e vazamentos, e mede a concentração temporal
+        da resposta wavelet pela razão entre o máximo e a média dos coeficientes.
+
+        Parameters
+        ----------
+        das : np.ndarray
+            Série DAS 2D `(n_times, n_channels)` em unidade sintética de deformação.
+        sample_rate_hz : float, opcional
+            Taxa de amostragem temporal efetiva (Hz, > 0). Padrão legado: 1000.0 Hz.
+        scales : list of float, opcional
+            Escalas da wavelet (adimensionais). Padrão: `[1.0, 2.0, 4.0, 8.0]`.
+        name : str, opcional
+            Rótulo do teste no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se a energia média for desprezível (`< 1e-20`) ou se
+            `max_energy / mean_energy > 5.0`; `(False, mensagem)` caso contrário ou
+            em caso de exceção no cálculo da CWT.
         """
         if scales is None:
             scales = [1.0, 2.0, 4.0, 8.0]
@@ -286,8 +539,32 @@ class SignatureValidator:
                             n_lta: int = 50,
                             threshold: float = 3.0,
                             name: str = "DAS") -> Tuple[bool, str]:
-        """
-        Usa STA/LTA para detectar o início de eventos no sinal DAS.
+        """Detecta o início abrupto de eventos no DAS pelo razão STA/LTA.
+
+        Executa o detector STA/LTA do núcleo C++20 (`cpp_sta_lta`), que compara a
+        energia de curto prazo (STA) com a de longo prazo (LTA) em cada canal.
+
+        Parameters
+        ----------
+        das : np.ndarray
+            Série DAS 2D `(n_times, n_channels)` em unidade sintética de deformação.
+        sample_rate_hz : float, opcional
+            Taxa de amostragem (Hz). Mantida por compatibilidade de interface; o
+            núcleo `cpp_sta_lta` recebe as janelas em número de amostras.
+        n_sta : int, opcional
+            Comprimento da janela STA (amostras). Padrão: 10.
+        n_lta : int, opcional
+            Comprimento da janela LTA (amostras). Padrão: 50.
+        threshold : float, opcional
+            Limiar adimensional de aprovação para o máximo de STA/LTA. Padrão: 3.0.
+        name : str, opcional
+            Rótulo do teste no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se `max(STA/LTA) > threshold`; `(False, mensagem)`
+            caso contrário ou em caso de exceção no cálculo.
         """
         try:
             patch = DASDAEAdapter.array_to_patch(das.astype(np.float64), modality="das")
@@ -304,8 +581,28 @@ class SignatureValidator:
                                      depth_step_m: float = 1.0,
                                      expected_range: Tuple[float, float] = (0.015, 0.045),
                                      name: str = "DTS") -> Tuple[bool, str]:
-        """
-        Verifica gradiente térmico usando processador C++20.
+        """Verifica o gradiente térmico médio do DTS usando o processador C++20.
+
+        Calcula o perfil de gradiente térmico via `cpp_thermal_gradient` e compara
+        sua média espacial com a faixa geotérmica esperada.
+
+        Parameters
+        ----------
+        dts : np.ndarray
+            Matriz DTS 2D `(n_times, n_channels)` em °C.
+        depth_step_m : float, opcional
+            Espaçamento espacial entre canais (m, > 0). Padrão: 1.0 m.
+        expected_range : tuple of float, opcional
+            Intervalo `(min, max)` admissível para o gradiente médio (°C/m).
+            Padrão: `(0.015, 0.045)` °C/m (15–45 °C/km).
+        name : str, opcional
+            Rótulo do teste no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se `expected_range[0] <= mean_gradient <= expected_range[1]`;
+            `(False, mensagem)` caso contrário ou em caso de exceção no processador.
         """
         try:
             patch = DASDAEAdapter.array_to_patch(dts.astype(np.float64), modality="dts", dx_m=depth_step_m)
@@ -322,8 +619,28 @@ class SignatureValidator:
                                       depth_step_m: float = 1.0,
                                       threshold_sigma: float = 3.0,
                                       name: str = "DTS") -> Tuple[bool, str]:
-        """
-        Detecta anomalias térmicas usando processador C++20.
+        """Detecta anomalias térmicas no DTS pelo detector estatístico C++20.
+
+        Executa `cpp_thermal_anomaly`, que sinaliza amostras cujo desvio em relação
+        ao comportamento térmico de referência excede `threshold_sigma` desvios-padrão.
+
+        Parameters
+        ----------
+        dts : np.ndarray
+            Matriz DTS 2D `(n_times, n_channels)` em °C.
+        depth_step_m : float, opcional
+            Espaçamento espacial entre canais (m, > 0). Padrão: 1.0 m.
+        threshold_sigma : float, opcional
+            Limiar de detecção em múltiplos do desvio-padrão (σ, adimensional).
+            Padrão: 3.0.
+        name : str, opcional
+            Rótulo do teste no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se a fração de amostras anômalas `anomaly_ratio > 0.01`
+            (> 1% das amostras); `(False, mensagem)` caso contrário ou em caso de exceção.
         """
         try:
             patch = DASDAEAdapter.array_to_patch(dts.astype(np.float64), modality="dts", dx_m=depth_step_m)
@@ -341,8 +658,31 @@ class SignatureValidator:
                                         surface_temp: float = 20.0,
                                         gradient: float = 0.03,
                                         name: str = "DTS") -> Tuple[bool, str]:
-        """
-        Verifica se a correção de baseline geotérmico C++20 produz resíduos pequenos.
+        """Verifica se a remoção do baseline geotérmico C++20 deixa resíduo térmico pequeno.
+
+        Subtrai o modelo geotérmico linear `T(z) = surface_temp + gradient * z` via
+        `cpp_geothermal_baseline` e avalia o resíduo médio absoluto por canal
+        (`mean(|mean_t(correction_residual)|)`), que deve ser próximo de 0 °C quando
+        o perfil DTS segue o gradiente geotérmico assumido.
+
+        Parameters
+        ----------
+        dts : np.ndarray
+            Matriz DTS 2D `(n_times, n_channels)` em °C.
+        depth_step_m : float, opcional
+            Espaçamento espacial entre canais (m, > 0). Padrão: 1.0 m.
+        surface_temp : float, opcional
+            Temperatura de superfície do modelo geotérmico (°C). Padrão: 20.0 °C.
+        gradient : float, opcional
+            Gradiente geotérmico do modelo (°C/m). Padrão: 0.03 °C/m (30 °C/km).
+        name : str, opcional
+            Rótulo do teste no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se o resíduo médio absoluto for `< 5.0` °C;
+            `(False, mensagem)` caso contrário ou em caso de exceção na correção.
         """
         try:
             patch = DASDAEAdapter.array_to_patch(dts.astype(np.float64), modality="dts", dx_m=depth_step_m)
@@ -361,9 +701,28 @@ class SignatureValidator:
     def _check_channel_coherence(self, das: np.ndarray,
                                   sample_rate_hz: float = 1000.0,
                                   name: str = "DAS") -> Tuple[bool, str]:
-        """
-        Usa magnitude squared coherence entre canais adjacentes para detectar
-        zonas com resposta coerente a um evento.
+        """Mede a coerência espectral entre canais DAS adjacentes via núcleo C++20.
+
+        Estima a *magnitude squared coherence* (adimensional, em `[0, 1]`) entre
+        canais vizinhos usando janelamento de Welch com `window_size = min(64, n_t // 2)`
+        amostras, `hop_size = window_size // 2` e `n_fft = window_size`, identificando
+        zonas com resposta espacialmente correlacionada a um mesmo evento físico.
+
+        Parameters
+        ----------
+        das : np.ndarray
+            Série DAS 2D `(n_times, n_channels)` em unidade sintética de deformação.
+        sample_rate_hz : float, opcional
+            Taxa de amostragem (Hz). Mantida por compatibilidade de interface; as
+            janelas de `cpp_coherence` são definidas em número de amostras.
+        name : str, opcional
+            Rótulo do teste no relatório.
+
+        Returns
+        -------
+        tuple[bool, str]
+            `(True, mensagem)` se a coerência média `mean_coh > 0.3`; `(False, mensagem)`
+            caso contrário ou em caso de exceção no cálculo.
         """
         try:
             patch = DASDAEAdapter.array_to_patch(das.astype(np.float64), modality="das")
@@ -792,16 +1151,65 @@ class SignatureValidator:
                            sample_rate_hz: float = 1000.0,
                            *,
                            check_gauge_resolution: bool = False) -> Dict:
-        """Valida uma assinatura sintética e retorna o relatório de checks.
+        """Valida uma assinatura sintética e retorna o relatório completo de checks.
 
-        Parâmetros adicionais (CL-10)
-        -----------------------------
+        Executa cinco verificações básicas (ausência de `NaN`/`Inf` em DTS e DAS,
+        SNR mínima de 0.5 dB em DTS e DAS, e gradiente geotérmico DTS em
+        `[0.015, 0.045]` °C/m), seguidas de verificação morfológica
+        (`FRAC_INTERFERENCE`), localização espacial de evento/zonas, diagnóstico
+        de gauge (CL-10), validação LF-DAS e checagens espectrais/avançadas C++20,
+        conforme os parâmetros fornecidos.
+
+        Parameters
+        ----------
+        sig_data : dict
+            Dicionário de assinatura produzido por `SignatureGenerator`, contendo:
+            `'signature_type'` (`EventSignatureType`, com `.code`, `.pt`, `.en`),
+            `'parameters'` (`dict` com profundidades em m, `pressure_events_s` em s
+            e flags de simulação), `'dts'` (`np.ndarray` 2D `(n_times, n_channels)`
+            em °C) e `'das'` (`np.ndarray` 2D `(n_times, n_channels)` em unidade
+            sintética de deformação). Para `FRAC_INTERFERENCE` e gauge, pode incluir
+            `'strain'`, `'strain_rate'`, `'ground_truth'` e `'metadata'`.
+        lfdas_result : dict, opcional
+            Resultado de `LFDASProcessor.process` com `'temperature'` (array 2D
+            `(n_lf_times, n_channels)` em °C) e `'refresh_rate_s'` (float, s).
+            Padrão `None` omite o check de LF-DAS.
+        advanced_checks : bool, opcional
+            Se True, adiciona quatro checks DAS (PSD, CWT, STA/LTA e coerência de
+            canais, quando `das` não é nulo) e três checks DTS em C++20 (gradiente
+            térmico, anomalias térmicas e baseline geotérmico, quando `dts` não é
+            nulo). Padrão: False.
+        sample_rate_hz : float, opcional
+            Taxa de amostragem temporal efetiva (Hz, > 0) usada nos checks de PSD
+            e CWT. Padrão legado: 1000.0 Hz.
         check_gauge_resolution : bool, opcional (somente keyword)
             Quando True, executa `_check_gauge_resolution` mesmo em assinaturas
-            sem `parameters['gauge_filter_applied']` (modo diagnóstico). Quando
-            False (padrão), os 2 checks de gauge são executados apenas se
+            sem `parameters['gauge_filter_applied']` (modo diagnóstico, CL-10).
+            Quando False (padrão), os 2 checks de gauge são executados apenas se
             `gauge_filter_applied=True`, preservando a contagem exata de checks
             das assinaturas legadas e de `FRAC_INTERFERENCE` sem filtro de gauge.
+
+        Returns
+        -------
+        dict
+            Relatório da assinatura com as chaves:
+            - `'signature'` (`str`): código da assinatura (`sig_type.code`).
+            - `'name_pt'` (`str`): nome em português (`sig_type.pt`).
+            - `'name_en'` (`str`): nome em inglês (`sig_type.en`).
+            - `'tests'` (`list[dict]`): itens `{'passed': bool, 'message': str}`
+              na ordem em que foram executados.
+            - `'passed'` (`int`): quantidade de checks aprovados.
+            - `'failed'` (`int`): quantidade de checks reprovados.
+            - `'total'` (`int`): total de checks executados (`passed + failed`).
+            - `'success_rate'` (`float`): percentual de aprovação
+              (`passed / total * 100`, em `[0, 100]`).
+
+        Notes
+        -----
+        O valor padrão `sample_rate_hz=1000.0` Hz é legado e difere da taxa efetiva
+        do gerador padrão `1 / trace_interval_s = 0.5` Hz (para `trace_interval_s = 2.0` s).
+        Para análises espectrais, CWT e STA/LTA precisas, passe a taxa real de
+        aquisição (`1.0 / acq.trace_interval_s`).
         """
         sig_type = sig_data['signature_type']
         params = sig_data['parameters']
@@ -910,6 +1318,45 @@ class SignatureValidator:
     def run_full_validation(self, signatures: Dict, lfdas_processor=None,
                             advanced_checks: bool = False,
                             sample_rate_hz: float = 1000.0) -> List[Dict]:
+        """Executa a validação de um conjunto de assinaturas e imprime o resumo geral.
+
+        Para cada assinatura, opcionalmente extrai o sinal LF-DAS via
+        `lfdas_processor.process(sig['das'], trace_interval_s=self.acq.trace_interval_s)`
+        (quando há DAS não nulo), chama `validate_signature` e imprime o resultado
+        individual e o consolidado no terminal.
+
+        Parameters
+        ----------
+        signatures : dict
+            Mapeamento `{chave: sig_data}` de assinaturas sintéticas não vazio, no
+            formato esperado por `validate_signature`.
+        lfdas_processor : LFDASProcessor, opcional
+            Instância com método `process(das, trace_interval_s=...)` para gerar o
+            resultado LF-DAS antes da validação. Falhas nesse estágio são reportadas
+            no terminal e não interrompem os demais checks. Padrão: `None`.
+        advanced_checks : bool, opcional
+            Encaminhado a `validate_signature` para habilitar PSD, CWT, STA/LTA,
+            coerência e processadores térmicos C++20. Padrão: False.
+        sample_rate_hz : float, opcional
+            Taxa de amostragem temporal efetiva (Hz, > 0) encaminhada a
+            `validate_signature`. Padrão legado: 1000.0 Hz.
+
+        Returns
+        -------
+        tuple[list[dict], float]
+            `(all_results, success_rate)`, onde:
+            - `all_results` (`list[dict]`): relatórios individuais no schema de
+              `validate_signature`, na ordem de iteração de `signatures`.
+            - `success_rate` (`float`): taxa global de aprovação em porcentagem
+              (`sum(passed) / sum(total) * 100`, em `[0, 100]`).
+
+        Notes
+        -----
+        A validação geral é considerada aprovada quando `success_rate >= 90.0` (%).
+        Assim como em `validate_signature`, o padrão `1000.0` Hz é legado e difere
+        da taxa efetiva do gerador padrão `1 / trace_interval_s = 0.5` Hz; para
+        análises espectrais/CWT/STA-LTA precisas, informe `1.0 / acq.trace_interval_s`.
+        """
         all_results = []
 
         print("="*70)

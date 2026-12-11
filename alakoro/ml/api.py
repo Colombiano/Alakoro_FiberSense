@@ -1,7 +1,9 @@
 """
-Alakoro FiberSense — API de inferência ML
+Alakoro FiberSense — API de inferência ML (CL-15 / ML:I-03)
 
-Funções de alto nível para predição com modelos treinados.
+Funções de alto nível para predição com modelos PyTorch treinados (extra `[ml]`).
+Todos os patches de entrada são 2D `(n_times, n_channels)` em tempo [s] e
+distância/profundidade [m] (DAS em µε/s ou unidade sintética; DTS em °C).
 """
 
 from __future__ import annotations
@@ -21,15 +23,31 @@ def predict_event(model: nn.Module,
                   patch: Union[AlakoroPatch, np.ndarray],
                   device: Optional[torch.device] = None,
                   threshold: float = 0.5) -> Dict[str, Union[bool, float, Tuple]]:
-    """
-    Prediz se um patch contém um evento.
+    """Prediz se um patch 2D contém um evento (classificação binária).
 
-    Retorna:
-        {
-            "event": bool,
-            "confidence": float,
-            "location": (t_index, d_index) se houver evento
-        }
+    Converte o patch para `float32` em `(1, 1, n_times, n_channels)`, aplica
+    `softmax` sobre os 2 logits do `EventCNN` e localiza o evento no ponto de
+    máxima amplitude `|x|`.
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        Modelo treinado com saída `(batch, 2)` (ex.: `EventCNN`).
+    patch : AlakoroPatch ou np.ndarray
+        Array 2D `(n_times, n_channels)` compatível com `model.input_shape`.
+    device : torch.device, opcional
+        Dispositivo de inferência. Se `None`, usa `"cuda"` quando disponível,
+        senão `"cpu"`.
+    threshold : float, opcional
+        Limiar de decisão em `[0.0, 1.0]` sobre `probs[0, 1]` (padrão `0.5`;
+        usa comparação `>=`).
+
+    Returns
+    -------
+    dict
+        `{"event": bool, "confidence": float em [0, 1]}` e, quando
+        `event=True`, `"location": (t_index, d_index)` em índices de amostra
+        `(tempo, distância)`.
     """
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
@@ -66,10 +84,27 @@ def predict_segmentation(model: nn.Module,
                          patch: Union[AlakoroPatch, np.ndarray],
                          device: Optional[torch.device] = None,
                          threshold: float = 0.5) -> np.ndarray:
-    """
-    Prediz máscara de segmentação para um patch.
+    """Prediz máscara binária de segmentação espacial-temporal para um patch.
 
-    Retorna array binário (n_time, n_distance).
+    Converte o patch para `float32` em `(1, 1, n_times, n_channels)` e aplica
+    `sigmoid` sobre o logit de saída do `UNet2D` (`n_classes=1`).
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        Modelo de segmentação treinado (ex.: `UNet2D` com `n_classes=1`).
+    patch : AlakoroPatch ou np.ndarray
+        Array 2D `(n_times, n_channels)` com dimensões múltiplas de 8.
+    device : torch.device, opcional
+        Dispositivo de inferência (`None` → `"cuda"` se disponível, senão `"cpu"`).
+    threshold : float, opcional
+        Limiar de binarização em `[0.0, 1.0]` (padrão `0.5`; usa `> threshold`).
+
+    Returns
+    -------
+    np.ndarray
+        Máscara 2D `float32` de shape `(n_times, n_channels)` com valores
+        `{0.0, 1.0}`.
     """
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
@@ -92,10 +127,10 @@ def predict_segmentation(model: nn.Module,
 
 
 def _extract_grids(patch) -> Optional[Tuple[np.ndarray, np.ndarray]]:
-    """Extrai (time_s, distance_m) de um AlakoroPatch; None para ndarray puro.
+    """Extrai `(time_s, distance_m)` de um `AlakoroPatch`; retorna `None` para `ndarray` puro.
 
-    As coordenadas 'time' do DASCore são timedelta64[ns] e são convertidas
-    para segundos em ponto flutuante antes do alinhamento.
+    As coordenadas `'time'` do DASCore (`timedelta64[ns]`) são convertidas para
+    segundos `float64` [s], e `'distance'` para metros `float64` [m].
     """
     if not isinstance(patch, AlakoroPatch):
         return None
@@ -113,11 +148,12 @@ def _align_for_fusion(das: np.ndarray,
                       dts: np.ndarray,
                       das_patch: Union[AlakoroPatch, np.ndarray],
                       dts_patch: Union[AlakoroPatch, np.ndarray]) -> Tuple[np.ndarray, np.ndarray]:
-    """Alinha grades de DAS e DTS antes do stack do FlowRegressor.
+    """Alinha as grades temporais [s] e espaciais [m] de DAS e DTS antes do stack.
 
-    Se as grades divergirem, realinha por interpolação linear (grade mais
-    grosseira de cada eixo). Shapes iguais sem coordenadas são assumidos
-    alinhados; shapes diferentes sem coordenadas são incompatíveis → ValueError.
+    Se as grades divergirem, realinha ambas por interpolação linear na grade
+    mais grosseira de cada eixo (`align_lfdas_dts`). Shapes iguais sem
+    coordenadas são assumidos alinhados (legado); shapes diferentes sem
+    coordenadas levantam `ValueError`.
     """
     das_grid = _extract_grids(das_patch)
     dts_grid = _extract_grids(dts_patch)
@@ -160,20 +196,45 @@ def predict_flow(model: nn.Module,
                  device: Optional[torch.device] = None,
                  apply_decoupling: bool = False,
                  decoupling_kwargs: Optional[dict] = None) -> Dict[str, list]:
-    """
-    Prediz taxa de fluxo por zona a partir de DAS + DTS.
+    """Prediz taxa de fluxo por zona a partir de pares DAS + DTS alinhados.
 
-    As grades temporais/espaciais das duas modalidades são alinhadas por
-    interpolação antes do empilhamento; grades incompatíveis sem coordenadas
-    levantam ValueError.
+    As grades temporais [s] e espaciais [m] das duas modalidades são alinhadas
+    por interpolação linear (`_align_for_fusion`) antes do empilhamento em
+    `(1, 2, n_time, n_distance)` `float32`. Quando `apply_decoupling=True`
+    (ML:D-03), o canal DAS é desacoplado do termo térmico via
+    `alakoro.ml.decoupling.decouple_for_pipeline` antes do stack.
 
-    Quando apply_decoupling=True (ML:D-03), o canal DAS é desacoplado do
-    termo térmico via alakoro.ml.decoupling.decouple_for_pipeline antes do
-    stack, e o resultado do desacoplamento é anexado em "decoupling".
+    Parameters
+    ----------
+    model : torch.nn.Module
+        Modelo de regressão treinado (ex.: `FlowRegressor`).
+    das_patch : AlakoroPatch ou np.ndarray
+        Dados DAS 2D `(n_times, n_channels)` em µε/s ou unidade sintética.
+    dts_patch : AlakoroPatch ou np.ndarray
+        Dados DTS 2D `(n_times, n_channels)` em °C. Deve ser do mesmo tipo
+        (`AlakoroPatch` ou `ndarray`) e ter shape/grade compatível com `das_patch`.
+    device : torch.device, opcional
+        Dispositivo de inferência (`None` → `"cuda"` se disponível, senão `"cpu"`).
+    apply_decoupling : bool, opcional
+        Se `True`, remove a contribuição térmica do DAS antes da predição
+        (padrão `False`).
+    decoupling_kwargs : dict, opcional
+        Argumentos extras repassados a `decouple_for_pipeline`.
 
-    Retorna:
-        {"zones": [{"zone": int, "rate": float}], e opcionalmente
-         "decoupling": {...} quando apply_decoupling=True}
+    Returns
+    -------
+    dict
+        `{"zones": [{"zone": int, "rate": float}, ...]}` onde `rate` está na
+        **unidade do alvo de treinamento** do modelo (ex.: m³/s, bbl/d ou
+        valor normalizado — não há conversão automática de unidade). Quando
+        `apply_decoupling=True`, inclui `"decoupling"` com
+        `global_coefficient`, `constrained` e `backend`.
+
+    Raises
+    ------
+    ValueError
+        Se DAS e DTS tiverem shapes divergentes sem grades de coordenadas,
+        ou tipos mistos (`AlakoroPatch` com `ndarray`).
     """
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
@@ -224,12 +285,37 @@ def load_model_for_inference(model_class: str,
                              input_shape: Tuple[int, int] = (128, 32),
                              n_classes: int = 2,
                              n_zones: int = 4) -> nn.Module:
-    """
-    Carrega um modelo salvo para inferência.
+    """Carrega um checkpoint salvo pelo `Trainer` para inferência em CPU.
 
-    Args:
-        model_class: 'EventCNN', 'UNet2D' ou 'FlowRegressor'
-        checkpoint_path: caminho para o checkpoint do Trainer
+    Instancia a arquitetura com os mesmos hiperparâmetros de shape usados no
+    treinamento, carrega `checkpoint["model_state_dict"]` via `torch.load`
+    (`map_location="cpu"`) e coloca o modelo em modo `eval()`.
+
+    Parameters
+    ----------
+    model_class : str
+        Nome da arquitetura: `"EventCNN"`, `"UNet2D"` ou `"FlowRegressor"`.
+    checkpoint_path : str
+        Caminho para o arquivo `.pt`/`.pth` contendo `"model_state_dict"`.
+    input_shape : tuple of int, opcional
+        Shape `(n_time, n_distance)` do treinamento (padrão `(128, 32)`);
+        deve ser idêntico ao do checkpoint para compatibilidade das camadas densas.
+    n_classes : int, opcional
+        Número de classes (`EventCNN`/`UNet2D`; padrão `2`).
+    n_zones : int, opcional
+        Número de zonas de saída (`FlowRegressor`; padrão `4`).
+
+    Returns
+    -------
+    torch.nn.Module
+        Modelo em modo de avaliação (`eval()`), alocado em CPU.
+
+    Raises
+    ------
+    ValueError
+        Se `model_class` não for uma das três arquiteturas suportadas.
+    KeyError
+        Se o checkpoint não contiver a chave `"model_state_dict"`.
     """
     if model_class == "EventCNN":
         model = EventCNN(input_shape=input_shape, n_classes=n_classes)

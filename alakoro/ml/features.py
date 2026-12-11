@@ -1,7 +1,11 @@
 """
-Alakoro FiberSense — Extração de features para ML
+Alakoro FiberSense — Extração de features para ML (CL-15 / ML:I-03)
 
-Features estatísticas, espectrais e wavelet para dados DAS/DTS/DSS.
+Features estatísticas, espectrais, wavelet, DAS e térmicas para patches 2D
+`(n_times, n_channels)`. Todas as saídas são vetores `np.float32` 1D.
+
+Nota de dependência: importar `alakoro.ml` executa `alakoro/ml/__init__.py`,
+que importa os modelos PyTorch; é necessário instalar o extra `[ml]` (`torch`).
 """
 
 from __future__ import annotations
@@ -13,17 +17,27 @@ from scipy import signal, stats
 
 
 class DASFeatureExtractor:
-    """
-    Extrator configurável de features para patches DAS.
+    """Extrator configurável de features para patches DAS (CL-15 / ML:I-03).
 
-    Pode operar em modo 'flat' (vetor 1D) ou 'image' (mapa 2D).
+    A velocidade aparente (ML:D-04) é estimada **com sinal** por correlação de
+    pico entre canais adjacentes — `v = Δz/Δt` — e é reportada em m/s quando
+    `fs_hz` e `channel_spacing_m` são informados, ou em `1/atraso_em_amostras`
+    (com sinal) caso contrário. / Signed apparent velocity via peak
+    cross-correlation between adjacent channels (v = Δz/Δt), reported in m/s
+    when fs_hz and channel_spacing_m are given.
 
-    A velocidade aparente (ML:D-04) é estimada com SINAL por correlação de
-    pico entre canais adjacentes — v = Δz/Δt — e é reportada em m/s quando
-    fs_hz e channel_spacing_m são informados, ou em canais/amostra caso
-    contrário. / The apparent velocity feature is estimated WITH SIGN via
-    peak cross-correlation between adjacent channels (v = Δz/Δt), reported
-    in m/s when fs_hz and channel_spacing_m are given.
+    Notas
+    -----
+    O vetor de saída concatena, nesta ordem, os blocos habilitados:
+    estatísticas (8), espectrais (4), wavelet (4, desabilitado por padrão) e
+    específicas de DAS (4) — até 20 features `float32`. Quando `fs_hz` não é
+    informado, o cálculo espectral usa `fs = 1.0` Hz por retrocompatibilidade:
+    a frequência de pico só tem significado físico em Hz com `fs_hz` real.
+    NaN/±Inf no patch propagam-se para as estatísticas; sanitize antes (CL-01).
+
+    Ver também
+    ----------
+    DTSFeatureExtractor : Extrator equivalente para perfis de temperatura (°C).
     """
 
     def __init__(self,
@@ -33,6 +47,26 @@ class DASFeatureExtractor:
                  das_specific: bool = True,
                  fs_hz: Optional[float] = None,
                  channel_spacing_m: Optional[float] = None):
+        """Inicializa o extrator DAS.
+
+        Parameters
+        ----------
+        stats : bool, opcional
+            Inclui 8 estatísticas globais do patch (padrão `True`).
+        spectral : bool, opcional
+            Inclui 4 features da PSD de Welch temporal (padrão `True`).
+        wavelet : bool, opcional
+            Inclui 4 features de energia CWT Morlet do canal 0 (padrão `False`).
+        das_specific : bool, opcional
+            Inclui 4 features DAS: derivada temporal média, velocidade aparente,
+            amplitude pico-a-pico e posição relativa do máximo (padrão `True`).
+        fs_hz : float, opcional
+            Taxa de amostragem temporal real [Hz] (> 0). Se `None`, usa
+            `fs = 1.0` Hz no Welch e velocidade aparente em `1/amostras`.
+        channel_spacing_m : float, opcional
+            Espaçamento espacial entre canais Δz [m] (> 0). Necessário junto com
+            `fs_hz` para reportar velocidade aparente em m/s.
+        """
         self.stats = stats
         self.spectral = spectral
         self.wavelet = wavelet
@@ -41,7 +75,20 @@ class DASFeatureExtractor:
         self.channel_spacing_m = channel_spacing_m
 
     def __call__(self, patch: np.ndarray) -> np.ndarray:
-        """Extrai features de um patch 2D (time, distance)."""
+        """Extrai features de um patch DAS 2D `(n_times, n_channels)`.
+
+        Parameters
+        ----------
+        patch : np.ndarray
+            Array 2D `(n_times, n_channels)` em unidade de strain/rate DAS
+            (ex.: µε/s ou amplitude sintética).
+
+        Returns
+        -------
+        np.ndarray
+            Vetor 1D `float32` com `8*stats + 4*spectral + 4*wavelet +
+            4*das_specific` elementos (12 a 20 features).
+        """
         features = []
 
         if self.stats:
@@ -59,6 +106,7 @@ class DASFeatureExtractor:
         return np.concatenate(features)
 
     def _statistical_features(self, patch: np.ndarray) -> np.ndarray:
+        """Retorna 8 estatísticas globais `[média, desvio, mediana, p25, p75, máx|x|, skew, kurtose]`."""
         return np.array([
             patch.mean(),
             patch.std(),
@@ -73,8 +121,16 @@ class DASFeatureExtractor:
     def _spectral_features(self, patch: np.ndarray) -> np.ndarray:
         """Features espectrais via Welch ao longo do tempo (média por canal).
 
-        Usa a taxa de amostragem real fs_hz (ML:I-03) quando informada no
-        construtor; caso contrário assume fs=1.0 (comportamento legado).
+        Usa a taxa de amostragem real `fs_hz` (ML:I-03) quando informada no
+        construtor; caso contrário assume `fs = 1.0` Hz (comportamento legado).
+
+        Returns
+        -------
+        np.ndarray
+            Vetor `float32` de 4 elementos: `[média_psd, desvio_psd, máx_psd,
+            freq_pico]` com PSD em `(unidade_DAS²)/Hz` e `freq_pico` em Hz
+            (fisicamente calibrada apenas se `fs_hz` for real). Retorna zeros
+            quando `n_times < 8`.
         """
         n_t, n_c = patch.shape
         if n_t < 8:
@@ -95,7 +151,18 @@ class DASFeatureExtractor:
         ], dtype=np.float32)
 
     def _wavelet_features(self, patch: np.ndarray) -> np.ndarray:
-        """Features wavelet simplificadas usando CWT Morlet."""
+        """Features wavelet simplificadas usando CWT Morlet no canal 0.
+
+        Returns
+        -------
+        np.ndarray
+            Vetor `float32` de 4 elementos: `[energia_média, desvio_energia,
+            energia_máx, índice_da_escala_de_pico]` (energia em `unidade_DAS²`,
+            índice de escala adimensional em `[0, len(widths) - 1]`).
+            Limitação: utiliza apenas `patch[:, 0]` com `morlet2` (`w = 6`) e
+            `widths = 1 .. min(16, n_times // 2) - 1`; retorna zeros se
+            `n_times < 16` ou `n_channels < 2`.
+        """
         from scipy.signal import morlet2, cwt
 
         n_t, n_c = patch.shape
@@ -118,16 +185,25 @@ class DASFeatureExtractor:
             return np.zeros(4, dtype=np.float32)
 
     def _apparent_velocity(self, patch: np.ndarray) -> float:
-        """
-        Velocidade aparente COM SINAL (ML:D-04) via correlação de pico entre
-        canais adjacentes: v = Δz/Δt, com Δt atraso do pico de correlação
-        cruzada. Eventos descendentes (atraso crescente com a profundidade)
-        têm v > 0; ascendentes têm v < 0. / Signed apparent velocity via
-        peak cross-correlation between adjacent channels; downward events
-        (increasing delay with depth) are positive, upward negative.
+        """Velocidade aparente **com sinal** (ML:D-04) entre canais adjacentes.
 
-        Unidades: m/s quando fs_hz e channel_spacing_m são informados no
-        construtor; canais/amostra (1/atraso, com sinal) caso contrário.
+        Estima `v = Δz/Δt` pelo pico da correlação cruzada completa entre pares
+        adjacentes, retornando a mediana dos pares válidos. Eventos descendentes
+        (atraso crescente com a profundidade) têm `v > 0`; ascendentes, `v < 0`.
+        Pares com desvio-padrão `< 1e-12` são ignorados. / Signed apparent
+        velocity via peak cross-correlation; downward events are positive.
+
+        Parameters
+        ----------
+        patch : np.ndarray
+            Array 2D `(n_times, n_channels)`.
+
+        Returns
+        -------
+        float
+            Velocidade em **m/s** quando `fs_hz` e `channel_spacing_m` são
+            informados; caso contrário, `sinal(lag) / |lag|` em `1/amostra`.
+            Retorna `0.0` se `n_times < 2`, `n_channels < 2` ou não houver pares válidos.
         """
         n_t, n_c = patch.shape
         if n_t < 2 or n_c < 2:
@@ -154,7 +230,21 @@ class DASFeatureExtractor:
         return float(np.median(velocities)) if velocities else 0.0
 
     def _das_features(self, patch: np.ndarray) -> np.ndarray:
-        """Features específicas de DAS: strain rate e velocidade aparente."""
+        """Features específicas de DAS: derivada temporal média e velocidade aparente.
+
+        Returns
+        -------
+        np.ndarray
+            Vetor `float32` de 4 elementos: `[derivada_temporal_média,
+            velocidade_aparente, amplitude_pico_a_pico, posição_relativa_do_máx]`.
+
+        Notas
+        -----
+        A primeira feature é `mean(|diff(patch, axis=0)|)`, em
+        `unidade_DAS / amostra` — **não** é dividida por `dt`, portanto não
+        representa taxa de deformação física em µε/s. Retorna zeros se
+        `n_times < 2` ou `n_channels < 2`.
+        """
         n_t, n_c = patch.shape
         if n_t < 2 or n_c < 2:
             return np.zeros(4, dtype=np.float32)
@@ -175,17 +265,20 @@ class DASFeatureExtractor:
 
 
 class DTSFeatureExtractor:
-    """
-    Extrator configurável de features para patches DTS.
+    """Extrator configurável de features para patches DTS em °C (CL-15 / ML:I-03).
 
     Além de estatísticas e espectrais básicas, inclui features térmicas
-    como gradiente geotérmico, anomalias, dT/dz e delta_T_over_xf
-    (ΔT do cluster térmico / comprimento de fratura estimado, ML:E-05).
+    como gradiente geotérmico [°C/m], anomalias, dT/dz [°C/m] e
+    `delta_T_over_xf` (ΔT do cluster térmico / comprimento de fratura
+    estimado [°C/m], ML:E-05). / DTS feature extractor for temperature (°C).
 
-    A taxa de amostragem real fs_hz (ML:I-03) pode ser informada no
-    construtor para as features espectrais; o default 1.0 preserva o
-    comportamento legado. / The real sampling rate fs_hz can be given for
-    spectral features; default 1.0 keeps legacy behavior.
+    Notas
+    -----
+    O vetor de saída concatena, nesta ordem, os blocos habilitados:
+    estatísticas (8), espectrais (4), térmicas (6) e anomalias (4) — até
+    22 features `float32`. A taxa `fs_hz` real deve ser informada para que a
+    frequência de pico espectral tenha unidade Hz física; o fallback `1.0` Hz
+    preserva o comportamento legado.
     """
 
     def __init__(self,
@@ -194,6 +287,23 @@ class DTSFeatureExtractor:
                  thermal: bool = True,
                  anomaly: bool = True,
                  fs_hz: Optional[float] = None):
+        """Inicializa o extrator DTS.
+
+        Parameters
+        ----------
+        stats : bool, opcional
+            Inclui 8 estatísticas globais de temperatura [°C] (padrão `True`).
+        spectral : bool, opcional
+            Inclui 4 features da PSD de Welch temporal [°C²/Hz] (padrão `True`).
+        thermal : bool, opcional
+            Inclui 6 features térmicas (gradiente geotérmico, dT/dz e ΔT/X_f
+            em °C/m) (padrão `True`).
+        anomaly : bool, opcional
+            Inclui 4 features de outliers temporais (`|z| > 3.0`) (padrão `True`).
+        fs_hz : float, opcional
+            Taxa de amostragem temporal real [Hz] (> 0). Se `None`, usa
+            `fs = 1.0` Hz no Welch (comportamento legado).
+        """
         self.stats = stats
         self.spectral = spectral
         self.thermal = thermal
@@ -201,7 +311,21 @@ class DTSFeatureExtractor:
         self.fs_hz = fs_hz
 
     def __call__(self, patch: np.ndarray, depth_step_m: float = 1.0) -> np.ndarray:
-        """Extrai features de um patch 2D DTS (time, depth)."""
+        """Extrai features de um patch DTS 2D `(n_times, n_channels)` em °C.
+
+        Parameters
+        ----------
+        patch : np.ndarray
+            Array 2D `(n_times, n_channels)` de temperatura em graus Celsius [°C].
+        depth_step_m : float, opcional
+            Espaçamento vertical entre canais Δz [m] (> 0, padrão `1.0` m).
+
+        Returns
+        -------
+        np.ndarray
+            Vetor 1D `float32` com `8*stats + 4*spectral + 6*thermal +
+            4*anomaly` elementos (4 a 22 features).
+        """
         features = []
 
         if self.stats:
@@ -219,6 +343,7 @@ class DTSFeatureExtractor:
         return np.concatenate(features)
 
     def _statistical_features(self, patch: np.ndarray) -> np.ndarray:
+        """Retorna 8 estatísticas `[média, desvio, mediana, p25, p75, máx|x|]` em °C + skew/kurtose."""
         return np.array([
             patch.mean(),
             patch.std(),
@@ -233,8 +358,15 @@ class DTSFeatureExtractor:
     def _spectral_features(self, patch: np.ndarray) -> np.ndarray:
         """Features espectrais via Welch ao longo do tempo (média por canal).
 
-        Usa a taxa de amostragem real fs_hz (ML:I-03) quando informada no
-        construtor; caso contrário assume fs=1.0 (comportamento legado).
+        Usa a taxa de amostragem real `fs_hz` (ML:I-03) quando informada no
+        construtor; caso contrário assume `fs = 1.0` Hz (comportamento legado).
+
+        Returns
+        -------
+        np.ndarray
+            Vetor `float32` de 4 elementos: `[média_psd, desvio_psd, máx_psd,
+            freq_pico]` com PSD em `°C²/Hz` e `freq_pico` em Hz (fisicamente
+            calibrada apenas se `fs_hz` for real). Retorna zeros se `n_times < 8`.
         """
         n_t, n_c = patch.shape
         if n_t < 8:
@@ -255,19 +387,27 @@ class DTSFeatureExtractor:
         ], dtype=np.float32)
 
     def delta_T_over_xf(self, patch: np.ndarray, depth_step_m: float) -> float:
-        """
-        ΔT do cluster térmico / comprimento de fratura estimado [°C/m]
-        (ML:E-05). / Thermal-cluster ΔT over estimated fracture length.
+        """Razão ΔT do cluster térmico / extensão X_f em °C/m (ML:E-05).
 
         O desvio é medido contra o perfil espacial mediano em cada instante
         (robusto ao próprio cluster); o cluster é a faixa contígua de canais
         ao redor do pico cuja amplitude excede 50% da amplitude de pico.
-        ΔT é a amplitude de pico do cluster e X_f a sua extensão em metros.
-        Sem desvio significativo (campo plano), retorna 0.0. / Deviation is
-        measured against the per-time spatial median (robust to the cluster
-        itself); the cluster is the contiguous channel run around the peak
-        whose amplitude exceeds 50% of the peak amplitude. ΔT is the peak
-        in-cluster amplitude and X_f its span in meters.
+        ΔT é a amplitude de pico do cluster [°C] e `X_f = (hi - lo + 1) * Δz`
+        é a sua extensão em metros [m]. / Thermal-cluster ΔT over estimated
+        fracture length [°C/m].
+
+        Parameters
+        ----------
+        patch : np.ndarray
+            Array 2D `(n_times, n_channels)` de temperatura em °C.
+        depth_step_m : float
+            Espaçamento espacial entre canais Δz [m] (> 0).
+
+        Returns
+        -------
+        float
+            Razão ΔT/X_f em **°C/m** (>= 0). Retorna `0.0` se `n_times < 2`,
+            `n_channels < 3`, `depth_step_m <= 0` ou `ΔT_pico < 1e-9` °C.
         """
         n_t, n_c = patch.shape
         if n_t < 2 or n_c < 3:
@@ -293,7 +433,17 @@ class DTSFeatureExtractor:
         return peak_amp / xf if xf > 0.0 else 0.0
 
     def _thermal_features(self, patch: np.ndarray, depth_step_m: float) -> np.ndarray:
-        """Features térmicas: gradiente médio, variabilidade espacial e ΔT/X_f."""
+        """Features térmicas espaciais e geotérmicas.
+
+        Returns
+        -------
+        np.ndarray
+            Vetor `float32` de 6 elementos, todos em **°C/m**:
+            `[gradiente_geotérmico, dT/dz_médio, dT/dz_desvio, dT/dz_máx,
+            dT/dz_mín, ΔT/X_f]`. O gradiente geotérmico ajusta `np.polyfit`
+            no perfil médio temporal; `dT/dz` usa `np.gradient` por perfil.
+            Retorna zeros se `n_channels < 2`.
+        """
         n_t, n_c = patch.shape
         if n_c < 2:
             return np.zeros(6, dtype=np.float32)
@@ -317,7 +467,16 @@ class DTSFeatureExtractor:
         ], dtype=np.float32)
 
     def _anomaly_features(self, patch: np.ndarray) -> np.ndarray:
-        """Features de anomalia: outliers temporais por canal."""
+        """Features de anomalia: outliers temporais por canal (`|z| > 3.0`).
+
+        Returns
+        -------
+        np.ndarray
+            Vetor `float32` de 4 elementos: `[fração_de_outliers (0..1),
+            máximo_|z| (adimensional), contagem_de_outliers (amostras),
+            desvio_dos_desvios_temporais (°C)]`. O z-score usa piso de
+            `1e-12` °C no denominador para canais constantes.
+        """
         mean_per_channel = patch.mean(axis=0)
         std_per_channel = patch.std(axis=0)
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -337,7 +496,28 @@ class DTSFeatureExtractor:
 
 def extract_features_batch(patches: list,
                            extractor: Optional[DASFeatureExtractor] = None) -> np.ndarray:
-    """Extrai features de uma lista de patches NumPy."""
+    """Extrai features de uma lista de patches NumPy 2D `(n_times, n_channels)`.
+
+    Parameters
+    ----------
+    patches : list of np.ndarray
+        Lista não vazia de arrays 2D com a mesma configuração de extração
+        (mesmo comprimento de vetor de features).
+    extractor : DASFeatureExtractor ou DTSFeatureExtractor, opcional
+        Extrator a aplicar. Se `None`, usa `DASFeatureExtractor()` padrão
+        (16 features: 8 estatísticas + 4 espectrais + 4 DAS).
+
+    Returns
+    -------
+    np.ndarray
+        Matriz 2D `float32` de shape `(len(patches), n_features)`.
+
+    Raises
+    ------
+    ValueError
+        Se `patches` estiver vazia ou os vetores de features tiverem tamanhos
+        incompatíveis para `np.stack`.
+    """
     if extractor is None:
         extractor = DASFeatureExtractor()
     return np.stack([extractor(p) for p in patches])

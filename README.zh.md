@@ -133,7 +133,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 - ✅ **15 种规范签名（M15）** + **FRAC_INTERFERENCE**（CL-09）
 - ✅ **LF-DAS / eXDTS**（M1）—— 高刷新率温度（约 2s 刷新）
 - ✅ **本体（Ontology）**（`alakoro/ontology`）—— RDF/OWL 模型 + 签名桥接 + 葡萄牙语 MSE 领域
-- ✅ **单元测试** —— pytest，**939 个测试通过**（5 个跳过）
+- ✅ **单元测试** —— pytest，**954 个测试通过**（5 个跳过）
 - ✅ **PyPI** —— `pip install alakoro-fibersense`
 - ✅ **CI/CD** —— GitHub Actions：测试、lint、C++ 构建、PyPI 发布与 release
 - ✅ **4 语言文档** —— PT、EN、ES、ZH
@@ -437,7 +437,7 @@ Alakoro FiberSense v2.11.0
 │   └── ml/                  # 机器学习 (CNN, U-Net, features, regressor, trainer)
 │
 ├── ⚙️ alakoro_core/         # 编译后的 C++20 扩展 Python 包
-├── 🧪 tests/                # pytest 测试套件 (939 passed, 5 skipped)
+├── 🧪 tests/                # pytest 测试套件 (954 passed, 5 skipped)
 ├── 📜 examples/             # Python 示例与 Lua 标定/场景
 ├── 🐳 Dockerfile            # Docker 容器
 ├── ⚙️ .github/workflows/    # CI/CD (测试、Docker、PyPI、发布)
