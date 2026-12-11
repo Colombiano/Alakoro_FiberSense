@@ -15,6 +15,7 @@
 #include "alakoro/event_detection.hpp"
 #include "alakoro/filters.hpp"
 #include "alakoro/fft.hpp"
+#include "alakoro/fracture_morphology.hpp"
 #include "alakoro/inference_engine.hpp"
 #include "alakoro/mse.hpp"
 #include "alakoro/processors.hpp"
@@ -815,6 +816,14 @@ PYBIND11_MODULE(_alakoro_core, m) {
                       "'up' | 'down' | 'undetermined'")
         .def_readonly("discrimination", &InferenceResult::discrimination,
                       "'hydraulic' | 'thermal' | 'inconclusive'; 'none' when not applicable")
+        .def_readonly("morphology", &InferenceResult::morphology,
+                      "CL-09: padrão morfológico ('none' quando não aplicável)")
+        .def_readonly("morphology_time_s", &InferenceResult::morphology_time_s,
+                      "CL-09: instante de referência do padrão (s); NaN = não aplicável")
+        .def_readonly("convergence_width_m", &InferenceResult::convergence_width_m,
+                      "CL-09: largura de convergência/banda (m); NaN = não aplicável")
+        .def_readonly("affected_height_m", &InferenceResult::affected_height_m,
+                      "CL-09: altura vertical afetada (m); NaN = não aplicável")
         .def("__repr__", [](const InferenceResult& r) {
             std::ostringstream oss;
             oss << "InferenceResult(" << r.event_type
@@ -839,49 +848,194 @@ PYBIND11_MODULE(_alakoro_core, m) {
         .def_readwrite("discrim_high_freq_hz", &InferenceMetadata::discrim_high_freq_hz,
                        "Hydraulic energy band upper edge (Hz)")
         .def_readwrite("apply_band_filter", &InferenceMetadata::apply_band_filter,
-                       "Apply Butterworth bandpass (low..high freq band) to DAS before rules");
+                       "Apply Butterworth bandpass (low..high freq band) to DAS before rules")
+        .def_readwrite("gauge_length_m", &InferenceMetadata::gauge_length_m,
+                       "CL-09: comprimento gauge do interrogador (m), padrão 5.0")
+        .def_readwrite("shutin_time_s", &InferenceMetadata::shutin_time_s,
+                       "CL-09: instante de shut-in (s); NaN = não informado");
+
+    // =============================================================================
+    // CL-09 — Morfologia de fraturamento em strain geomecânico (LF-DAS / DSS)
+    // =============================================================================
+    namespace frac = alakoro::fracture;
+    using CContigArrayD = py::array_t<double, py::array::c_style | py::array::forcecast>;
+
+    // Extrai view 2D opcional validando ndim=2 e igualdade de shape com (n_t, n_z).
+    auto optional_field_2d = [](const std::optional<CContigArrayD>& arr,
+                                std::size_t n_t, std::size_t n_z,
+                                const char* name) -> std::span<const double> {
+        if (!arr.has_value()) return {};
+        auto buf = arr->request();
+        if (buf.size == 0) return {};
+        if (buf.ndim != 2) {
+            throw std::invalid_argument(
+                std::string(name) + " deve ser um array 2D (time, channel)");
+        }
+        if (static_cast<std::size_t>(buf.shape[0]) != n_t ||
+            static_cast<std::size_t>(buf.shape[1]) != n_z) {
+            throw std::invalid_argument(
+                std::string(name) + " deve ter o mesmo shape (time, channel) de dts");
+        }
+        return std::span<const double>(static_cast<const double*>(buf.ptr), n_t * n_z);
+    };
+
+    py::class_<frac::FractureMorphologyConfig>(m, "FractureMorphologyConfig",
+                                               "Limiares configuráveis dos detectores morfológicos (CL-09)")
+        .def(py::init<>())
+        .def_readwrite("gauge_length_m", &frac::FractureMorphologyConfig::gauge_length_m)
+        .def_readwrite("shutin_time_s", &frac::FractureMorphologyConfig::shutin_time_s)
+        .def_readwrite("min_snr", &frac::FractureMorphologyConfig::min_snr)
+        .def_readwrite("min_confidence", &frac::FractureMorphologyConfig::min_confidence)
+        .def_readwrite("smoothing", &frac::FractureMorphologyConfig::smoothing)
+        .def_readwrite("min_track_points", &frac::FractureMorphologyConfig::min_track_points)
+        .def_readwrite("band_min_gauge_ratio", &frac::FractureMorphologyConfig::band_min_gauge_ratio)
+        .def_readwrite("band_max_gauge_ratio", &frac::FractureMorphologyConfig::band_max_gauge_ratio)
+        .def_readwrite("band_min_persistence", &frac::FractureMorphologyConfig::band_min_persistence)
+        .def_readwrite("band_min_abs_width_m", &frac::FractureMorphologyConfig::band_min_abs_width_m)
+        .def_readwrite("band_max_abs_width_m", &frac::FractureMorphologyConfig::band_max_abs_width_m)
+        .def_readwrite("heart_min_slope_ms", &frac::FractureMorphologyConfig::heart_min_slope_ms)
+        .def_readwrite("heart_max_slope_ms", &frac::FractureMorphologyConfig::heart_max_slope_ms)
+        .def_readwrite("heart_min_corr", &frac::FractureMorphologyConfig::heart_min_corr)
+        .def_readwrite("heart_vertex_tol_s", &frac::FractureMorphologyConfig::heart_vertex_tol_s)
+        .def_readwrite("heart_min_initial_sep_m", &frac::FractureMorphologyConfig::heart_min_initial_sep_m)
+        .def_readwrite("heart_max_initial_sep_m", &frac::FractureMorphologyConfig::heart_max_initial_sep_m)
+        .def_readwrite("wings_min_slope_ms", &frac::FractureMorphologyConfig::wings_min_slope_ms)
+        .def_readwrite("wings_min_corr", &frac::FractureMorphologyConfig::wings_min_corr)
+        .def_readwrite("wings_min_sep_m", &frac::FractureMorphologyConfig::wings_min_sep_m)
+        .def_readwrite("wings_require_compressive", &frac::FractureMorphologyConfig::wings_require_compressive)
+        .def_readwrite("antenna_min_slope_ms", &frac::FractureMorphologyConfig::antenna_min_slope_ms)
+        .def_readwrite("antenna_min_corr", &frac::FractureMorphologyConfig::antenna_min_corr)
+        .def_readwrite("antenna_max_rmse_m", &frac::FractureMorphologyConfig::antenna_max_rmse_m)
+        .def_readwrite("break_min_snr", &frac::FractureMorphologyConfig::break_min_snr)
+        .def_readwrite("break_max_width_gauge_ratio", &frac::FractureMorphologyConfig::break_max_width_gauge_ratio)
+        .def_readwrite("reversal_min_snr", &frac::FractureMorphologyConfig::reversal_min_snr)
+        .def_readwrite("reversal_min_channel_fraction", &frac::FractureMorphologyConfig::reversal_min_channel_fraction);
+
+    m.def("compute_strain_rate_d",
+          [](CContigArrayD strain, double dt_s, py::ssize_t smoothing) {
+              auto buf = strain.request();
+              if (buf.ndim != 2) {
+                  throw std::invalid_argument(
+                      "compute_strain_rate_d: strain deve ser um array 2D (time, channel)");
+              }
+              if (buf.shape[0] <= 0 || buf.shape[1] <= 0) {
+                  throw std::invalid_argument(
+                      "compute_strain_rate_d: strain não pode ter dimensão vazia");
+              }
+              if (!(dt_s > 0.0) || !std::isfinite(dt_s)) {
+                  throw std::invalid_argument(
+                      "compute_strain_rate_d: dt_s deve ser finito e > 0");
+              }
+              if (smoothing < 0) {
+                  throw std::invalid_argument(
+                      "compute_strain_rate_d: smoothing deve ser inteiro >= 0");
+              }
+              const auto n_t = static_cast<std::size_t>(buf.shape[0]);
+              const auto n_z = static_cast<std::size_t>(buf.shape[1]);
+              auto rate = frac::compute_strain_rate<double>(
+                  std::span<const double>(static_cast<const double*>(buf.ptr), n_t * n_z),
+                  n_t, n_z, dt_s, static_cast<std::size_t>(smoothing));
+              return vector_to_numpy_2d(std::move(rate), n_t, n_z);
+          },
+          py::arg("strain"), py::arg("dt_s"), py::arg("smoothing") = 0,
+          "Calcula dε/dt (unidade_de_strain/s) em array 2D (tempo, canal) float64. "
+          "Diferenças centrais no interior e unilaterais nas bordas; NaN/Inf e "
+          "canais mortos/constantes produzem taxa 0.0 sem propagar lixo. "
+          "smoothing >= 0 é o raio da média móvel temporal (0 = sem suavização).");
+
+    m.def("detect_fracture_patterns_d",
+          [](CContigArrayD strain, const InferenceMetadata& meta,
+             std::optional<frac::FractureMorphologyConfig> config_opt) {
+              auto buf = strain.request();
+              if (buf.ndim != 2) {
+                  throw std::invalid_argument(
+                      "detect_fracture_patterns_d: strain deve ser um array 2D (time, channel)");
+              }
+              if (buf.shape[0] <= 0 || buf.shape[1] <= 0) {
+                  throw std::invalid_argument(
+                      "detect_fracture_patterns_d: strain não pode ter dimensão vazia");
+              }
+              if (!(meta.sampling_rate_hz > 0.0) || !std::isfinite(meta.sampling_rate_hz)) {
+                  throw std::invalid_argument(
+                      "detect_fracture_patterns_d: sampling_rate_hz deve ser finito e > 0");
+              }
+              if (!(meta.depth_step_m > 0.0) || !std::isfinite(meta.depth_step_m)) {
+                  throw std::invalid_argument(
+                      "detect_fracture_patterns_d: depth_step_m deve ser finito e > 0");
+              }
+              if (!(meta.gauge_length_m > 0.0) || !std::isfinite(meta.gauge_length_m)) {
+                  throw std::invalid_argument(
+                      "detect_fracture_patterns_d: gauge_length_m deve ser finito e > 0");
+              }
+              if (std::isinf(meta.shutin_time_s) || meta.shutin_time_s < 0.0) {
+                  throw std::invalid_argument(
+                      "detect_fracture_patterns_d: shutin_time_s deve ser >= 0 ou NaN");
+              }
+
+              frac::FractureMorphologyConfig cfg =
+                  config_opt.has_value() ? *config_opt : frac::FractureMorphologyConfig{};
+              cfg.gauge_length_m = meta.gauge_length_m;
+              cfg.shutin_time_s = meta.shutin_time_s;
+
+              const auto n_t = static_cast<std::size_t>(buf.shape[0]);
+              const auto n_z = static_cast<std::size_t>(buf.shape[1]);
+              const double dt_s = 1.0 / meta.sampling_rate_hz;
+              auto analysis = frac::detect_fracture_patterns<double>(
+                  std::span<const double>(static_cast<const double*>(buf.ptr), n_t * n_z),
+                  n_t, n_z, dt_s, meta.depth_step_m, cfg);
+
+              py::list out;
+              for (const auto& det : analysis.detections) {
+                  py::dict d;
+                  d["pattern"] = std::string(frac::fracture_pattern_name(det.pattern));
+                  d["confidence"] = det.confidence;
+                  d["depth_md"] = det.depth_md;
+                  d["time_s"] = det.time_s;
+                  d["width_m"] = det.width_m;
+                  d["height_m"] = det.height_m;
+                  d["top_md"] = det.top_md;
+                  d["bottom_md"] = det.bottom_md;
+                  d["snr"] = det.snr;
+                  d["label_pt"] = std::string(frac::fracture_pattern_label_pt(det.pattern));
+                  out.append(std::move(d));
+              }
+              return out;
+          },
+          py::arg("strain"), py::arg("metadata"), py::arg("config") = py::none(),
+          "Detecta padrões morfológicos de fraturamento (CL-09) em strain geomecânico "
+          "2D (tempo, canal). Usa sampling_rate_hz (dt real), depth_step_m, "
+          "gauge_length_m e shutin_time_s de metadata. Retorna lista de dicts com "
+          "pattern, confidence, depth_md, time_s, width_m, height_m, top_md, bottom_md.");
 
     py::class_<CanonicalInferenceEngine>(m, "CanonicalInferenceEngine")
         .def(py::init<>())
         .def("infer",
-             [](const CanonicalInferenceEngine& engine,
-                py::array_t<double> dts_array,
-                std::optional<py::array_t<double>> das_array,
-                const InferenceMetadata& meta) {
+             [optional_field_2d](const CanonicalInferenceEngine& engine,
+                                 CContigArrayD dts_array,
+                                 std::optional<CContigArrayD> das_array,
+                                 const InferenceMetadata& meta,
+                                 std::optional<CContigArrayD> strain_array) {
                  auto dts_buf = dts_array.request();
                  if (dts_buf.ndim != 2) {
                      throw std::invalid_argument("dts must be a 2D array (time, channel)");
                  }
                  const std::size_t n_times = static_cast<std::size_t>(dts_buf.shape[0]);
                  const std::size_t n_channels = static_cast<std::size_t>(dts_buf.shape[1]);
-                 const double* dts_ptr = static_cast<const double*>(dts_buf.ptr);
-                 std::span<const double> dts_span(dts_ptr, n_times * n_channels);
-
-                 std::span<const double> das_span;
-                 std::vector<double> das_storage;
-                 if (das_array.has_value()) {
-                     auto das_buf = das_array->request();
-                     if (das_buf.size > 0) {
-                         if (das_buf.ndim != 2) {
-                             throw std::invalid_argument("das must be a 2D array (time, channel)");
-                         }
-                         if (static_cast<std::size_t>(das_buf.shape[0]) != n_times ||
-                             static_cast<std::size_t>(das_buf.shape[1]) != n_channels) {
-                             throw std::invalid_argument("dts and das must have the same shape");
-                         }
-                         das_span = std::span<const double>(static_cast<const double*>(das_buf.ptr),
-                                                            n_times * n_channels);
-                     }
-                 }
-                 return engine.infer(dts_span, das_span, n_times, n_channels, meta);
+                 std::span<const double> dts_span(static_cast<const double*>(dts_buf.ptr),
+                                                  n_times * n_channels);
+                 auto das_span = optional_field_2d(das_array, n_times, n_channels, "das");
+                 auto strain_span = optional_field_2d(strain_array, n_times, n_channels, "strain");
+                 return engine.infer(dts_span, das_span, n_times, n_channels, meta, strain_span);
              },
              py::arg("dts"), py::arg("das") = py::none(), py::arg("metadata"),
-             "Run all canonical inference rules on DTS (and optional DAS) data.");
+             py::arg("strain") = py::none(),
+             "Executa as regras canônicas em DTS (e opcionalmente DAS e strain geomecânico CL-09).");
 
     m.def("infer_events_d",
-          [](py::array_t<double> dts_array,
-             std::optional<py::array_t<double>> das_array,
-             const InferenceMetadata& meta) {
+          [optional_field_2d](CContigArrayD dts_array,
+                              std::optional<CContigArrayD> das_array,
+                              const InferenceMetadata& meta,
+                              std::optional<CContigArrayD> strain_array) {
               CanonicalInferenceEngine engine;
               auto dts_buf = dts_array.request();
               if (dts_buf.ndim != 2) {
@@ -891,25 +1045,13 @@ PYBIND11_MODULE(_alakoro_core, m) {
               const std::size_t n_channels = static_cast<std::size_t>(dts_buf.shape[1]);
               std::span<const double> dts_span(static_cast<const double*>(dts_buf.ptr),
                                                n_times * n_channels);
-              std::span<const double> das_span;
-              if (das_array.has_value()) {
-                  auto das_buf = das_array->request();
-                  if (das_buf.size > 0) {
-                      if (das_buf.ndim != 2) {
-                          throw std::invalid_argument("das must be a 2D array (time, channel)");
-                      }
-                      if (static_cast<std::size_t>(das_buf.shape[0]) != n_times ||
-                          static_cast<std::size_t>(das_buf.shape[1]) != n_channels) {
-                          throw std::invalid_argument("dts and das must have the same shape");
-                      }
-                      das_span = std::span<const double>(static_cast<const double*>(das_buf.ptr),
-                                                         n_times * n_channels);
-                  }
-              }
-              return engine.infer(dts_span, das_span, n_times, n_channels, meta);
+              auto das_span = optional_field_2d(das_array, n_times, n_channels, "das");
+              auto strain_span = optional_field_2d(strain_array, n_times, n_channels, "strain");
+              return engine.infer(dts_span, das_span, n_times, n_channels, meta, strain_span);
           },
           py::arg("dts"), py::arg("das") = py::none(), py::arg("metadata"),
-          "Convenience function: run CanonicalInferenceEngine.infer()");
+          py::arg("strain") = py::none(),
+          "Função de conveniência: executa CanonicalInferenceEngine.infer() (strain opcional ao final).");
 
     // =============================================================================
     // MSE — Monitoramento da Saúde Estrutural (DFOS em edifícios antigos)
@@ -1059,7 +1201,10 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "decouple_strain_temperature_d",
                                  "mask_trailing_meters_d",
                                  "attenuation_correct_single_ended_d",
-                                 "correct_attenuation_double_ended_d"}) {
+                                 "correct_attenuation_double_ended_d",
+                                 "FractureMorphologyConfig",
+                                 "compute_strain_rate_d",
+                                 "detect_fracture_patterns_d"}) {
             pacote.attr(nome) = m.attr(nome);
         }
     } else {

@@ -1,18 +1,22 @@
 """
-Alakoro FiberSense — Simulador de Assinaturas Canônicas (M15) v4.1
-Canonical Signature Simulator v4.1
+Alakoro FiberSense — Simulador de Assinaturas Canônicas (M15) v4.2
+Canonical Signature Simulator v4.2
 
 Autor/Author: Luiz Paulo Colombiano
 Data/Date: 2026-07-18
 Licença/License: MIT
 
-15 assinaturas: 6 originais + 5 fraturamento/canhoneio/GLV + 4 cimentação/fluxo cruzado
+16 assinaturas: 6 originais + 5 fraturamento/canhoneio/GLV + 4 cimentação/fluxo
+cruzado + 1 interferência morfológica de fraturamento em strain (CL-09:
+`FRAC_INTERFERENCE`, com `strain`, `strain_rate`, `metadata` e `ground_truth`).
 """
 
 import numpy as np
 from dataclasses import dataclass, field
 from typing import List, Dict, Tuple, Optional
 from enum import Enum, auto
+
+from alakoro.processing.fracture_signature_detection import compute_strain_rate
 
 
 class SurveyPhaseType(Enum):
@@ -50,6 +54,7 @@ class EventSignatureType(Enum):
     RE_CEMENTING_ASSESSMENT = ("re_cementing_assessment", "Avaliação de Recimentação", "Re-Cementing Assessment")
     CROSSFLOW_ZONAL = ("crossflow_zonal", "Fluxo Cruzado Zonal", "Zonal Crossflow")
     CEMENT_CHANNELING = ("cement_channeling", "Canalização de Cimento", "Cement Channeling")
+    FRAC_INTERFERENCE = ("frac_interference", "Interferência de Fraturamento (Morfologia em Strain)", "Fracture Interference (Strain Morphology)")
 
     def __init__(self, code, pt, en):
         self.code = code
@@ -607,3 +612,352 @@ class SignatureGenerator:
             'channel_widths_m': channel_widths,
             'flow_duration_s': flow_duration_s
         })
+
+    # --- 16. Fracture Interference (CL-09 — padrões morfológicos em strain) ---
+    def generate_frac_interference(
+        self,
+        perf_depth: Optional[float] = None,
+        hit_time_s: Optional[float] = None,
+        shutin_time_s: Optional[float] = None,
+        *,
+        include_heart: bool = True,
+        include_antenna: bool = False,
+        include_break_line: bool = True,
+        include_shutin_reversal: bool = True,
+        include_blue_wings: bool = True,
+        include_band: bool = True,
+        strain_amplitude_ustrain: float = 40.0,
+        strain_noise_ustrain: Optional[float] = None,
+        lobe_separation_m: float = 90.0,
+        heart_duration_s: Optional[float] = None,
+        wings_max_offset_m: Optional[float] = None,
+    ) -> Dict:
+        """Gera o cenário A→B→C→D de interferência de fraturamento (CL-09).
+
+        Estágios sintetizados diretamente na grade real `self.time`
+        (`dt_s = acq.trace_interval_s`), sem oscilações acima de Nyquist:
+
+        - **A (pré-hit)**: antena oblíqua isolada opcional (`include_antenna=True`),
+          seguida de dois lóbulos em taxa de strain convergindo para
+          `(hit_time_s, perf_depth)` (*heart shape*, `include_heart=True`).
+          Para permitir validar a antena isoladamente sem heart prévio, basta
+          chamar com `include_heart=False, include_antenna=True`.
+        - **B (hit)**: pulso de tração compacto (cosseno elevado) em `perf_depth`
+          e início da banda persistente cuja largura acompanha
+          `acq.gauge_length_m`, com inversão local de sinal opcional no centro
+          da banda (*break line* durante a injeção, `include_break_line=True`).
+        - **C (pós-hit / injeção)**: flancos compressivos simétricos divergindo
+          de `perf_depth` (*blue wings*, `include_blue_wings=True`), modelados
+          como pulso bipolar unilateral no tempo retardado (compressão seguida
+          de recuperação elástica de integral nula, sem esteira permanente fora
+          da banda).
+        - **D (pós-shut-in)**: reversão global do strain rate na banda ativa
+          após `shutin_time_s` (`include_shutin_reversal=True`), preservando o
+          sinal positivo do strain acumulado.
+
+        Notas de compatibilidade com o núcleo C++20 (documentadas, sem alterar o C++):
+          1. `InferenceMetadata` não possui `depth_top_m`: o núcleo C++ reporta
+             `depth_md = canal × dx_m` (deslocamento relativo ao primeiro canal).
+             `ground_truth` registra tanto o MD físico (`hit_depth_m`) quanto a
+             profundidade na convenção C++ (`hit_depth_rel_m`) e o canal (`hit_channel`).
+          2. O rastreador C++ usa diferença central + suavização temporal de raio 1
+             e desvincula trilhas com intervalo > 2 índices. Por isso, os lóbulos
+             do heart cessam em `i_hit - 2` (mantendo trajetória reta até perto do
+             vértice) e os eventos pós-hit iniciam em `i_hit + 4`, evitando que uma
+             trilha de lóbulo se funda à banda pós-hit e vire uma trilha híbrida.
+          3. A velocidade mínima dos lóbulos é `max(0,55 m/s, 2·σ_z/dt_s)` para
+             não acionar o portão de trilha estacionária do C++ nem amostrar o
+             ridge com menos de ~1,5 canal espacial.
+
+        Parameters
+        ----------
+        perf_depth : float, opcional
+            Profundidade MD do canhoneio/hit (m). Padrão: ponto médio de `self.depth`.
+        hit_time_s : float, opcional
+            Instante do hit (s). Padrão: índice `round(0,47·(n_t − 1))` em `self.time`.
+        shutin_time_s : float, opcional
+            Instante de shut-in (s). Padrão: índice `round(0,72·(n_t − 1))` em `self.time`.
+        include_heart, include_antenna, include_break_line,
+        include_shutin_reversal, include_blue_wings, include_band : bool
+            Liga/desliga cada elemento morfológico do cenário.
+        strain_amplitude_ustrain : float
+            Escala de strain geomecânico em µε (`>= 0`; `0` gera campo sem sinal).
+        strain_noise_ustrain : float, opcional
+            Desvio padrão do ruído branco aditivo em µε (padrão: `0,0005·amplitude`).
+        lobe_separation_m : float
+            Separação inicial desejada entre os dois lóbulos do heart (m).
+        heart_duration_s : float, opcional
+            Duração da convergência do heart (s). Padrão adaptativo à grade.
+        wings_max_offset_m : float, opcional
+            Deslocamento máximo das asas compressivas a partir do hit (m).
+
+        Returns
+        -------
+        dict
+            Assinatura com `dts`, `das`, `signature_type`, `parameters` e, apenas
+            nesta assinatura, `strain`, `strain_rate`, `metadata` e `ground_truth`.
+
+        Raises
+        ------
+        ValueError
+            Se a grade temporal/espacial for insuficiente ou os instantes/profundidade
+            estiverem fora de ordem ou fora do domínio do poço.
+        """
+        if self.n_t < 16 or self.n_z < 5:
+            raise ValueError(
+                f"generate_frac_interference requer n_t >= 16 e n_z >= 5; "
+                f"recebido n_t={self.n_t}, n_z={self.n_z}"
+            )
+        if strain_amplitude_ustrain < 0.0:
+            raise ValueError("strain_amplitude_ustrain deve ser >= 0")
+
+        dt_s = float(self.acq.trace_interval_s)
+        if dt_s <= 0.0:
+            raise ValueError("acq.trace_interval_s deve ser > 0")
+        dx_m = float(np.mean(np.diff(self.depth))) if self.n_z > 1 else 1.0
+        if dx_m <= 0.0:
+            raise ValueError("Espaçamento entre canais de self.depth deve ser > 0")
+
+        z_top = float(self.depth[0])
+        z_bot = float(self.depth[-1])
+        if perf_depth is None:
+            perf_depth = 0.5 * (z_top + z_bot)
+        perf_depth = float(perf_depth)
+        if not (z_top <= perf_depth <= z_bot):
+            raise ValueError(f"perf_depth={perf_depth} fora de [{z_top}, {z_bot}]")
+
+        n_t = self.n_t
+        i_hit = int(round(0.47 * (n_t - 1))) if hit_time_s is None else int(round(float(hit_time_s) / dt_s))
+        i_shut = int(round(0.72 * (n_t - 1))) if shutin_time_s is None else int(round(float(shutin_time_s) / dt_s))
+        if not (4 <= i_hit < i_shut <= n_t - 2):
+            raise ValueError(
+                f"Instantes inválidos para a grade: exigido 4 <= i_hit < i_shut <= n_t-2 "
+                f"(obtido i_hit={i_hit}, i_shut={i_shut}, n_t={n_t})"
+            )
+        hit_time_s = float(self.time[i_hit])
+        shutin_time_s = float(self.time[i_shut])
+        t_fim = float(self.time[-1])
+        dur_inj = shutin_time_s - hit_time_s
+
+        amp = float(strain_amplitude_ustrain)
+        ruido_ustrain = (
+            float(strain_noise_ustrain)
+            if strain_noise_ustrain is not None
+            else (0.0005 * amp if amp > 0.0 else 0.001)
+        )
+        if ruido_ustrain < 0.0:
+            raise ValueError("strain_noise_ustrain deve ser >= 0")
+
+        gauge = float(self.acq.gauge_length_m)
+        if gauge <= 0.0:
+            raise ValueError("acq.gauge_length_m deve ser > 0")
+
+        rate = np.zeros((n_t, self.n_z), dtype=np.float64)
+        c_perf = int(np.argmin(np.abs(self.depth - perf_depth)))
+        band_mask = (self.depth >= perf_depth - 0.5 * gauge) & (self.depth <= perf_depth + 0.5 * gauge)
+        if int(np.count_nonzero(band_mask)) < 3:
+            band_mask = np.zeros(self.n_z, dtype=bool)
+            c_a = max(0, c_perf - 1)
+            c_b = min(self.n_z, c_a + 3)
+            c_a = max(0, c_b - 3)
+            band_mask[c_a:c_b] = True
+        canais_banda = np.flatnonzero(band_mask)
+        n_band = int(canais_banda.size)
+        band_top_md = float(self.depth[canais_banda[0]])
+        band_bottom_md = float(self.depth[canais_banda[-1]])
+        expected_band_width_m = float(n_band * dx_m)
+
+        band_rate = 1.2 * amp / dur_inj
+        sigma_ridge = max(0.75 * dx_m, 0.10 * gauge)
+
+        # ── Estágio A1 (opcional): antena oblíqua isolada antes do heart ──
+        ant_time_mean: Optional[float] = None
+        ant_depth_mean: Optional[float] = None
+        if include_antenna:
+            i_a0 = max(1, int(0.04 * n_t))
+            espaco_sup = perf_depth - z_top
+            espaco_inf = z_bot - perf_depth
+            span = min(30.0, 0.40 * max(espaco_sup, espaco_inf))
+            if span < 3.0 * dx_m:
+                raise ValueError("Poço sem extensão vertical suficiente para a antena oblíqua")
+            # Mantém |dz/dt| >= 0,60 m/s para não fragmentar no portão estacionário do C++.
+            n_ant = max(10, int(round(span / (0.60 * dt_s))))
+            i_a1 = min(max(i_a0 + 10, i_a0 + n_ant), int(0.14 * n_t), max(i_a0 + 4, i_hit - 8))
+            if espaco_sup >= espaco_inf:
+                z_ini = perf_depth - span - 3.0 * gauge
+                z_fim_ant = z_ini + span
+            else:
+                z_ini = perf_depth + span + 3.0 * gauge
+                z_fim_ant = z_ini - span
+            t_a0 = float(self.time[i_a0])
+            t_a1 = float(self.time[i_a1])
+            z_ridge = z_ini + (z_fim_ant - z_ini) * (self.time[i_a0:i_a1 + 1] - t_a0) / max(t_a1 - t_a0, dt_s)
+            rate[i_a0:i_a1 + 1] += (0.5 * band_rate) * np.exp(
+                -0.5 * ((self.depth[None, :] - z_ridge[:, None]) / sigma_ridge) ** 2
+            )
+            ant_time_mean = 0.5 * (t_a0 + t_a1)
+            ant_depth_mean = 0.5 * (z_ini + z_fim_ant)
+
+        # ── Estágio A2: heart shape convergindo para (hit_time_s, perf_depth) ──
+        if include_heart:
+            half_sep = min(0.5 * float(lobe_separation_m), 0.25 * (z_bot - z_top))
+            if half_sep < 2.0 * sigma_ridge:
+                half_sep = 2.0 * sigma_ridge
+            vel_min = max(0.55, 2.0 * sigma_ridge / dt_s)
+            if heart_duration_s is not None:
+                dur_heart = float(heart_duration_s)
+            else:
+                dur_heart = max(10.0 * dt_s, min(0.22 * t_fim, 150.0, half_sep / vel_min))
+            i_h0 = max(2, i_hit - int(round(dur_heart / dt_s)))
+            if i_h0 >= i_hit - 3:
+                i_h0 = max(2, i_hit - 4)
+            vel = half_sep / max((i_hit - i_h0) * dt_s, dt_s)
+            idx_h = np.arange(i_h0 - 1, i_hit - 1)
+            dt_hit = hit_time_s - self.time[idx_h]
+            z_sup = perf_depth - vel * dt_hit
+            z_inf = perf_depth + vel * dt_hit
+            rampa_in = np.clip((idx_h - (i_h0 - 1)) / 2.0, 0.0, 1.0)
+            rate[idx_h] += (0.8 * band_rate * rampa_in[:, None]) * (
+                np.exp(-0.5 * ((self.depth[None, :] - z_sup[:, None]) / sigma_ridge) ** 2)
+                + np.exp(-0.5 * ((self.depth[None, :] - z_inf[:, None]) / sigma_ridge) ** 2)
+            )
+
+        # ── Estágio B: pulso de hit compacto + banda persistente + break line ──
+        i_b0 = min(i_shut - 4, i_hit + 4)
+        t_w0 = float(self.time[i_b0])
+        u_bump = (np.arange(n_t, dtype=np.float64) - (i_b0 + 1.0)) / 1.5
+        bump = np.where(
+            np.abs(u_bump) <= 1.0,
+            0.5 * (1.0 + np.cos(np.pi * np.clip(u_bump, -1.0, 1.0))),
+            0.0,
+        )
+        rate += (2.0 * band_rate) * bump[:, None] * np.exp(
+            -0.5 * ((self.depth[None, :] - perf_depth) / (0.35 * gauge)) ** 2
+        )
+
+        if include_band:
+            pos_banda = (np.arange(n_t) >= i_b0) & (np.arange(n_t) < i_shut)
+            rate[np.ix_(pos_banda, band_mask)] += band_rate
+            if include_break_line and n_band >= 3:
+                n_brk = max(1, min(n_band - 2, n_band // 3))
+                pos_meio = n_band // 2
+                p_a = max(1, pos_meio - n_brk // 2)
+                p_b = min(n_band - 1, p_a + n_brk)
+                p_a = max(1, p_b - n_brk)
+                canais_break = canais_banda[p_a:p_b]
+                rate[np.ix_(pos_banda, canais_break)] -= 2.0 * band_rate
+
+        # ── Estágio C: blue wings compressivos (bipolares unilaterais, integral nula) ──
+        if include_blue_wings:
+            margem_z = max(dx_m, 0.40 * min(perf_depth - z_top, z_bot - perf_depth))
+            if wings_max_offset_m is not None:
+                max_off = min(float(wings_max_offset_m), margem_z)
+            else:
+                max_off = min(50.0, margem_z)
+            max_off = max(max_off, 4.0 * dx_m)
+            # Mantém |dz/dt| >= 0,60 m/s para coerência das trilhas no rastreador C++.
+            dur_w = min(dur_inj, max_off / 0.60)
+            vel_w = max_off / dur_w
+            s_rec = max(4.0 * dt_s, 0.4 * gauge / vel_w)
+            s_ret = (self.time[:, None] - t_w0) - np.abs(self.depth[None, :] - perf_depth) / vel_w
+            fase = np.clip(s_ret / s_rec, 0.0, 1.0)
+            bipolar = np.where(
+                (s_ret >= 0.0) & (s_ret <= s_rec),
+                -np.sin(2.0 * np.pi * fase),
+                0.0,
+            )
+            rate += (0.75 * band_rate) * bipolar
+
+        # ── Estágio D: reversão global do strain rate pós-shut-in ──
+        if include_shutin_reversal and include_band:
+            rate[i_shut:, :][:, band_mask] -= 0.5 * band_rate
+
+        strain = np.cumsum(rate, axis=0) * dt_s
+        if ruido_ustrain > 0.0:
+            strain = strain + self._rng.normal(0.0, ruido_ustrain, strain.shape)
+        strain_rate = compute_strain_rate(strain, dt_s=dt_s, smoothing=0)
+
+        # DTS: baseline geotérmico válido + resfriamento de injeção na banda (25 °C).
+        dts_data, das_data = self._init_arrays()
+        t_inj_inicio = float(self.time[0])
+        sigma_dts = max(4.0 * gauge, 4.0 * dx_m)
+        perfil_z = np.exp(-0.5 * ((self.depth - perf_depth) / sigma_dts) ** 2)
+        # Período lento (>= 8 traces) para não aliasar na grade self.time do DAS.
+        periodo_das = max(8.0 * dt_s, 0.20 * dur_inj)
+        for i, t in enumerate(self.time):
+            perfil_t = self._get_baseline()
+            if i_hit <= i < i_shut:
+                progresso = (t - hit_time_s) / dur_inj
+                perfil_t = perfil_t - 25.0 * progresso * perfil_z
+            elif i >= i_shut:
+                relax = np.exp(-(t - shutin_time_s) / max(dur_inj, dt_s))
+                perfil_t = perfil_t - 25.0 * relax * perfil_z
+            dts_data[i, :] = perfil_t
+
+            if i_hit <= i <= i_shut:
+                env = np.exp(-0.5 * ((t - hit_time_s) / max(2.0 * dt_s, 0.25 * dur_inj)) ** 2)
+                das_data[i, :] = 2e-3 * env * np.cos(2.0 * np.pi * (t - hit_time_s) / periodo_das) * perfil_z
+
+        esperados: List[str] = []
+        if include_heart:
+            esperados.append('heart_shape')
+        if include_band:
+            esperados.append('convergence_band')
+        if include_blue_wings:
+            esperados.append('blue_wings')
+        if include_break_line and include_band and n_band >= 3:
+            esperados.append('break_line')
+        if include_shutin_reversal and include_band:
+            esperados.append('post_shutin_reversal')
+        if include_antenna:
+            esperados.append('antenna')
+
+        flags = {
+            'include_heart': bool(include_heart),
+            'include_antenna': bool(include_antenna),
+            'include_break_line': bool(include_break_line),
+            'include_shutin_reversal': bool(include_shutin_reversal),
+            'include_blue_wings': bool(include_blue_wings),
+            'include_band': bool(include_band),
+        }
+        shutin_efetivo = float(shutin_time_s) if include_shutin_reversal else None
+
+        sig = self._finalize(dts_data, das_data, EventSignatureType.FRAC_INTERFERENCE, {
+            'perf_depth_m': perf_depth,
+            'hit_depth_m': perf_depth,
+            'hit_time_s': hit_time_s,
+            'shutin_time_s': shutin_efetivo,
+            'gauge_length_m': gauge,
+            'dt_s': dt_s,
+            'dx_m': dx_m,
+            'sampling_rate_hz': 1.0 / dt_s,
+            'strain_amplitude_ustrain': amp,
+            'strain_noise_ustrain': float(ruido_ustrain),
+            'expected_band_width_m': expected_band_width_m,
+            **flags,
+        })
+        sig['strain'] = strain
+        sig['strain_rate'] = strain_rate
+        sig['metadata'] = {
+            'dt_s': dt_s,
+            'dx_m': dx_m,
+            'gauge_length_m': gauge,
+            'shutin_time_s': shutin_efetivo,
+        }
+        sig['ground_truth'] = {
+            'expected_patterns': esperados,
+            'hit_time_s': hit_time_s,
+            'hit_depth_m': perf_depth,
+            'hit_channel': int(c_perf),
+            'hit_depth_rel_m': float(c_perf * dx_m),
+            'shutin_time_s': shutin_efetivo,
+            'injection_start_s': t_inj_inicio,
+            'band_top_md': band_top_md,
+            'band_bottom_md': band_bottom_md,
+            'band_width_m': expected_band_width_m,
+            'gauge_length_m': gauge,
+            'antenna_time_s': ant_time_mean,
+            'antenna_depth_m': ant_depth_mean,
+            'flags': flags,
+        }
+        return sig

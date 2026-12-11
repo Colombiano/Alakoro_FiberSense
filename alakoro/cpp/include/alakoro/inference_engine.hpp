@@ -23,6 +23,10 @@
  * CL-04 (SlopeVelocity por correlação cruzada do envelope com velocidade COM
  * SINAL + FlowDiscriminationRule ternária) e campos cinemáticos em
  * InferenceResult (apparent_velocity_ms, flow_direction, discrimination).
+ *
+ * Onda 3: CL-09 (FractureMorphologyRule sobre strain geomecânico opcional,
+ * com gauge_length_m e shutin_time_s em InferenceMetadata e campos
+ * morfológicos aditivos ao final de InferenceResult).
  */
 
 #pragma once
@@ -32,6 +36,7 @@
 #include "alakoro/event_detection.hpp"
 #include "alakoro/filters.hpp"
 #include "alakoro/fft.hpp"
+#include "alakoro/fracture_morphology.hpp"
 #include "alakoro/time_frequency.hpp"
 
 #include <algorithm>
@@ -75,13 +80,26 @@ struct InferenceResult {
     /// Discriminação ternária da FlowDiscriminationRule:
     /// "hydraulic" | "thermal" | "inconclusive"; "none" quando não aplicável.
     std::string discrimination = "none";
+
+    // ─── CL-09: morfologia de fraturamento (campos aditivos ao final) ───
+    /// Padrão morfológico detectado ("none" quando não aplicável):
+    /// "convergence_band" | "heart_shape" | "blue_wings" | "antenna" |
+    /// "break_line" | "post_shutin_reversal".
+    std::string morphology = "none";
+    /// Instante de referência do padrão morfológico (s). NaN = não aplicável.
+    double morphology_time_s = std::numeric_limits<double>::quiet_NaN();
+    /// Largura característica de convergência/banda (m). NaN = não aplicável.
+    double convergence_width_m = std::numeric_limits<double>::quiet_NaN();
+    /// Altura vertical afetada pelo padrão (m). NaN = não aplicável.
+    double affected_height_m = std::numeric_limits<double>::quiet_NaN();
 };
 
 /**
- * @brief Os 15 eventos canônicos do Alakoro.
+ * @brief Os eventos canônicos do Alakoro (15 originais + CL-04 + CL-09).
  *
  * Enum class forte evita conversões implícitas acidentais e permite switch
- * estático em templates.
+ * estático em templates. Novos valores são sempre acrescentados ao final
+ * para preservar os valores numéricos existentes.
  */
 enum class CanonicalEvent : std::uint8_t {
     JouleThomson,
@@ -100,6 +118,7 @@ enum class CanonicalEvent : std::uint8_t {
     CrossflowZonal,
     CementChanneling,
     FlowDiscrimination,  ///< CL-04: discriminação ternária de fluxo
+    FracMorphology,      ///< CL-09: padrões morfológicos de fraturamento
 };
 
 /**
@@ -128,6 +147,12 @@ struct InferenceMetadata {
     /// Se true, aplica bandpass Butterworth (filters.hpp) no traço DAS
     /// nas bandas [low_freq_band_hz, high_freq_band_hz] antes das regras.
     bool apply_band_filter = true;
+
+    // ─── CL-09: parâmetros geométricos/operacionais da fratura ───
+    /// Comprimento gauge do interrogador (m) para compatibilidade de largura.
+    double gauge_length_m = 5.0;
+    /// Instante de shut-in (s). NaN = não informado (padrão retrocompatível).
+    double shutin_time_s = std::numeric_limits<double>::quiet_NaN();
 };
 
 // =============================================================================
@@ -253,6 +278,12 @@ ALAKORO_EVENT_TRAITS(FlowDiscrimination,
     "Flow Discrimination (Thermal × Hydraulic)",
     "Correlacionar evidências térmicas (DTS), acústicas (DAS 15-100 Hz) e "
     "cinemáticas (velocidade aparente) antes de classificar o evento.");
+
+ALAKORO_EVENT_TRAITS(FracMorphology,
+    "frac_morphology",
+    "Padrão Morfológico de Fraturamento",
+    "Fracture Morphology Pattern",
+    "Validar o padrão morfológico com o campo de strain/strain rate e o gauge length.");
 
 #undef ALAKORO_EVENT_TRAITS
 
@@ -1155,6 +1186,58 @@ struct FlowDiscriminationRule {
 };
 
 /**
+ * @brief Regra 17 (CL-09): Padrões morfológicos de fraturamento em strain.
+ *
+ * Consome o campo opcional de strain geomecânico (tempo × canal) e emite um
+ * `InferenceResult` por padrão detectado (`convergence_band`, `heart_shape`,
+ * `blue_wings`, `antenna`, `break_line`, `post_shutin_reversal`), preenchendo
+ * os campos aditivos `morphology`, `morphology_time_s`, `convergence_width_m`
+ * e `affected_height_m`.
+ *
+ * Quando `strain` está ausente ou vazio, a regra retorna imediatamente sem
+ * emitir resultados, preservando integralmente o comportamento anterior.
+ * Não aplica o bandpass térmico/acústico LF de CL-08 nem conversão térmica:
+ * opera diretamente sobre o strain geomecânico em unidades consistentes.
+ */
+struct FractureMorphologyRule {
+    static ResultGenerator apply(std::span<const double> strain,
+                                 std::size_t n_times,
+                                 std::size_t n_channels,
+                                 const InferenceMetadata& meta) {
+        // Nenhuma exceção pode escapar da corrotina (unhandled_exception → terminate).
+        if (strain.empty() || n_times < 4 || n_channels < 2) co_return;
+        if (!(meta.sampling_rate_hz > 0.0) || !std::isfinite(meta.sampling_rate_hz) ||
+            !(meta.depth_step_m > 0.0) || !std::isfinite(meta.depth_step_m) ||
+            !(meta.gauge_length_m > 0.0) || !std::isfinite(meta.gauge_length_m)) {
+            co_return;
+        }
+
+        const double dt_s = 1.0 / meta.sampling_rate_hz;
+        alakoro::fracture::FractureMorphologyConfig cfg;
+        cfg.gauge_length_m = meta.gauge_length_m;
+        cfg.shutin_time_s = meta.shutin_time_s;
+
+        auto analysis = alakoro::fracture::detect_fracture_patterns<double>(
+            strain, n_times, n_channels, dt_s, meta.depth_step_m, cfg);
+
+        for (const auto& det : analysis.detections) {
+            auto res = make_result<CanonicalEvent::FracMorphology>(
+                det.confidence, det.depth_md,
+                det.confidence > 0.7 ? "High" : (det.confidence > 0.45 ? "Medium" : "Low"));
+            res.morphology = std::string(alakoro::fracture::fracture_pattern_name(det.pattern));
+            res.morphology_time_s = det.time_s;
+            res.convergence_width_m = det.width_m;
+            res.affected_height_m = det.height_m;
+            res.recommendation += " Padrão: " + res.morphology +
+                " (topo=" + std::to_string(det.top_md) +
+                " m, base=" + std::to_string(det.bottom_md) +
+                " m, t=" + std::to_string(det.time_s) + " s).";
+            co_yield std::move(res);
+        }
+    }
+};
+
+/**
  * @brief Regra 3: Warm-Back.
  *
  * Heurística: múltiplos picos térmicos negativos (resfriamento por injeção)
@@ -1676,9 +1759,12 @@ public:
     /**
      * @brief Executa todas as regras registradas e retorna resultados agregados.
      *
-     * @throws std::invalid_argument Se metadata.sampling_rate_hz <= 0. Regras
-     *         como SlopeVelocityRule dividem pela taxa de amostragem; uma taxa
-     *         nula ou negativa produziria valores silenciosamente inválidos.
+     * @param strain Campo opcional de strain geomecânico (CL-09), com o mesmo
+     *        shape (n_times × n_channels) de `dts`/`das`. Ausente/vazio por
+     *        padrão: nesse caso a `FractureMorphologyRule` não emite nada e o
+     *        resultado é idêntico ao das chamadas anteriores à CL-09.
+     * @throws std::invalid_argument Se metadata.sampling_rate_hz <= 0 ou se
+     *         `strain` não vazio tiver tamanho/metadados morfológicos inválidos.
      *
      * CL-08: quando metadata.apply_band_filter é true e o DAS está presente,
      * aplica um bandpass Butterworth (filters.hpp) na banda LF-DAS
@@ -1690,11 +1776,33 @@ public:
                                        std::span<const double> das,
                                        std::size_t n_times,
                                        std::size_t n_channels,
-                                       const InferenceMetadata& meta) const {
+                                       const InferenceMetadata& meta,
+                                       std::span<const double> strain = {}) const {
         if (meta.sampling_rate_hz <= 0.0) {
             throw std::invalid_argument(
                 "InferenceEngine::infer: sampling_rate_hz must be > 0 (got " +
                 std::to_string(meta.sampling_rate_hz) + ")");
+        }
+        if (!strain.empty()) {
+            if (n_channels != 0 && n_times > std::numeric_limits<std::size_t>::max() / n_channels) {
+                throw std::invalid_argument("InferenceEngine::infer: shape excessivamente grande");
+            }
+            if (strain.size() != n_times * n_channels) {
+                throw std::invalid_argument(
+                    "InferenceEngine::infer: strain must have the same shape (time, channel) as dts");
+            }
+            if (!(meta.depth_step_m > 0.0) || !std::isfinite(meta.depth_step_m)) {
+                throw std::invalid_argument(
+                    "InferenceEngine::infer: depth_step_m must be > 0 when strain is provided");
+            }
+            if (!(meta.gauge_length_m > 0.0) || !std::isfinite(meta.gauge_length_m)) {
+                throw std::invalid_argument(
+                    "InferenceEngine::infer: gauge_length_m must be > 0 when strain is provided");
+            }
+            if (std::isinf(meta.shutin_time_s) || meta.shutin_time_s < 0.0) {
+                throw std::invalid_argument(
+                    "InferenceEngine::infer: shutin_time_s must be >= 0 or NaN");
+            }
         }
 
         // CL-08: condicionamento LF do traço DAS antes das regras.
@@ -1717,7 +1825,7 @@ public:
         std::vector<InferenceResult> all;
         all.reserve(sizeof...(Events));
         // Fold expression sobre uma lambda que executa uma regra por evento.
-        (execute_rule<Events>(dts, das_conditioned, das, n_times, n_channels, meta, all), ...);
+        (execute_rule<Events>(dts, das_conditioned, das, strain, n_times, n_channels, meta, all), ...);
         return all;
     }
 
@@ -1726,6 +1834,7 @@ private:
     void execute_rule(std::span<const double> dts,
                       std::span<const double> das_conditioned,
                       std::span<const double> das_raw,
+                      std::span<const double> strain,
                       std::size_t n_times,
                       std::size_t n_channels,
                       const InferenceMetadata& meta,
@@ -1765,6 +1874,9 @@ private:
                 // CL-04: a discriminação analisa o DAS bruto — o bandpass LF
                 // de CL-08 destruiria a banda hidráulica (15–100 Hz).
                 return FlowDiscriminationRule::apply(dts, das_raw, n_times, n_channels, meta);
+            } else if constexpr (E == CanonicalEvent::FracMorphology) {
+                // CL-09: morfologia usa o strain geomecânico bruto (sem bandpass).
+                return FractureMorphologyRule::apply(strain, n_times, n_channels, meta);
             } else {
                 // Nunca deve ocorrer, mas mantém o código bem formado.
                 return ResultGenerator{nullptr};
@@ -1778,7 +1890,7 @@ private:
 };
 
 /**
- * @brief Alias conveniente para a engine com todos os 16 eventos.
+ * @brief Alias conveniente para a engine com todos os 17 eventos canônicos.
  */
 using CanonicalInferenceEngine = InferenceEngine<
     CanonicalEvent::JouleThomson,
@@ -1796,7 +1908,8 @@ using CanonicalInferenceEngine = InferenceEngine<
     CanonicalEvent::ReCementingAssessment,
     CanonicalEvent::CrossflowZonal,
     CanonicalEvent::CementChanneling,
-    CanonicalEvent::FlowDiscrimination
+    CanonicalEvent::FlowDiscrimination,
+    CanonicalEvent::FracMorphology
 >;
 
 } // namespace inference

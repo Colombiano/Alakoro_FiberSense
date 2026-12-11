@@ -8,9 +8,15 @@ Licença/License: MIT
 Este módulo expõe o InferenceEngine implementado em C++20 (com corrotinas
 internas e metaprogramação) de forma Pythonica, convertendo os resultados
 cru do C++ em instâncias da ontologia Alakoro (Event).
+
+CL-09: integração opcional do campo de strain geomecânico (`strain`,
+`gauge_length_m`, `shutin_time_s`) ao final da API, mapeando a regra
+`frac_morphology` para `FractureMorphologyEvent` sem alterar o comportamento
+das chamadas antigas sem `strain`.
 """
 
 from datetime import datetime, timezone
+import math
 from typing import Optional
 import warnings
 
@@ -44,15 +50,14 @@ from .events import (
     ReCementingAssessmentEvent,
     CrossflowZonalEvent,
     CementChannelingEvent,
+    FractureMorphologyEvent,
 )
 
 # Mapeamento de códigos de evento do C++ para classes da ontologia.
 # Cobre os 15 eventos canônicos + "flow_discrimination" (16ª regra, CL-04),
 # cujos campos cinemáticos (apparent_velocity_ms, flow_direction,
-# discrimination) têm casa natural na FlowEvent estendida.
-# Mapping from C++ event codes to ontology classes. Covers the 15 canonical
-# events plus "flow_discrimination" (16th rule, CL-04), whose kinematic
-# fields fit the extended FlowEvent.
+# discrimination) têm casa natural na FlowEvent estendida, +
+# "frac_morphology" (17ª regra, CL-09) → FractureMorphologyEvent.
 _EVENT_CLASS_MAP = {
     "joule_thomson": JouleThomsonEvent,
     "slope_velocity": SlopeVelocityEvent,
@@ -70,6 +75,7 @@ _EVENT_CLASS_MAP = {
     "crossflow_zonal": CrossflowZonalEvent,
     "cement_channeling": CementChannelingEvent,
     "flow_discrimination": FlowEvent,
+    "frac_morphology": FractureMorphologyEvent,
 }
 
 
@@ -88,8 +94,9 @@ def _resolve_sampling_rate_hz(signature: dict) -> float:
     Estratégia (primeira fonte válida vence):
       1. ``signature['parameters']['sampling_rate_hz']`` (ou alias ``fs_hz``);
       2. ``signature['parameters']['trace_interval_s']`` (ou ``dt_s``) → 1/dt;
-      3. objeto ou dict em ``signature['acq']``/``signature['acquisition_config']``;
-      4. fallback histórico de 1000.0 Hz.
+      3. ``signature['metadata']['sampling_rate_hz']`` ou ``['dt_s']`` → 1/dt (CL-09);
+      4. objeto ou dict em ``signature['acq']``/``signature['acquisition_config']``;
+      5. fallback histórico de 1000.0 Hz.
 
     Returns
     -------
@@ -106,6 +113,15 @@ def _resolve_sampling_rate_hz(signature: dict) -> float:
         dt = params.get(key)
         if dt is not None:
             return 1.0 / float(dt)
+
+    sig_meta = signature.get("metadata") or {}
+    if isinstance(sig_meta, dict):
+        fs_meta = sig_meta.get("sampling_rate_hz")
+        if fs_meta is not None:
+            return float(fs_meta)
+        dt_meta = sig_meta.get("dt_s")
+        if dt_meta is not None:
+            return 1.0 / float(dt_meta)
 
     acq = signature.get("acq") or signature.get("acquisition_config")
     if acq is not None:
@@ -179,6 +195,13 @@ def _result_to_event(result, timestamp: Optional[datetime] = None) -> Event:
         kwargs["flow_rate_ms"] = None
     elif event_cls is WarmBackEvent:
         kwargs["injection_depths"] = [result.depth_md]
+    elif event_cls is FractureMorphologyEvent:
+        # CL-09: campos morfológicos existem apenas em FractureMorphologyEvent.
+        # Sentinela NaN do C++ → None (ausência de tripla RDF) via _finite_or_none.
+        kwargs["morphology"] = getattr(result, "morphology", None) or None
+        kwargs["morphology_time_s"] = _finite_or_none(getattr(result, "morphology_time_s", None))
+        kwargs["convergence_width_m"] = _finite_or_none(getattr(result, "convergence_width_m", None))
+        kwargs["affected_height_m"] = _finite_or_none(getattr(result, "affected_height_m", None))
 
     return event_cls(**kwargs)
 
@@ -190,12 +213,15 @@ class InferenceEngine:
     Atributos de instância / Instance attributes:
         quality_flags : dict
             IE:J-03 — populado a cada chamada de ``infer()`` com as chaves
-            ``canais_invalidos`` (nº de canais DTS/DAS com ao menos um valor
-            NaN/Inf na entrada) e ``canais_mortos`` (nº de canais sem
-            amostras válidas ou com variância nula). A entrada é sanitizada
-            (Inf → NaN) antes de ir ao C++. / Populated by each ``infer()``
-            call: channels with NaN/Inf samples and dead channels (no valid
-            samples or zero variance). Input is sanitized (Inf → NaN).
+            ``canais_invalidos`` (nº de canais DTS/DAS — e de strain, quando
+            fornecido na CL-09 — com ao menos um valor NaN/Inf na entrada) e
+            ``canais_mortos`` (nº de canais sem amostras válidas ou com
+            variância nula). A entrada é sanitizada (Inf → NaN) antes de ir
+            ao C++. Mantém exatamente essas duas chaves por retrocompatibilidade.
+        strain_quality_flags : dict
+            CL-09 — contadores ``canais_invalidos`` e ``canais_mortos``
+            específicos do array ``strain`` da última chamada (zeros quando
+            ``strain`` não é fornecido).
 
     Exemplo:
         >>> from alakoro.simulation import SignatureGenerator, WellGeometry, AcquisitionConfig
@@ -209,6 +235,7 @@ class InferenceEngine:
     def __init__(self):
         self._engine = CanonicalInferenceEngine()
         self.quality_flags: dict = {}
+        self.strain_quality_flags: dict = {"canais_invalidos": 0, "canais_mortos": 0}
 
     def infer(
         self,
@@ -225,9 +252,12 @@ class InferenceEngine:
         discrim_low_freq_hz: float = 15.0,
         discrim_high_freq_hz: float = 100.0,
         apply_band_filter: bool = True,
+        strain: Optional[np.ndarray] = None,
+        gauge_length_m: float = 5.0,
+        shutin_time_s: Optional[float] = None,
     ) -> list[Event]:
         """
-        Executa todas as regras canônicas sobre dados DTS (e opcionalmente DAS).
+        Executa todas as regras canônicas sobre dados DTS (e opcionalmente DAS e strain).
 
         Parameters
         ----------
@@ -236,9 +266,10 @@ class InferenceEngine:
         das : np.ndarray, optional
             Array 2D com shape (n_times, n_channels). Pode ser None.
         sampling_rate_hz : float
-            Taxa de amostragem no tempo.
+            Taxa de amostragem no tempo (> 0, finita). Para strain, define
+            `dt_s = 1 / sampling_rate_hz`.
         depth_step_m : float
-            Espaçamento entre canais/profundidades.
+            Espaçamento entre canais/profundidades (> 0, finito).
         surface_temp_c : float
             Temperatura superficial para baseline geotérmico.
         geo_gradient_cpm : float
@@ -248,34 +279,64 @@ class InferenceEngine:
         low_freq_band_hz : float
             Banda LF-DAS inferior (Hz) do condicionamento CL-08 aplicado ao
             traço DAS antes das regras quando ``apply_band_filter`` é True.
-            LF band lower edge (Hz) for the CL-08 DAS conditioning.
         high_freq_band_hz : float
-            Banda LF-DAS superior (Hz). / LF band upper edge (Hz).
+            Banda LF-DAS superior (Hz).
         discrim_low_freq_hz : float
             Banda de energia hidráulica inferior (Hz) da discriminação
-            ternária de fluxo (CL-04). Hydraulic energy band lower edge (Hz).
+            ternária de fluxo (CL-04).
         discrim_high_freq_hz : float
-            Banda de energia hidráulica superior (Hz). / Upper edge (Hz).
+            Banda de energia hidráulica superior (Hz).
         apply_band_filter : bool
             Se True, aplica bandpass Butterworth na banda LF-DAS no traço
-            DAS antes das regras (CL-08). / Apply the LF band-pass (CL-08).
+            DAS antes das regras (CL-08).
+        strain : np.ndarray, optional
+            CL-09 — campo 2D de strain geomecânico `(n_times, n_channels)` em
+            unidades consistentes (ex.: µε), com o mesmo shape de `dts`.
+            Quando `None` (padrão), a regra morfológica não emite eventos e o
+            comportamento é idêntico ao anterior à CL-09.
+        gauge_length_m : float, optional
+            CL-09 — comprimento gauge do interrogador em metros (padrão `5.0`,
+            finito e `> 0`).
+        shutin_time_s : float, optional
+            CL-09 — instante de shut-in em segundos (`None` ou finito `>= 0`).
+            `None` é repassado ao C++ como `NaN` (shut-in não informado).
 
         Returns
         -------
         list[Event]
-            Eventos da ontologia inferidos pelas regras C++. Flags de
-            qualidade da chamada ficam em ``self.quality_flags`` (IE:J-03).
+            Eventos da ontologia inferidos pelas regras C++ (incluindo
+            `FractureMorphologyEvent` quando `strain` é fornecido e há padrões
+            detectados). Flags de qualidade ficam em ``self.quality_flags``
+            e ``self.strain_quality_flags``.
+
+        Raises
+        ------
+        ValueError
+            Se shapes, taxa de amostragem, espaçamento, gauge ou shut-in
+            forem inválidos.
         """
         dts = np.asarray(dts, dtype=np.float64)
         if dts.ndim != 2:
             raise ValueError("dts must be a 2D array (time, channel)")
 
-        if sampling_rate_hz <= 0:
+        if not math.isfinite(float(sampling_rate_hz)) or sampling_rate_hz <= 0:
             raise ValueError(
                 f"sampling_rate_hz must be > 0, got {sampling_rate_hz}. "
                 "The SlopeVelocityRule divides by the sampling rate; a null or "
                 "negative rate would silently corrupt velocity estimates."
             )
+        if isinstance(depth_step_m, (bool, np.bool_)) or not math.isfinite(float(depth_step_m)) or depth_step_m <= 0:
+            raise ValueError(f"depth_step_m deve ser finito e > 0, recebido {depth_step_m!r}")
+        if isinstance(gauge_length_m, (bool, np.bool_)) or not math.isfinite(float(gauge_length_m)) or gauge_length_m <= 0:
+            raise ValueError(f"gauge_length_m deve ser finito e > 0, recebido {gauge_length_m!r}")
+        if shutin_time_s is not None:
+            if isinstance(shutin_time_s, (bool, np.bool_)):
+                raise ValueError(f"shutin_time_s deve ser None ou finito >= 0, recebido {shutin_time_s!r}")
+            shutin_f = float(shutin_time_s)
+            if not math.isfinite(shutin_f) or shutin_f < 0.0:
+                raise ValueError(f"shutin_time_s deve ser None ou finito >= 0, recebido {shutin_time_s!r}")
+        else:
+            shutin_f = None
 
         if low_freq_band_hz < 0 or high_freq_band_hz <= low_freq_band_hz:
             raise ValueError(
@@ -293,27 +354,53 @@ class InferenceEngine:
             if das.shape != dts.shape:
                 raise ValueError("das must have the same shape as dts")
 
-        # IE:J-03 — validação de entrada: conta canais com NaN/Inf, sanitiza
-        # (Inf → NaN) e detecta canais mortos (sem amostras válidas ou com
-        # variância nula). / Input validation: count NaN/Inf channels,
-        # sanitize (Inf → NaN) and detect dead channels.
+        if strain is not None:
+            strain = np.asarray(strain, dtype=np.float64)
+            if strain.size == 0:
+                strain = None
+            else:
+                if strain.ndim != 2:
+                    raise ValueError("strain must be a 2D array (time, channel)")
+                if strain.shape != dts.shape:
+                    raise ValueError(
+                        f"strain must have the same shape as dts {dts.shape}; got {strain.shape}"
+                    )
+
+        # IE:J-03 — validação de entrada DTS/DAS: assinatura de retorno de
+        # `_sanitize_and_flag` e chaves de `self.quality_flags` preservadas.
         dts, das, self.quality_flags = self._sanitize_and_flag(dts, das)
+
+        # CL-09 — sanitização e contagem de qualidade específicas de strain.
+        self.strain_quality_flags = {"canais_invalidos": 0, "canais_mortos": 0}
+        if strain is not None:
+            strain, n_inv_s, n_dead_s = self._sanitize_strain_and_count(strain)
+            self.strain_quality_flags = {
+                "canais_invalidos": n_inv_s,
+                "canais_mortos": n_dead_s,
+            }
+            self.quality_flags["canais_invalidos"] += n_inv_s
+            self.quality_flags["canais_mortos"] += n_dead_s
 
         meta = CppInferenceMetadata()
         meta.sampling_rate_hz = float(sampling_rate_hz)
         meta.depth_step_m = float(depth_step_m)
         meta.surface_temp_c = float(surface_temp_c)
         meta.geo_gradient_cpm = float(geo_gradient_cpm)
-        # CL-08 (lado Python): bandas LF-DAS e hidráulica repassadas ao
-        # metadata C++. / CL-08 (Python side): LF and hydraulic bands
-        # forwarded to the C++ metadata.
         meta.low_freq_band_hz = float(low_freq_band_hz)
         meta.high_freq_band_hz = float(high_freq_band_hz)
         meta.discrim_low_freq_hz = float(discrim_low_freq_hz)
         meta.discrim_high_freq_hz = float(discrim_high_freq_hz)
         meta.apply_band_filter = bool(apply_band_filter)
+        # CL-09 — parâmetros morfológicos aditivos (shutin None → NaN no C++).
+        meta.gauge_length_m = float(gauge_length_m)
+        meta.shutin_time_s = float("nan") if shutin_f is None else float(shutin_f)
 
-        results = self._engine.infer(dts, das, meta)
+        # Sem `strain`, mantém a chamada posicional de 3 argumentos para não
+        # quebrar subclasses/espias que sobrescrevem `infer(dts, das, meta)`.
+        if strain is None:
+            results = self._engine.infer(dts, das, meta)
+        else:
+            results = self._engine.infer(dts, das, meta, strain=strain)
         return [_result_to_event(r, timestamp=timestamp) for r in results]
 
     @staticmethod
@@ -357,6 +444,33 @@ class InferenceEngine:
             "canais_mortos": dead,
         }
         return dts, das, quality_flags
+
+    @staticmethod
+    def _sanitize_strain_and_count(strain: np.ndarray) -> tuple[np.ndarray, int, int]:
+        """Sanitiza Inf → NaN em `strain` e conta canais inválidos e mortos (CL-09).
+
+        Mantido separado de `_sanitize_and_flag` para preservar a assinatura
+        de retorno de 3 elementos usada pelos testes e chamadas antigas.
+
+        Returns
+        -------
+        tuple (np.ndarray, int, int)
+            Campo sanitizado, nº de canais com amostra não finita e nº de
+            canais mortos (sem amostra finita ou variância nula).
+        """
+        strain = np.where(np.isinf(strain), np.nan, strain)
+        finite = np.isfinite(strain)
+        invalid = int(np.count_nonzero(~finite.all(axis=0)))
+        n_valid = finite.sum(axis=0)
+        var = np.zeros(strain.shape[1], dtype=np.float64)
+        enough = n_valid >= 2
+        if np.any(enough):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                var[enough] = np.nanvar(strain[:, enough], axis=0)
+        dead_mask = (n_valid == 0) | (var == 0)
+        dead = int(np.count_nonzero(dead_mask))
+        return strain, invalid, dead
 
     def decouple_strain_temperature(self, strain: np.ndarray, temp: np.ndarray,
                                     win_t: int = 24, win_z: int = 12,
@@ -427,7 +541,11 @@ class InferenceEngine:
         Parameters
         ----------
         signature : dict
-            Dict com chaves 'dts', 'das' e 'parameters'.
+            Dict com chaves 'dts', 'das' e 'parameters'. Quando contém
+            'strain' e 'metadata' (CL-09), repassa `strain`, `gauge_length_m`,
+            `shutin_time_s` e `dx_m` (como `depth_step_m`, se não explícito em
+            `parameters`), derivando `sampling_rate_hz = 1 / dt_s` quando a
+            taxa não estiver explícita.
         timestamp : datetime, optional
             Timestamp dos eventos.
 
@@ -440,12 +558,28 @@ class InferenceEngine:
         das = signature.get("das")
         params = signature.get("parameters", {})
         depth_step_m = params.get("depth_step_m", 1.0)
+        strain = signature.get("strain")
+        sig_meta = signature.get("metadata") or {}
+        if not isinstance(sig_meta, dict):
+            sig_meta = {}
+
+        # CL-09: para a assinatura com strain, usa dx_m de metadata quando
+        # depth_step_m não foi explicitamente definido em parameters.
+        if strain is not None and "depth_step_m" not in params and "dx_m" in sig_meta:
+            depth_step_m = float(sig_meta["dx_m"])
+
+        gauge_length_m = sig_meta.get("gauge_length_m", params.get("gauge_length_m", 5.0))
+        shutin_time_s = sig_meta.get("shutin_time_s", params.get("shutin_time_s", None))
+
         return self.infer(
             dts=dts,
             das=das,
             sampling_rate_hz=_resolve_sampling_rate_hz(signature),
             depth_step_m=depth_step_m,
             timestamp=timestamp,
+            strain=strain,
+            gauge_length_m=gauge_length_m,
+            shutin_time_s=shutin_time_s,
         )
 
 
@@ -463,8 +597,15 @@ def infer_events(
     discrim_low_freq_hz: float = 15.0,
     discrim_high_freq_hz: float = 100.0,
     apply_band_filter: bool = True,
+    strain: Optional[np.ndarray] = None,
+    gauge_length_m: float = 5.0,
+    shutin_time_s: Optional[float] = None,
 ) -> list[Event]:
-    """Função helper de alto nível. Cria um InferenceEngine e executa inferência."""
+    """Função helper de alto nível. Cria um InferenceEngine e executa inferência.
+
+    Aceita os mesmos argumentos opcionais keyword-only de CL-09 (`strain`,
+    `gauge_length_m`, `shutin_time_s`) ao final, preservando chamadas antigas.
+    """
     engine = InferenceEngine()
     return engine.infer(
         dts=dts,
@@ -479,6 +620,9 @@ def infer_events(
         discrim_low_freq_hz=discrim_low_freq_hz,
         discrim_high_freq_hz=discrim_high_freq_hz,
         apply_band_filter=apply_band_filter,
+        strain=strain,
+        gauge_length_m=gauge_length_m,
+        shutin_time_s=shutin_time_s,
     )
 
 

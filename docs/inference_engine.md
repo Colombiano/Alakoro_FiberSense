@@ -52,8 +52,9 @@ A engine recebe:
 | `dts` | `std::span<const double>` / `np.ndarray` 2D | obrigatório | Matriz de temperatura com shape `(n_times, n_channels)`. |
 | `das` | `std::span<const double>` / `np.ndarray` 2D | opcional | Matriz acústica com o mesmo shape de `dts`. |
 | `metadata` | `InferenceMetadata` | obrigatório | Parâmetros de aquisição e contexto geotérmico. |
+| `strain` | `std::span<const double>` / `np.ndarray` 2D | opcional (CL-09) | Campo de strain geomecânico `(n_times, n_channels)` em unidade consistente (ex.: µε), consumido apenas pela regra `FracMorphology`. |
 
-A struct `InferenceMetadata` desacopla a engine do `AcquisitionMetadata` do núcleo, facilitando testes unitários:
+A struct `InferenceMetadata` desacopla a engine do `AcquisitionMetadata` do núcleo, facilitando testes unitários (campos CL-08 e CL-09 incluídos ao final):
 
 **🇺🇸 EN**
 
@@ -64,8 +65,9 @@ The engine receives:
 | `dts` | `std::span<const double>` / 2D `np.ndarray` | required | Temperature matrix with shape `(n_times, n_channels)`. |
 | `das` | `std::span<const double>` / 2D `np.ndarray` | optional | Acoustic matrix with the same shape as `dts`. |
 | `metadata` | `InferenceMetadata` | required | Acquisition parameters and geothermal context. |
+| `strain` | `std::span<const double>` / 2D `np.ndarray` | optional (CL-09) | Geomechanical strain field `(n_times, n_channels)` in consistent units (e.g. µε), consumed only by the `FracMorphology` rule. |
 
-The `InferenceMetadata` struct decouples the engine from the core `AcquisitionMetadata`, making unit testing easier:
+The `InferenceMetadata` struct decouples the engine from the core `AcquisitionMetadata`, making unit testing easier (CL-08 and CL-09 fields appended at the end):
 
 ```cpp
 struct InferenceMetadata {
@@ -73,6 +75,15 @@ struct InferenceMetadata {
     double depth_step_m = 1.0;      // espaçamento entre canais / channel spacing
     double surface_temp_c = 20.0;   // temperatura superficial / surface temperature
     double geo_gradient_cpm = 0.03; // gradiente geotérmico (°C/m) / geothermal gradient (°C/m)
+    // CL-08: bandas LF-DAS e discriminação hidráulica
+    double low_freq_band_hz = 0.05;
+    double high_freq_band_hz = 1.0;
+    double discrim_low_freq_hz = 15.0;
+    double discrim_high_freq_hz = 100.0;
+    bool apply_band_filter = true;
+    // CL-09: parâmetros geométricos/operacionais da fratura
+    double gauge_length_m = 5.0;
+    double shutin_time_s = std::numeric_limits<double>::quiet_NaN();
 };
 ```
 
@@ -93,8 +104,17 @@ struct InferenceResult {
     std::string event_label_en;  // rótulo em inglês / English label
     double confidence = 0.0;     // [0.0, 1.0]
     double depth_md = 0.0;       // profundidade estimada (m) / estimated depth (m)
-    std::string severity;        // "Low", "Medium" ou "High"
+    std::string severity;        // "Low", "Medium", "High" ou "Critical"
     std::string recommendation;  // ação operacional sugerida / suggested operational action
+    // CL-04: cinemática e discriminação de fluxo
+    float apparent_velocity_ms = std::numeric_limits<float>::quiet_NaN();
+    std::string flow_direction = "undetermined";
+    std::string discrimination = "none";
+    // CL-09: morfologia de fraturamento ("none"/NaN quando não aplicável)
+    std::string morphology = "none";
+    double morphology_time_s = std::numeric_limits<double>::quiet_NaN();
+    double convergence_width_m = std::numeric_limits<double>::quiet_NaN();
+    double affected_height_m = std::numeric_limits<double>::quiet_NaN();
 };
 ```
 
@@ -211,16 +231,18 @@ enum class CanonicalEvent : std::uint8_t {
     ReCementingAssessment,
     CrossflowZonal,
     CementChanneling,
+    FlowDiscrimination,  // CL-04
+    FracMorphology,      // CL-09
 };
 ```
 
 **🇧🇷 PT**
 
-São **15 eventos canônicos**. Cada valor do enum é ligado a um nome, rótulos e recomendação por meio de `EventTraits`.
+São **17 eventos canônicos**: os **15 originais** (preservados com os mesmos valores numéricos), mais `FlowDiscrimination` (CL-04) e `FracMorphology` (CL-09). Cada valor do enum é ligado a um nome, rótulos e recomendação por meio de `EventTraits`.
 
 **🇺🇸 EN**
 
-There are **15 canonical events**. Each enum value is bound to a name, labels, and recommendation via `EventTraits`.
+There are **17 canonical events**: the **15 original ones** (preserved with the same numeric values), plus `FlowDiscrimination` (CL-04) and `FracMorphology` (CL-09). Each enum value is bound to a name, labels, and recommendation via `EventTraits`.
 
 ### 3.3 `EventTraits<E>` — metaprogramação com `constexpr` / metaprogramming with `constexpr`
 
@@ -382,11 +404,11 @@ struct JouleThomsonRule {
 
 **🇧🇷 PT**
 
-Todas as 15 regras seguem o mesmo padrão: uma `struct` com método estático `apply` que retorna `ResultGenerator`. Esse padrão é verificado pelo concept `InferenceRule`:
+As 17 regras (15 originais + CL-04 + CL-09) seguem o mesmo padrão: uma `struct` com método estático `apply` que retorna `ResultGenerator`. Esse padrão é verificado pelo concept `InferenceRule` (a `FractureMorphologyRule`, da CL-09, recebe `strain` no lugar de `dts`/`das`, pois opera sobre o campo geomecânico bruto):
 
 **🇺🇸 EN**
 
-All 15 rules follow the same pattern: a `struct` with a static `apply` method returning `ResultGenerator`. This pattern is verified by the `InferenceRule` concept:
+All 17 rules (15 original + CL-04 + CL-09) follow the same pattern: a `struct` with a static `apply` method returning `ResultGenerator`. This pattern is verified by the `InferenceRule` concept (`FractureMorphologyRule`, from CL-09, takes `strain` instead of `dts`/`das`, since it operates on the raw geomechanical field):
 
 ```cpp
 template <typename R>
@@ -403,11 +425,11 @@ concept InferenceRule = requires(std::span<const double> dts,
 
 **🇧🇷 PT**
 
-A engine é parametrizada por uma lista de `CanonicalEvent`. Internamente, ela usa `if constexpr` para mapear cada evento à sua regra e uma **fold expression** para executar todas:
+A engine é parametrizada por uma lista de `CanonicalEvent`. Internamente, ela usa `if constexpr` para mapear cada evento à sua regra e uma **fold expression** para executar todas. A partir da CL-08/CL-09, o DAS é condicionado em banda LF antes das regras (a discriminação de fluxo usa o DAS bruto) e `strain` é repassado sem filtragem à `FractureMorphologyRule`:
 
 **🇺🇸 EN**
 
-The engine is parameterized by a list of `CanonicalEvent`. Internally, it uses `if constexpr` to map each event to its rule and a **fold expression** to run them all:
+The engine is parameterized by a list of `CanonicalEvent`. Internally, it uses `if constexpr` to map each event to its rule and a **fold expression** to run them all. Since CL-08/CL-09, DAS is LF band-filtered before the rules (flow discrimination uses raw DAS) and `strain` is passed unfiltered to `FractureMorphologyRule`:
 
 ```cpp
 template <CanonicalEvent... Events>
@@ -420,17 +442,23 @@ public:
                                        std::span<const double> das,
                                        std::size_t n_times,
                                        std::size_t n_channels,
-                                       const InferenceMetadata& meta) const {
+                                       const InferenceMetadata& meta,
+                                       std::span<const double> strain = {}) const {
+        // valida sampling_rate_hz e, se strain não vazio, shape e metadados CL-09
+        // ... condicionamento LF opcional de das_conditioned (CL-08) ...
         std::vector<InferenceResult> all;
         all.reserve(sizeof...(Events));
-        (execute_rule<Events>(dts, das, n_times, n_channels, meta, all), ...);
+        (execute_rule<Events>(dts, das_conditioned, das, strain,
+                              n_times, n_channels, meta, all), ...);
         return all;
     }
 
 private:
     template <CanonicalEvent E>
     void execute_rule(std::span<const double> dts,
-                      std::span<const double> das,
+                      std::span<const double> das_conditioned,
+                      std::span<const double> das_raw,
+                      std::span<const double> strain,
                       std::size_t n_times,
                       std::size_t n_channels,
                       const InferenceMetadata& meta,
@@ -440,8 +468,10 @@ private:
                 return JouleThomsonRule::apply(...);
             } else if constexpr (E == CanonicalEvent::SlopeVelocity) {
                 return SlopeVelocityRule::apply(...);
+            } else if constexpr (E == CanonicalEvent::FracMorphology) {
+                return FractureMorphologyRule::apply(strain, n_times, n_channels, meta);
             }
-            // ... todos os 15 eventos ...
+            // ... demais eventos ...
         }();
         auto partial = collect_results(std::move(gen));
         out.insert(out.end(),
@@ -475,11 +505,11 @@ expands, at compile time, into a sequential call to `execute_rule<CanonicalEvent
 
 **🇧🇷 PT**
 
-Alias que materializa a engine com todos os 15 eventos:
+Alias que materializa a engine com os 15 eventos originais mais `FlowDiscrimination` (CL-04) e `FracMorphology` (CL-09) — 17 regras no total:
 
 **🇺🇸 EN**
 
-Alias that materializes the engine with all 15 events:
+Alias that materializes the engine with the 15 original events plus `FlowDiscrimination` (CL-04) and `FracMorphology` (CL-09) — 17 rules in total:
 
 ```cpp
 using CanonicalInferenceEngine = InferenceEngine<
@@ -497,7 +527,9 @@ using CanonicalInferenceEngine = InferenceEngine<
     CanonicalEvent::CementBondEvaluation,
     CanonicalEvent::ReCementingAssessment,
     CanonicalEvent::CrossflowZonal,
-    CanonicalEvent::CementChanneling
+    CanonicalEvent::CementChanneling,
+    CanonicalEvent::FlowDiscrimination,
+    CanonicalEvent::FracMorphology
 >;
 ```
 
@@ -1037,23 +1069,27 @@ struct CementBondEvaluationRule {
 
 **🇧🇷 PT**
 
-O arquivo `alakoro/cpp/src/bindings.cpp` expõe as seguintes entidades do módulo `_alakoro_core`:
+O arquivo `alakoro/cpp/src/bindings.cpp` expõe as seguintes entidades do módulo `_alakoro_core` (também reexportadas em `alakoro_core`):
 
-- `InferenceResult` (read-only fields).
-- `InferenceMetadata`.
-- `CanonicalInferenceEngine` com método `infer(dts, das=None, metadata)`.
-- Função helper `infer_events_d(dts, das=None, metadata)`.
+- `InferenceResult` (campos read-only, incluindo os aditivos CL-04 e CL-09).
+- `InferenceMetadata` (incluindo `gauge_length_m` e `shutin_time_s` da CL-09).
+- `CanonicalInferenceEngine` com método `infer(dts, das=None, metadata, strain=None)`.
+- Função helper `infer_events_d(dts, das=None, metadata, strain=None)`.
+- `FractureMorphologyConfig` (CL-09, parâmetros calibráveis dos 6 detectores morfológicos).
+- Funções `compute_strain_rate_d(strain, dt_s, smoothing=0)` e `detect_fracture_patterns_d(strain, metadata, config=None)` (CL-09).
 
 Trecho do binding da engine:
 
 **🇺🇸 EN**
 
-The file `alakoro/cpp/src/bindings.cpp` exposes the following entities in the `_alakoro_core` module:
+The file `alakoro/cpp/src/bindings.cpp` exposes the following entities in the `_alakoro_core` module (also re-exported in `alakoro_core`):
 
-- `InferenceResult` (read-only fields).
-- `InferenceMetadata`.
-- `CanonicalInferenceEngine` with method `infer(dts, das=None, metadata)`.
-- Helper function `infer_events_d(dts, das=None, metadata)`.
+- `InferenceResult` (read-only fields, including the additive CL-04 and CL-09 fields).
+- `InferenceMetadata` (including CL-09 `gauge_length_m` and `shutin_time_s`).
+- `CanonicalInferenceEngine` with method `infer(dts, das=None, metadata, strain=None)`.
+- Helper function `infer_events_d(dts, das=None, metadata, strain=None)`.
+- `FractureMorphologyConfig` (CL-09, tunable parameters for the 6 morphological detectors).
+- Functions `compute_strain_rate_d(strain, dt_s, smoothing=0)` and `detect_fracture_patterns_d(strain, metadata, config=None)` (CL-09).
 
 Engine binding excerpt:
 
@@ -1068,6 +1104,13 @@ py::class_<InferenceResult>(m, "InferenceResult")
     .def_readonly("depth_md", &InferenceResult::depth_md)
     .def_readonly("severity", &InferenceResult::severity)
     .def_readonly("recommendation", &InferenceResult::recommendation)
+    .def_readonly("apparent_velocity_ms", &InferenceResult::apparent_velocity_ms)
+    .def_readonly("flow_direction", &InferenceResult::flow_direction)
+    .def_readonly("discrimination", &InferenceResult::discrimination)
+    .def_readonly("morphology", &InferenceResult::morphology)
+    .def_readonly("morphology_time_s", &InferenceResult::morphology_time_s)
+    .def_readonly("convergence_width_m", &InferenceResult::convergence_width_m)
+    .def_readonly("affected_height_m", &InferenceResult::affected_height_m)
     .def("__repr__", [](const InferenceResult& r) { /* ... */ });
 
 py::class_<InferenceMetadata>(m, "InferenceMetadata")
@@ -1075,55 +1118,44 @@ py::class_<InferenceMetadata>(m, "InferenceMetadata")
     .def_readwrite("sampling_rate_hz", &InferenceMetadata::sampling_rate_hz)
     .def_readwrite("depth_step_m", &InferenceMetadata::depth_step_m)
     .def_readwrite("surface_temp_c", &InferenceMetadata::surface_temp_c)
-    .def_readwrite("geo_gradient_cpm", &InferenceMetadata::geo_gradient_cpm);
+    .def_readwrite("geo_gradient_cpm", &InferenceMetadata::geo_gradient_cpm)
+    .def_readwrite("low_freq_band_hz", &InferenceMetadata::low_freq_band_hz)
+    .def_readwrite("high_freq_band_hz", &InferenceMetadata::high_freq_band_hz)
+    .def_readwrite("discrim_low_freq_hz", &InferenceMetadata::discrim_low_freq_hz)
+    .def_readwrite("discrim_high_freq_hz", &InferenceMetadata::discrim_high_freq_hz)
+    .def_readwrite("apply_band_filter", &InferenceMetadata::apply_band_filter)
+    .def_readwrite("gauge_length_m", &InferenceMetadata::gauge_length_m)
+    .def_readwrite("shutin_time_s", &InferenceMetadata::shutin_time_s);
 
 py::class_<CanonicalInferenceEngine>(m, "CanonicalInferenceEngine")
     .def(py::init<>())
     .def("infer",
          [](const CanonicalInferenceEngine& engine,
-            py::array_t<double> dts_array,
-            std::optional<py::array_t<double>> das_array,
-            const InferenceMetadata& meta) {
+            CContigArrayD dts_array,
+            std::optional<CContigArrayD> das_array,
+            const InferenceMetadata& meta,
+            std::optional<CContigArrayD> strain_array) {
              auto dts_buf = dts_array.request();
-             if (dts_buf.ndim != 2) {
-                 throw std::invalid_argument("dts must be a 2D array (time, channel)");
-             }
-             const std::size_t n_times = static_cast<std::size_t>(dts_buf.shape[0]);
-             const std::size_t n_channels = static_cast<std::size_t>(dts_buf.shape[1]);
-             const double* dts_ptr = static_cast<const double*>(dts_buf.ptr);
-             std::span<const double> dts_span(dts_ptr, n_times * n_channels);
-
-             std::span<const double> das_span;
-             if (das_array.has_value()) {
-                 auto das_buf = das_array->request();
-                 if (das_buf.size > 0) {
-                     if (das_buf.ndim != 2) {
-                         throw std::invalid_argument("das must be a 2D array (time, channel)");
-                     }
-                     if (static_cast<std::size_t>(das_buf.shape[0]) != n_times ||
-                         static_cast<std::size_t>(das_buf.shape[1]) != n_channels) {
-                         throw std::invalid_argument("dts and das must have the same shape");
-                     }
-                     das_span = std::span<const double>(
-                         static_cast<const double*>(das_buf.ptr),
-                         n_times * n_channels);
-                 }
-             }
-             return engine.infer(dts_span, das_span, n_times, n_channels, meta);
+             // valida ndim == 2 e extrai n_times, n_channels
+             std::span<const double> dts_span(/* ... */);
+             auto das_span = optional_field_2d(das_array, n_times, n_channels, "das");
+             auto strain_span = optional_field_2d(strain_array, n_times, n_channels, "strain");
+             return engine.infer(dts_span, das_span, n_times, n_channels, meta, strain_span);
          },
          py::arg("dts"), py::arg("das") = py::none(), py::arg("metadata"),
-         "Run all canonical inference rules on DTS (and optional DAS) data.");
+         py::arg("strain") = py::none(),
+         "Executa as regras canônicas em DTS (e opcionalmente DAS e strain geomecânico CL-09).");
 ```
 
 ### 6.2 Wrapper Python / Python wrapper
 
 **🇧🇷 PT**
 
-A classe `InferenceEngine` em `alakoro/ontology/inference_engine.py` converte os resultados C++ em objetos da ontologia Alakoro. Ela faz a ponte com o `SignatureGenerator` através do método `infer_from_signature`.
+A classe `InferenceEngine` em `alakoro/ontology/inference_engine.py` converte os resultados C++ em objetos da ontologia Alakoro. Ela faz a ponte com o `SignatureGenerator` através do método `infer_from_signature`, que repassa `strain` e os metadados morfológicos (`gauge_length_m`, `shutin_time_s`, `dx_m`) quando presentes na assinatura (CL-09).
 
 **🇺🇸 EN**
 
-The `InferenceEngine` class in `alakoro/ontology/inference_engine.py` converts C++ results into Alakoro ontology objects. It bridges with `SignatureGenerator` through the `infer_from_signature` method.
+The `InferenceEngine` class in `alakoro/ontology/inference_engine.py` converts C++ results into Alakoro ontology objects. It bridges with `SignatureGenerator` through the `infer_from_signature` method, which forwards `strain` and the morphological metadata (`gauge_length_m`, `shutin_time_s`, `dx_m`) when present in the signature (CL-09).
 
 ```python
 from alakoro_core import (
@@ -1133,37 +1165,51 @@ from alakoro_core import (
 from .events import (
     Event,
     JouleThomsonEvent,
+    SlopeVelocityEvent,
+    ValveChatterEvent,
+    GLVBellowRuptureEvent,
     LeakEvent,
     FlowEvent,
     WarmBackEvent,
+    PerforationEffectivenessEvent,
+    FracScreenoutEvent,
+    FracProppantDistributionEvent,
+    FracHeightGrowthEvent,
+    CementBondEvaluationEvent,
+    ReCementingAssessmentEvent,
+    CrossflowZonalEvent,
+    CementChannelingEvent,
+    FractureMorphologyEvent,
 )
 
 _EVENT_CLASS_MAP = {
     "joule_thomson": JouleThomsonEvent,
-    "slope_velocity": FlowEvent,
+    "slope_velocity": SlopeVelocityEvent,
     "warm_back": WarmBackEvent,
-    "valve_chatter": Event,
+    "valve_chatter": ValveChatterEvent,
     "slugging_cycle": Event,
     "leak_path": LeakEvent,
-    "glv_bellow_rupture": Event,
-    "perforation_effectiveness": Event,
-    "frac_screenout": Event,
-    "frac_proppant_distribution": Event,
-    "frac_height_growth": Event,
-    "cement_bond_evaluation": Event,
-    "re_cementing_assessment": Event,
-    "crossflow_zonal": Event,
-    "cement_channeling": Event,
+    "glv_bellow_rupture": GLVBellowRuptureEvent,
+    "perforation_effectiveness": PerforationEffectivenessEvent,
+    "frac_screenout": FracScreenoutEvent,
+    "frac_proppant_distribution": FracProppantDistributionEvent,
+    "frac_height_growth": FracHeightGrowthEvent,
+    "cement_bond_evaluation": CementBondEvaluationEvent,
+    "re_cementing_assessment": ReCementingAssessmentEvent,
+    "crossflow_zonal": CrossflowZonalEvent,
+    "cement_channeling": CementChannelingEvent,
+    "flow_discrimination": FlowEvent,
+    "frac_morphology": FractureMorphologyEvent,
 }
 ```
 
 **🇧🇷 PT**
 
-A conversão preserva campos específicos das subclasses:
+A conversão preserva campos específicos das subclasses. Para subclasses de `FlowEvent`, `flow_rate_ms` permanece `None` (a confiança em `[0, 1]` nunca é usada como proxy de vazão; CL-04/CL-11). Para `FractureMorphologyEvent`, sentinelas `NaN` do C++ são convertidas em `None`:
 
 **🇺🇸 EN**
 
-The conversion preserves subclass-specific fields:
+The conversion preserves subclass-specific fields. For `FlowEvent` subclasses, `flow_rate_ms` remains `None` (confidence in `[0, 1]` is never used as a flow-rate proxy; CL-04/CL-11). For `FractureMorphologyEvent`, C++ `NaN` sentinels are converted to `None`:
 
 ```python
 def _result_to_event(result, timestamp=None):
@@ -1182,10 +1228,18 @@ def _result_to_event(result, timestamp=None):
         kwargs["interface_depth"] = result.depth_md
     elif event_cls is LeakEvent:
         kwargs["leak_depth"] = result.depth_md
-    elif event_cls is FlowEvent:
-        kwargs["flow_rate_ms"] = result.confidence
+    elif issubclass(event_cls, FlowEvent):
+        kwargs["apparent_velocity_ms"] = _finite_or_none(result.apparent_velocity_ms)
+        kwargs["flow_direction"] = result.flow_direction or None
+        kwargs["discrimination"] = result.discrimination or None
+        kwargs["flow_rate_ms"] = None
     elif event_cls is WarmBackEvent:
         kwargs["injection_depths"] = [result.depth_md]
+    elif event_cls is FractureMorphologyEvent:
+        kwargs["morphology"] = getattr(result, "morphology", None) or None
+        kwargs["morphology_time_s"] = _finite_or_none(getattr(result, "morphology_time_s", None))
+        kwargs["convergence_width_m"] = _finite_or_none(getattr(result, "convergence_width_m", None))
+        kwargs["affected_height_m"] = _finite_or_none(getattr(result, "affected_height_m", None))
 
     return event_cls(**kwargs)
 ```
@@ -1274,6 +1328,63 @@ from alakoro.ontology import infer_events
 
 events = infer_events(dts, das, sampling_rate_hz=1000.0, depth_step_m=1.0)
 ```
+
+### 7.4 Extensão CL-09: Morfologia de Fraturamento em Strain
+
+**🇧🇷 PT**
+
+A CL-09 adiciona a 17ª regra de inferência, `FractureMorphologyRule` (`CanonicalEvent::FracMorphology`, código `frac_morphology`), sem alterar as 15 assinaturas canônicas nem as 15 regras originais. Quando `strain` é fornecido, a regra executa os seis detectores morfológicos do núcleo C++20 `alakoro/cpp/include/alakoro/fracture_morphology.hpp` sobre o **strain geomecânico bruto** (LF-DAS/DSS em unidade consistente, ex.: µε), sem bandpass Butterworth e sem conversão térmica de fase (não se aplica °C/rad).
+
+**Assinaturas ampliadas (parâmetros aditivos ao final):**
+
+- **C++20**: `InferenceEngine::infer(dts, das, n_times, n_channels, meta, strain = {})`.
+- **Bindings pybind11**: `CanonicalInferenceEngine.infer(dts, das=None, metadata, strain=None)` e `infer_events_d(dts, das=None, metadata, strain=None)`.
+- **Wrapper Python**: `infer_events(..., strain=None, gauge_length_m=5.0, shutin_time_s=None)` e `InferenceEngine.infer(..., strain=None, gauge_length_m=5.0, shutin_time_s=None)`.
+- **`infer_from_signature(sig)`**: repassa automaticamente `sig["strain"]`, `gauge_length_m`, `shutin_time_s` e `dx_m` (como `depth_step_m`) a partir de `sig["metadata"]`/`sig["parameters"]` quando presentes.
+
+**Metadados e validação:**
+
+- `gauge_length_m` (padrão `5.0` m, finito e `> 0`): comprimento gauge do interrogador, usado para verificar compatibilidade da largura da banda/convergência.
+- `shutin_time_s` (`None` no wrapper → `NaN` em `InferenceMetadata`, ou finito `>= 0`): instante de shut-in. Quando ausente (`NaN`), a reversão pós-shut-in (`post_shutin_reversal`) não é avaliada.
+- `strain` deve ter o mesmo shape `(n_times, n_channels)` de `dts`. Com `strain` não vazio, `depth_step_m` deve ser finito e `> 0`, e são exigidas ao menos `4` amostras temporais e `2` canais para emitir detecções.
+- **Convenção de profundidade**: assim como nos demais eventos do motor C++, `depth_md = canal × dx_m` (deslocamento relativo ao primeiro canal, pois `InferenceMetadata` não possui `depth_top_m`). Na assinatura `generate_frac_interference`, `ground_truth` registra o MD físico (`hit_depth_m`) e o deslocamento relativo (`hit_depth_rel_m`).
+
+**Novos campos em `InferenceResult` e `FractureMorphologyEvent`:**
+
+| Campo | Padrão em `InferenceResult` | Tipo na ontologia | Descrição |
+|-------|-----------------------------|-------------------|-----------|
+| `morphology` | `"none"` | `str` ou `None` | `convergence_band`, `heart_shape`, `blue_wings`, `antenna`, `break_line` ou `post_shutin_reversal`. |
+| `morphology_time_s` | `NaN` | `float` ou `None` | Instante de referência do padrão (s). |
+| `convergence_width_m` | `NaN` | `float` ou `None` | Largura característica de convergência/banda (m). |
+| `affected_height_m` | `NaN` | `float` ou `None` | Altura vertical afetada (`bottom_md - top_md`, m). |
+
+No wrapper, sentinelas `NaN` são convertidas em `None` (ausência de tripla RDF). `FractureMorphologyEvent` emite os predicados `hasMorphology`, `hasMorphologyTimeS`, `hasConvergenceWidthM` e `hasAffectedHeightM`.
+
+**Funções auxiliares expostas em `alakoro_core`:**
+
+- `compute_strain_rate_d(strain, dt_s, smoothing=0)` → `np.ndarray` `float64` 2D com dε/dt (diferenças centrais no interior, unilaterais nas bordas, tolerante a NaN/Inf e com suavização opcional de raio `smoothing`).
+- `detect_fracture_patterns_d(strain, metadata, config=None)` → lista de dicts (`pattern`, `confidence`, `depth_md`, `time_s`, `width_m`, `height_m`, `top_md`, `bottom_md`, `snr`, `label_pt`). `FractureMorphologyConfig` permite ajustar limiares; `gauge_length_m` e `shutin_time_s` são sobrescritos pelos valores de `metadata`.
+- Na camada Python (`alakoro.processing`): `compute_strain_rate`, `FractureSignatureDetector` (7 atributos calibráveis, inclusive via `examples/calibracao_fracture_morphology.lua`) e `fracture_signature_detection`, que retornam `patterns`, `by_pattern`, `strain_rate`, `metadata` e `thresholds`.
+
+**Exemplo com `SignatureGenerator.generate_frac_interference`:**
+
+```python
+from alakoro.simulation import SignatureGenerator, WellGeometry, AcquisitionConfig
+from alakoro.ontology import InferenceEngine
+
+well = WellGeometry(depth_top=1200.0, depth_bottom=1400.0, n_channels=201)
+acq = AcquisitionConfig(trace_interval_s=0.5, duration_s=120.0, gauge_length_m=5.0)
+gen = SignatureGenerator(well, acq, seed=42)
+
+sig = gen.generate_frac_interference(perf_depth=1300.0)
+eventos = InferenceEngine().infer_from_signature(sig)
+
+morfologias = [e for e in eventos if e.event_type == "frac_morphology"]
+for e in morfologias:
+    print(e.morphology, e.depth_md, e.morphology_time_s, e.convergence_width_m)
+```
+
+As heurísticas morfológicas são determinísticas e validadas em cenários sintéticos; elas localizam padrões cinemáticos reportados no strain e não constituem inversão ou reconstituição geomecânica, nem validação com dados reais de poço.
 
 ---
 
@@ -1498,13 +1609,19 @@ class TestNewEventInference:
 **🇧🇷 PT**
 
 - `alakoro/cpp/include/alakoro/inference_engine.hpp`
+- `alakoro/cpp/include/alakoro/fracture_morphology.hpp` (CL-09)
 - `alakoro/cpp/src/bindings.cpp`
 - `alakoro/ontology/inference_engine.py`
+- `alakoro/processing/fracture_signature_detection.py` (CL-09)
 - `tests/test_inference_engine.py`
+- `tests/test_fracture_inference.py` (CL-09)
 
 **🇺🇸 EN**
 
 - `alakoro/cpp/include/alakoro/inference_engine.hpp`
+- `alakoro/cpp/include/alakoro/fracture_morphology.hpp` (CL-09)
 - `alakoro/cpp/src/bindings.cpp`
 - `alakoro/ontology/inference_engine.py`
+- `alakoro/processing/fracture_signature_detection.py` (CL-09)
 - `tests/test_inference_engine.py`
+- `tests/test_fracture_inference.py` (CL-09)

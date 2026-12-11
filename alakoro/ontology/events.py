@@ -533,3 +533,57 @@ class CementChannelingEvent(Event):
         if self.channel_count is not None:
             graph.add((self.uri, ALAKORO.hasChannelCount,
                        Literal(self.channel_count, datatype=XSD.integer)))
+
+
+# =============================================================================
+# Onda 3 — CL-09: Evento de padrão morfológico de fraturamento em strain
+# =============================================================================
+
+class FractureMorphologyEvent(Event):
+    """Evento de padrão morfológico de fraturamento em strain geomecânico (CL-09).
+
+    Emitido pela ``FractureMorphologyRule`` do motor C++20 a partir do campo
+    opcional de strain (LF-DAS / DSS geomecânico, não temperatura). O código
+    ``event_type`` é ``"frac_morphology"`` e o padrão específico detectado fica
+    em ``morphology`` (``"convergence_band"`` | ``"heart_shape"`` |
+    ``"blue_wings"`` | ``"antenna"`` | ``"break_line"`` |
+    ``"post_shutin_reversal"``).
+
+    Campos opcionais (``None`` = não informado, nenhuma tripla RDF emitida):
+      - ``morphology``: código do padrão morfológico detectado;
+      - ``morphology_time_s``: instante de referência do padrão em segundos [s];
+      - ``convergence_width_m``: largura característica de convergência/banda [m];
+      - ``affected_height_m``: altura vertical afetada (``bottom_md - top_md``) [m].
+
+    Nota de coordenada: assim como nos demais eventos do motor C++, ``depth_md``
+    é expresso na convenção do núcleo (``canal × depth_step_m``).
+    """
+
+    _type = ALAKORO.FractureMorphologyEvent
+
+    def __init__(self, morphology: Optional[str] = None,
+                 morphology_time_s: Optional[float] = None,
+                 convergence_width_m: Optional[float] = None,
+                 affected_height_m: Optional[float] = None,
+                 **kwargs):
+        kwargs.setdefault("event_type", "frac_morphology")
+        kwargs.setdefault("name", "Padrão Morfológico de Fraturamento")
+        super().__init__(**kwargs)
+        self.morphology = morphology
+        self.morphology_time_s = morphology_time_s
+        self.convergence_width_m = convergence_width_m
+        self.affected_height_m = affected_height_m
+
+    def _attach(self, graph: Graph):
+        super()._attach(graph)
+        if self.morphology:
+            graph.add((self.uri, ALAKORO.hasMorphology, Literal(self.morphology)))
+        if self.morphology_time_s is not None:
+            graph.add((self.uri, ALAKORO.hasMorphologyTimeS,
+                       Literal(self.morphology_time_s, datatype=XSD.float)))
+        if self.convergence_width_m is not None:
+            graph.add((self.uri, ALAKORO.hasConvergenceWidthM,
+                       Literal(self.convergence_width_m, datatype=XSD.float)))
+        if self.affected_height_m is not None:
+            graph.add((self.uri, ALAKORO.hasAffectedHeightM,
+                       Literal(self.affected_height_m, datatype=XSD.float)))

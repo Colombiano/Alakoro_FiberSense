@@ -44,6 +44,9 @@ from alakoro.processing.advanced_processors import (
     median_filter_1d as cpp_median,
     wavelet_denoise as cpp_wavelet_denoise,
 )
+from alakoro.processing.fracture_signature_detection import (
+    compute_strain_rate as _compute_strain_rate_cl09,
+)
 
 
 class LFDASProcessor:
@@ -408,3 +411,37 @@ class LFDASProcessor:
         for t in range(temperature.shape[0]):
             dtdz[t, :] = np.gradient(temperature[t, :], dz)
         return dtdz
+
+    def compute_strain_rate(
+        self,
+        strain: np.ndarray,
+        dt_s: float,
+        smoothing: int = 0,
+    ) -> np.ndarray:
+        """Calcula a taxa temporal de strain geomecânico dε/dt (CL-09).
+
+        Delega a `alakoro.processing.fracture_signature_detection.compute_strain_rate`
+        (núcleo C++20 `alakoro_core.compute_strain_rate_d`), validando o array
+        2D `(tempo, canal)` não vazio, `dt_s` finito `> 0` e `smoothing` inteiro `>= 0`.
+
+        Diferente de `process`/`process_lf` — que convertem fase Rayleigh em
+        temperatura pelo coeficiente `thermal_coefficient_c_per_rad` — este
+        método opera sobre strain geomecânico arbitrário em unidades
+        consistentes (ex.: µε) e devolve dε/dt em `unidade_de_strain / s`
+        (ex.: µε/s), sem aplicação de fator térmico.
+
+        Parameters
+        ----------
+        strain : np.ndarray
+            Campo de strain 2D `(n_times, n_channels)` em unidades consistentes.
+        dt_s : float
+            Intervalo real entre traces em segundos (`> 0`, finito).
+        smoothing : int, opcional
+            Raio da suavização temporal (`>= 0`; `0` = sem suavização).
+
+        Returns
+        -------
+        np.ndarray
+            Array `float64` 2D com o mesmo shape de `strain`.
+        """
+        return _compute_strain_rate_cl09(strain, dt_s, smoothing)
