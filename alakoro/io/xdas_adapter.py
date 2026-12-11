@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 import numpy as np
 import xdas
 
-from .alakoro_spool import AlakoroPatch, AlakoroSpool
+from .alakoro_spool import AlakoroPatch, AlakoroSpool, _valor_positivo_finito
 
 
 def _coord_step(coord) -> float:
@@ -159,6 +159,12 @@ def xdas_to_alakoro(
     if hasattr(units, "magnitude"):
         units = str(units)
 
+    extra_attrs: Dict[str, Any] = {}
+    for campo in ("gauge_length_m", "sampling_rate_hz", "spatial_resolution_m"):
+        valor = _valor_positivo_finito(da.attrs.get(campo))
+        if valor is not None:
+            extra_attrs[campo] = valor
+
     patch = Patch(
         data=data,
         coords={"time": time, "distance": distance},
@@ -168,6 +174,7 @@ def xdas_to_alakoro(
             data_units=units,
             time_step=np.timedelta64(int(dt_s * 1_000_000_000), "ns"),
             distance_step=dx_m,
+            **extra_attrs,
         ),
     )
     out = AlakoroPatch(patch, well_id=well_id, modality=modality)

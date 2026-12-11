@@ -15,6 +15,7 @@ import numpy as np
 from dataclasses import dataclass, field
 from typing import List, Dict, Tuple, Optional
 from enum import Enum, auto
+from scipy.ndimage import gaussian_filter1d, uniform_filter1d
 
 from alakoro.processing.fracture_signature_detection import compute_strain_rate
 
@@ -73,14 +74,56 @@ class WellGeometry:
     def depth_array(self) -> np.ndarray:
         return np.linspace(self.depth_top, self.depth_bottom, self.n_channels)
 
+    @property
+    def dx_m(self) -> float:
+        """Espaçamento espacial real entre canais consecutivos (m).
+
+        Para `n_channels > 1`, corresponde a `(depth_bottom - depth_top) / (n_channels - 1)`,
+        coerente com `depth_array`; para `n_channels == 1`, retorna `float(channel_spacing)`.
+        """
+        if self.n_channels > 1:
+            return (self.depth_bottom - self.depth_top) / (self.n_channels - 1)
+        return float(self.channel_spacing)
+
 
 @dataclass
 class AcquisitionConfig:
+    """Configuração de aquisição DFOS e do filtro espacial de gauge (CL-10).
+
+    O comprimento de gauge (`gauge_length_m`, L_G) representa a extensão espacial
+    sobre a qual o interrogador DAS integra/averaja a deformação da fibra. Quando
+    `apply_gauge_filter=True`, o DAS sintético passa por um filtro espacial
+    passa-baixa de largura L_G **antes** da adição de ruído, atenuando eventos com
+    escala espacial menor que L_G e limitando a resolução espacial efetiva a ≈ L_G
+    (Dean et al., 2017; Shragge et al., 2022).
+
+    Atributos
+    ---------
+    apply_gauge_filter : bool
+        Ativa o filtro espacial de gauge no DAS (padrão `False`, preservando
+        integralmente os valores legados).
+    gauge_filter_kind : str
+        `"boxcar"` (padrão): média móvel física de largura L_G
+        (`scipy.ndimage.uniform_filter1d`); `"gaussian"`: filtro gaussiano com
+        `sigma = gauge_sigma_ratio * gauge_length_m`
+        (`scipy.ndimage.gaussian_filter1d`).
+    gauge_sigma_ratio : float
+        Razão `sigma / L_G` do filtro gaussiano (padrão `0.5`).
+
+    Referências
+    -----------
+    Dean et al. (2017) e Shragge et al. (2022): resolução espacial e efeito do
+    comprimento de gauge em medições DAS de campo distribuído.
+    """
+
     spatial_resolution_m: float = 1.0
     gauge_length_m: float = 5.0
     sampling_rate_hz: float = 1000.0
     trace_interval_s: float = 2.0
     duration_s: float = 3600.0
+    apply_gauge_filter: bool = False
+    gauge_filter_kind: str = "boxcar"
+    gauge_sigma_ratio: float = 0.5
 
     @property
     def n_time_samples(self) -> int:
@@ -127,12 +170,98 @@ class SignatureGenerator:
         """Retorna perfil de temperatura base geotérmica / Returns geothermal baseline temperature profile"""
         return self._baseline_temp.copy()
 
+    def _apply_spatial_gauge(self, das: np.ndarray) -> np.ndarray:
+        """Aplica o filtro espacial passa-baixa do comprimento de gauge (L_G) ao DAS.
+
+        Modela a média espacial realizada pelo interrogador ao longo de L_G
+        (Dean et al., 2017; Shragge et al., 2022), atenuando eventos com extensão
+        espacial menor que L_G e limitando a resolução espacial efetiva a ≈ L_G.
+        Atua somente no eixo de canais (`axis=1`); nunca altera DTS, `strain` ou
+        `strain_rate` e não consome o estado do gerador aleatório.
+
+        Parâmetros
+        ----------
+        das : np.ndarray
+            Array DAS 2D `(n_t, n_z)` antes da adição de ruído.
+
+        Retorna
+        -------
+        np.ndarray
+            DAS filtrado, ou o próprio `das` (sem cópia) quando o filtro está
+            desativado, o sinal é nulo, L_G é sub-amostral (`<= dx_m`) ou a
+            largura discretizada é de 1 canal.
+
+        Raises
+        ------
+        ValueError
+            Se `gauge_length_m` não for finito e > 0, `dx_m` não for finito e > 0,
+            `gauge_filter_kind` for desconhecido ou `gauge_sigma_ratio` for
+            inválido para o filtro gaussiano.
+        """
+        if not self.acq.apply_gauge_filter or not np.any(das != 0):
+            return das
+
+        gauge_length_m = float(self.acq.gauge_length_m)
+        if not np.isfinite(gauge_length_m) or gauge_length_m <= 0.0:
+            raise ValueError(
+                f"acq.gauge_length_m deve ser finito e > 0 para aplicar o filtro de gauge; "
+                f"recebido {self.acq.gauge_length_m!r}"
+            )
+        dx_m = float(self.well.dx_m)
+        if not np.isfinite(dx_m) or dx_m <= 0.0:
+            raise ValueError(
+                f"Espaçamento espacial dx_m deve ser finito e > 0 para aplicar o filtro de gauge; "
+                f"recebido {dx_m!r}"
+            )
+
+        if gauge_length_m <= dx_m:
+            return das
+
+        kind = self.acq.gauge_filter_kind
+        if kind == "boxcar":
+            largura = max(1, int(round(gauge_length_m / dx_m)))
+            if largura <= 1:
+                return das
+            return uniform_filter1d(das, size=largura, axis=1, mode="reflect")
+        if kind == "gaussian":
+            sigma_ratio = float(self.acq.gauge_sigma_ratio)
+            if not np.isfinite(sigma_ratio) or sigma_ratio <= 0.0:
+                raise ValueError(
+                    f"acq.gauge_sigma_ratio deve ser finito e > 0 para o filtro gaussiano; "
+                    f"recebido {self.acq.gauge_sigma_ratio!r}"
+                )
+            sigma_canais = (sigma_ratio * gauge_length_m) / dx_m
+            return gaussian_filter1d(das, sigma=sigma_canais, axis=1, mode="reflect")
+        raise ValueError(
+            f"acq.gauge_filter_kind inválido: {kind!r}; use 'boxcar' ou 'gaussian'"
+        )
+
     def _finalize(self, dts: np.ndarray, das: np.ndarray, sig_type: EventSignatureType,
                   parameters: Dict) -> Dict:
-        """Finaliza assinatura com ruído e metadados / Finalizes signature with noise and metadata"""
+        """Finaliza assinatura com filtro de gauge, ruído e metadados.
+
+        Quando `acq.apply_gauge_filter=True` e há sinal DAS não nulo, aplica
+        `_apply_spatial_gauge` **antes** de `_add_noise(..., snr_db=SNR_DAS)` para
+        não suavizar nem reduzir a variância do ruído branco adicionado. O filtro
+        representa a média espacial sobre L_G, que atenua eventos com extensão
+        < L_G e estabelece resolução espacial efetiva ≈ L_G (Dean et al., 2017;
+        Shragge et al., 2022). Nesses casos, registra `gauge_length_m`,
+        `gauge_filter_applied=True` e `gauge_filter_kind` em uma cópia de
+        `parameters`, sem remover chaves existentes.
+
+        Com `apply_gauge_filter=False` (padrão), o fluxo e os valores numéricos
+        legados são preservados bit a bit.
+        """
         dts = self._add_noise(dts, snr_db=self.SNR_DTS)
-        if np.any(das != 0):
+        tem_sinal_das = bool(np.any(das != 0))
+        das = self._apply_spatial_gauge(das)
+        if tem_sinal_das:
             das = self._add_noise(das, snr_db=self.SNR_DAS)
+        if self.acq.apply_gauge_filter and tem_sinal_das:
+            parameters = dict(parameters)
+            parameters["gauge_length_m"] = float(self.acq.gauge_length_m)
+            parameters["gauge_filter_applied"] = True
+            parameters["gauge_filter_kind"] = self.acq.gauge_filter_kind
         return {
             'dts': dts, 'das': das,
             'signature_type': sig_type,

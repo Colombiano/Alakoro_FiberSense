@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Union
 
 import numpy as np
 
-from .alakoro_spool import AlakoroPatch
+from .alakoro_spool import AlakoroPatch, _metadados_aquisicao_attrs
 
 
 def _schema_path() -> str:
@@ -73,10 +73,11 @@ def serialize_avro(
         attrs = getattr(data, "attrs", None)
         meta_src: Dict[str, Any] = {}
         if attrs is not None:
+            acq_attrs = _metadados_aquisicao_attrs(attrs)
             meta_src = {
-                "sampling_rate_hz": float(getattr(attrs, "sampling_rate_hz", 0.0) or 0.0),
-                "spatial_resolution_m": float(getattr(attrs, "spatial_resolution_m", 0.0) or 0.0),
-                "gauge_length_m": float(getattr(attrs, "gauge_length_m", 0.0) or 0.0),
+                "sampling_rate_hz": acq_attrs.get("sampling_rate_hz", 0.0),
+                "spatial_resolution_m": acq_attrs.get("spatial_resolution_m", 0.0),
+                "gauge_length_m": acq_attrs.get("gauge_length_m", 0.0),
                 "units": str(getattr(attrs, "data_units", "") or ""),
                 "start_time": str(getattr(attrs, "start_time", "") or ""),
                 "well_id": data.well_id,

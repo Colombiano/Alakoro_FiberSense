@@ -10,13 +10,78 @@ from __future__ import annotations
 
 import warnings
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from typing import Any, Callable, Iterator, List, Optional, Sequence, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Union
 
 import numpy as np
 
 import dascore as dc
 from dascore import Patch
 from dascore.core.attrs import PatchAttrs
+
+
+def _valor_positivo_finito(valor: Any) -> Optional[float]:
+    """Converte para float finito e > 0, retornando None quando invalido."""
+    if valor is None or isinstance(valor, bool):
+        return None
+    try:
+        numero = float(valor)
+    except (TypeError, ValueError):
+        return None
+    if np.isfinite(numero) and numero > 0:
+        return numero
+    return None
+
+
+def _metadados_aquisicao_attrs(
+    attrs: Any,
+    meta_dict: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Extrai metadados de aquisicao finitos e > 0 para construcao de PatchAttrs.
+
+    Prioriza `meta_dict` quando informado e faz fallback para `attrs`.
+    Quando `sampling_rate_hz` ou `spatial_resolution_m` estao ausentes ou
+    <= 0, deriva de `time_step` (em segundos) e `distance_step`,
+    respectivamente. Omite valores nulos, nao finitos ou <= 0 para nao
+    poluir o PatchAttrs com atributos extras inexistentes.
+    """
+    def _obter(campo: str) -> Any:
+        if meta_dict is not None:
+            valor = meta_dict.get(campo)
+            if valor is not None:
+                return valor
+        if attrs is None:
+            return None
+        if hasattr(attrs, "get"):
+            return attrs.get(campo, None)
+        return getattr(attrs, campo, None)
+
+    out: Dict[str, Any] = {}
+
+    gauge_length_m = _valor_positivo_finito(_obter("gauge_length_m"))
+    if gauge_length_m is not None:
+        out["gauge_length_m"] = gauge_length_m
+
+    sampling_rate_hz = _valor_positivo_finito(_obter("sampling_rate_hz"))
+    if sampling_rate_hz is None:
+        time_step = _obter("time_step")
+        if time_step is not None:
+            try:
+                dt_s = float(time_step / np.timedelta64(1, "s"))
+            except (TypeError, ValueError, OverflowError):
+                dt_s = 0.0
+            if np.isfinite(dt_s) and dt_s > 0:
+                sampling_rate_hz = 1.0 / dt_s
+    if sampling_rate_hz is not None:
+        out["sampling_rate_hz"] = sampling_rate_hz
+
+    spatial_resolution_m = _valor_positivo_finito(_obter("spatial_resolution_m"))
+    if spatial_resolution_m is None:
+        spatial_resolution_m = _valor_positivo_finito(_obter("distance_step"))
+    if spatial_resolution_m is not None:
+        out["spatial_resolution_m"] = spatial_resolution_m
+
+    return out
 
 
 class AlakoroPatch:
@@ -190,6 +255,12 @@ class AlakoroPatch:
         dt_s = 1.0 / meta["sampling_rate_hz"] if meta["sampling_rate_hz"] > 0 else 1.0
         dx_m = meta["spatial_resolution_m"] if meta["spatial_resolution_m"] > 0 else 1.0
 
+        time_step = np.timedelta64(int(dt_s * 1e9), "ns")
+        acq_attrs = _metadados_aquisicao_attrs(
+            {"time_step": time_step, "distance_step": dx_m},
+            meta_dict=meta,
+        )
+
         patch = Patch(
             data=arr,
             coords={
@@ -200,8 +271,9 @@ class AlakoroPatch:
             attrs=PatchAttrs(
                 data_category=modality,
                 data_units=meta["units"],
-                time_step=np.timedelta64(int(dt_s * 1e9), "ns"),
+                time_step=time_step,
                 distance_step=dx_m,
+                **acq_attrs,
             ),
         )
         # O well_id embutido no registro Avro tem precedencia baixa: so e
@@ -226,9 +298,10 @@ class AlakoroPatch:
         np_arr = np.array(data_obj, copy=False)
         np_arr[:] = arr
 
-        data_obj.metadata.sampling_rate_hz = float(self.attrs.get("sampling_rate_hz", 0.0) or 0.0)
-        data_obj.metadata.spatial_resolution_m = float(self.attrs.get("spatial_resolution_m", 0.0) or 0.0)
-        data_obj.metadata.gauge_length_m = float(self.attrs.get("gauge_length_m", 0.0) or 0.0)
+        acq_attrs = _metadados_aquisicao_attrs(self.attrs)
+        data_obj.metadata.sampling_rate_hz = acq_attrs.get("sampling_rate_hz", 0.0)
+        data_obj.metadata.spatial_resolution_m = acq_attrs.get("spatial_resolution_m", 0.0)
+        data_obj.metadata.gauge_length_m = acq_attrs.get("gauge_length_m", 0.0)
         data_obj.metadata.units = str(self.attrs.get("data_units", "") or "")
 
         return data_obj.to_protobuf_bytes()
@@ -252,6 +325,16 @@ class AlakoroPatch:
         dt_s = 1.0 / meta.sampling_rate_hz if meta.sampling_rate_hz > 0 else 1.0
         dx_m = meta.spatial_resolution_m if meta.spatial_resolution_m > 0 else 1.0
 
+        time_step = np.timedelta64(int(dt_s * 1e9), "ns")
+        acq_attrs = _metadados_aquisicao_attrs(
+            {"time_step": time_step, "distance_step": dx_m},
+            meta_dict={
+                "gauge_length_m": meta.gauge_length_m,
+                "sampling_rate_hz": meta.sampling_rate_hz,
+                "spatial_resolution_m": meta.spatial_resolution_m,
+            },
+        )
+
         patch = Patch(
             data=arr.copy(),
             coords={
@@ -262,8 +345,9 @@ class AlakoroPatch:
             attrs=PatchAttrs(
                 data_category=modality.lower(),
                 data_units=meta.units,
-                time_step=np.timedelta64(int(dt_s * 1e9), "ns"),
+                time_step=time_step,
                 distance_step=dx_m,
+                **acq_attrs,
             ),
         )
         return cls(patch, well_id=well_id, modality=modality.lower())

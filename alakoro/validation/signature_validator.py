@@ -54,6 +54,10 @@ class SignatureValidator:
     MORPH_BAND_WIDTH_REL_TOL: float = 0.45   # Tolerância relativa da largura da banda (±45%)
     MORPH_EVENT_TIME_TOL_S: float = 10.0     # Tolerância temporal de antena/asas (s; ou 5·dt_s)
 
+    # ─── CL-10: diagnóstico de resolução espacial do gauge (SP:B-03 / ST:B-03) ───
+    GAUGE_HIGH_K_FRAC_REF: float = 0.15      # Fração típica esperada acima de k_gauge em sinal filtrado
+    GAUGE_HIGH_K_FRAC_MAX: float = 0.25      # Limiar heurístico de falha quando gauge_filter_applied=True
+
     def __init__(self, well, acq):
         self.well = well
         self.acq = acq
@@ -649,9 +653,156 @@ class SignatureValidator:
 
         return checks
 
+    # ──────────────────────────────────────────────────────────────────
+    # CL-10 — Diagnóstico de resolução espacial do gauge (SP:B-03 / ST:B-03)
+    # ──────────────────────────────────────────────────────────────────
+
+    def _check_gauge_resolution(self, sig_data: Dict) -> List[Dict]:
+        """Verifica os parâmetros do gauge e o conteúdo espectral espacial acima de `k_gauge`.
+
+        Retorna uma lista de dicionários no formato de check do validador
+        (`{'passed': bool, 'message': str}`), contendo dois itens:
+
+        1. **Validade física**: `gauge_length_m` finito e > 0 e `dx_m` finito e > 0.
+        2. **Diagnóstico de resolução espacial**: calcula o espectro de potência
+           espacial médio ao longo dos canais (`rfft` do DAS centrado por traço),
+           define `k_nyq = pi / dx_m` e `k_gauge = 2·pi / L_G`. Se `k_gauge >= k_nyq`
+           (gauge sub-amostral), aprova com nota explicativa. Caso contrário,
+           calcula `frac_alta = energia[kx > k_gauge].sum() / energia.sum()`.
+
+        Heurística do check 2 (diagnóstico de resolução):
+          - Em campos de onda espacialmente coerentes filtrados por gauge espera-se
+            `frac_alta` pequena (referência `< 0,15`). Fontes esparsas ou
+            incoerentes entre canais (ex.: pulsos aleatórios independentes por
+            canal) e ruído branco puro retêm mais energia em altos números de onda.
+          - Se `parameters['gauge_filter_applied']` for True, o check **falha
+            somente** quando `frac_alta >= 0,25` (limiar heurístico que indica que
+            o filtro de gauge não foi aplicado corretamente ao DAS).
+          - Se `gauge_filter_applied` for False/ausente (chamada manual via
+            `check_gauge_resolution=True` em assinatura sem filtro), o check é
+            **informativo** e passa independentemente de `frac_alta`, reportando
+            a fração medida sem reprovar sinais não filtrados ou ruído branco.
+        """
+        params = sig_data.get('parameters') or {}
+        gauge_length_m = params.get('gauge_length_m', getattr(self.acq, 'gauge_length_m', 0.0))
+        if hasattr(self.well, 'dx_m'):
+            dx_m = float(self.well.dx_m)
+        elif self.well.n_channels > 1:
+            dx_m = float((self.well.depth_bottom - self.well.depth_top) / (self.well.n_channels - 1))
+        else:
+            dx_m = float(getattr(self.well, 'channel_spacing', 1.0))
+
+        try:
+            gauge_f = float(gauge_length_m)
+        except (TypeError, ValueError):
+            gauge_f = float('nan')
+
+        params_validos = (
+            bool(np.isfinite(gauge_f)) and gauge_f > 0.0
+            and bool(np.isfinite(dx_m)) and dx_m > 0.0
+        )
+        if params_validos:
+            check_params = {
+                'passed': True,
+                'message': (
+                    f"DAS (gauge/parâmetros): L_G = {gauge_f:.3f} m, dx = {dx_m:.3f} m "
+                    f"(L_G/dx = {gauge_f / dx_m:.2f}) ✓"
+                ),
+            }
+        else:
+            check_params = {
+                'passed': False,
+                'message': (
+                    f"DAS (gauge/parâmetros): inválido — requer gauge_length_m finito > 0 "
+                    f"e dx_m finito > 0 (recebido L_G={gauge_length_m!r}, dx_m={dx_m!r})"
+                ),
+            }
+
+        if not params_validos:
+            return [
+                check_params,
+                {
+                    'passed': False,
+                    'message': "DAS (gauge/resolução): não avaliável com L_G ou dx_m inválidos",
+                },
+            ]
+
+        das = sig_data.get('das')
+        if das is None:
+            return [
+                check_params,
+                {'passed': False, 'message': "DAS (gauge/resolução): campo 'das' ausente na assinatura"},
+            ]
+
+        das_arr = np.asarray(das, dtype=np.float64)
+        if das_arr.ndim != 2 or das_arr.shape[0] == 0 or das_arr.shape[1] < 2:
+            return [
+                check_params,
+                {
+                    'passed': False,
+                    'message': f"DAS (gauge/resolução): array 2D com >= 2 canais esperado, shape={das_arr.shape}",
+                },
+            ]
+
+        k_nyq = np.pi / dx_m
+        k_gauge = 2.0 * np.pi / gauge_f
+        if k_gauge >= k_nyq:
+            return [
+                check_params,
+                {
+                    'passed': True,
+                    'message': (
+                        f"DAS (gauge/resolução): gauge sub-amostral "
+                        f"(k_gauge={k_gauge:.4f} rad/m >= k_nyq={k_nyq:.4f} rad/m, L_G <= 2·dx) ✓"
+                    ),
+                },
+            ]
+
+        espectro = np.fft.rfft(das_arr - das_arr.mean(axis=1, keepdims=True), axis=1)
+        energia = np.mean(np.abs(espectro) ** 2, axis=0)
+        kx = 2.0 * np.pi * np.fft.rfftfreq(das_arr.shape[1], d=dx_m)
+        energia_total = float(energia.sum())
+        frac_alta = float(energia[kx > k_gauge].sum() / energia_total) if energia_total > 0.0 else 0.0
+
+        filtro_aplicado = bool(params.get('gauge_filter_applied', False))
+        if filtro_aplicado:
+            ok = frac_alta < self.GAUGE_HIGH_K_FRAC_MAX
+            detalhe = (
+                f"fração de energia espacial acima de k_gauge = {frac_alta:.4f} "
+                f"(referência < {self.GAUGE_HIGH_K_FRAC_REF:.2f}, máx {self.GAUGE_HIGH_K_FRAC_MAX:.2f})"
+            )
+            msg = (
+                f"DAS (gauge/resolução): {detalhe} — filtro de gauge confirmado ✓"
+                if ok else
+                f"DAS (gauge/resolução): {detalhe} — gauge_filter_applied=True, mas há energia "
+                f"espacial excessiva acima de k_gauge (filtro possivelmente não aplicado)"
+            )
+        else:
+            ok = True
+            msg = (
+                f"DAS (gauge/resolução): diagnóstico informativo (sinal sem gauge_filter_applied) — "
+                f"fração de energia acima de k_gauge = {frac_alta:.4f} "
+                f"(referência < {self.GAUGE_HIGH_K_FRAC_REF:.2f})"
+            )
+
+        return [check_params, {'passed': ok, 'message': msg}]
+
     def validate_signature(self, sig_data: Dict, lfdas_result: Dict = None,
                            advanced_checks: bool = False,
-                           sample_rate_hz: float = 1000.0) -> Dict:
+                           sample_rate_hz: float = 1000.0,
+                           *,
+                           check_gauge_resolution: bool = False) -> Dict:
+        """Valida uma assinatura sintética e retorna o relatório de checks.
+
+        Parâmetros adicionais (CL-10)
+        -----------------------------
+        check_gauge_resolution : bool, opcional (somente keyword)
+            Quando True, executa `_check_gauge_resolution` mesmo em assinaturas
+            sem `parameters['gauge_filter_applied']` (modo diagnóstico). Quando
+            False (padrão), os 2 checks de gauge são executados apenas se
+            `gauge_filter_applied=True`, preservando a contagem exata de checks
+            das assinaturas legadas e de `FRAC_INTERFERENCE` sem filtro de gauge.
+        """
         sig_type = sig_data['signature_type']
         params = sig_data['parameters']
         dts = sig_data['dts']
@@ -718,6 +869,13 @@ class SignatureValidator:
             # Cement Channeling: detectar múltiplos canais / Detect multiple channels
             tests.append(self._detect_multiple_peaks(
                 dts, params['channel_depths_m'], name="DTS (canal)"))
+
+        # CL-10: checks aditivos de gauge somente quando solicitados ou aplicados.
+        if check_gauge_resolution or bool(params.get('gauge_filter_applied', False)):
+            tests.extend(
+                (item['passed'], item['message'])
+                for item in self._check_gauge_resolution(sig_data)
+            )
 
         if lfdas_result is not None:
             tests.append(self._check_lfdas_output(lfdas_result, "LF-DAS"))

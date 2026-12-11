@@ -530,22 +530,68 @@ PYBIND11_MODULE(_alakoro_core, m) {
     m.def("coherence_d_dts", coh_d_dts, py::arg("data"), py::arg("window_size"), py::arg("hop_size"), py::arg("n_fft"),
           "Magnitude squared coherence between adjacent channels (double, DTS)");
 
-    // Filtros adaptativos
-    auto glc_d_das = [](const SensingData<double, SensingModality::DAS>& d, double gauge_length_m, double channel_spacing_m, double regularization) {
-        return vector_to_numpy(alakoro::adaptive::gauge_length_compensation<double>(d.data(), d.n_times(), d.n_channels(), gauge_length_m, channel_spacing_m, regularization));
+    // Filtros adaptativos — CL-10: deconvolução de Tikhonov com fallback para AcquisitionMetadata
+    const double nan_g = std::numeric_limits<double>::quiet_NaN();
+    auto resolver_gauge_meta = [](double gauge_m, double dz_m, const AcquisitionMetadata& meta) {
+        const double g = (std::isnan(gauge_m) && meta.gauge_length_m > 0.0) ? meta.gauge_length_m : gauge_m;
+        const double dz = (std::isnan(dz_m) && meta.spatial_resolution_m > 0.0) ? meta.spatial_resolution_m : dz_m;
+        if (std::isnan(g) || std::isnan(dz)) {
+            throw std::invalid_argument(
+                "gauge_length_compensation: informe gauge_length_m e channel_spacing_m "
+                "ou preencha metadata.gauge_length_m / metadata.spatial_resolution_m");
+        }
+        return std::make_pair(g, dz);
     };
-    auto glc_d_dts = [](const SensingData<double, SensingModality::DTS>& d, double gauge_length_m, double channel_spacing_m, double regularization) {
-        return vector_to_numpy(alakoro::adaptive::gauge_length_compensation<double>(d.data(), d.n_times(), d.n_channels(), gauge_length_m, channel_spacing_m, regularization));
+    auto glc_d_das = [resolver_gauge_meta](const SensingData<double, SensingModality::DAS>& d,
+                                           double gauge_length_m, double channel_spacing_m,
+                                           double regularization, const std::string& method, int diff_order) {
+        auto [g, dz] = resolver_gauge_meta(gauge_length_m, channel_spacing_m, d.metadata());
+        return vector_to_numpy(alakoro::adaptive::gauge_length_compensation<double>(
+            d.data(), d.n_times(), d.n_channels(), g, dz, regularization,
+            alakoro::adaptive::gauge_method_from_string(method), diff_order));
+    };
+    auto glc_d_dts = [resolver_gauge_meta](const SensingData<double, SensingModality::DTS>& d,
+                                           double gauge_length_m, double channel_spacing_m,
+                                           double regularization, const std::string& method, int diff_order) {
+        auto [g, dz] = resolver_gauge_meta(gauge_length_m, channel_spacing_m, d.metadata());
+        return vector_to_numpy(alakoro::adaptive::gauge_length_compensation<double>(
+            d.data(), d.n_times(), d.n_channels(), g, dz, regularization,
+            alakoro::adaptive::gauge_method_from_string(method), diff_order));
     };
     m.def("gauge_length_compensation_d", glc_d_das,
-          py::arg("data"), py::arg("gauge_length_m"), py::arg("channel_spacing_m"), py::arg("regularization") = 0.1,
-          "Gauge length compensation per channel (double, DAS)");
+          py::arg("data"), py::arg("gauge_length_m") = nan_g, py::arg("channel_spacing_m") = nan_g,
+          py::arg("regularization") = 0.3, py::arg("method") = "tikhonov", py::arg("diff_order") = 1,
+          "Compensação de gauge length por deconvolução de Tikhonov (double, DAS; method='tikhonov'|'unsharp')");
     m.def("gauge_length_compensation_d_das", glc_d_das,
-          py::arg("data"), py::arg("gauge_length_m"), py::arg("channel_spacing_m"), py::arg("regularization") = 0.1,
-          "Gauge length compensation per channel (double, DAS)");
+          py::arg("data"), py::arg("gauge_length_m") = nan_g, py::arg("channel_spacing_m") = nan_g,
+          py::arg("regularization") = 0.3, py::arg("method") = "tikhonov", py::arg("diff_order") = 1,
+          "Compensação de gauge length por deconvolução de Tikhonov (double, DAS; method='tikhonov'|'unsharp')");
     m.def("gauge_length_compensation_d_dts", glc_d_dts,
-          py::arg("data"), py::arg("gauge_length_m"), py::arg("channel_spacing_m"), py::arg("regularization") = 0.1,
-          "Gauge length compensation per channel (double, DTS)");
+          py::arg("data"), py::arg("gauge_length_m") = nan_g, py::arg("channel_spacing_m") = nan_g,
+          py::arg("regularization") = 0.3, py::arg("method") = "tikhonov", py::arg("diff_order") = 1,
+          "Compensação de gauge length por deconvolução de Tikhonov (double, DTS; method='tikhonov'|'unsharp')");
+
+    using CContigGaugeArrayD = py::array_t<double, py::array::c_style | py::array::forcecast>;
+    m.def("gauge_length_deconvolve_tikhonov_d",
+          [](CContigGaugeArrayD sinal_2d, double gauge_length_m, double channel_spacing_m,
+             double regularization, int diff_order) {
+              auto buf = sinal_2d.request();
+              if (buf.ndim != 2 || buf.shape[0] == 0 || buf.shape[1] < 3) {
+                  throw std::invalid_argument(
+                      "gauge_length_deconvolve_tikhonov_d: sinal_2d deve ser 2D (tempo, canal >= 3) não vazio");
+              }
+              const auto n_t = static_cast<std::size_t>(buf.shape[0]);
+              const auto n_z = static_cast<std::size_t>(buf.shape[1]);
+              return vector_to_numpy_2d(
+                  alakoro::adaptive::gauge_length_deconvolve_tikhonov<double>(
+                      std::span<const double>(static_cast<const double*>(buf.ptr), n_t * n_z),
+                      n_t, n_z, gauge_length_m, channel_spacing_m, regularization, diff_order),
+                  n_t, n_z);
+          },
+          py::arg("sinal_2d"), py::arg("gauge_length_m"), py::arg("channel_spacing_m"),
+          py::arg("regularization") = 0.3, py::arg("diff_order") = 1,
+          "Deconvolução espacial de Tikhonov do filtro boxcar de gauge length "
+          "(min ||Ax - y||² + λ||D_p x||²; limite de resolução ≈ gauge_length_m).");
 
     auto lms_d_das = [](const SensingData<double, SensingModality::DAS>& d, double mu, std::size_t filter_order) {
         return vector_to_numpy(alakoro::adaptive::lms_filter_2d<double>(d.data(), d.n_times(), d.n_channels(), mu, filter_order));
@@ -1299,7 +1345,8 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "correct_attenuation_double_ended_d",
                                  "FractureMorphologyConfig",
                                  "compute_strain_rate_d",
-                                 "detect_fracture_patterns_d"}) {
+                                 "detect_fracture_patterns_d",
+                                 "gauge_length_deconvolve_tikhonov_d"}) {
             pacote.attr(nome) = m.attr(nome);
         }
     } else {

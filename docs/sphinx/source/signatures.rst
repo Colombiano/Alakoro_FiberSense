@@ -66,6 +66,22 @@ Ruído / Noise
    SNR_DTS = 25.0  # dB (temperatura / temperature)
    SNR_DAS = 20.0  # dB (acústica / acoustic)
 
+Filtro Espacial de Gauge Length (CL-10) / Gauge Length Spatial Filter (CL-10)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+O interrogador φ-OTDR mede a média espacial da deformação sobre o *gauge length* ``L_G`` (tipicamente 5–10 m), atuando como um filtro passa-baixa que atenua eventos menores que ``L_G`` (Dean, Cuny & Hartog, 2017; Shragge et al., 2022). Em ``AcquisitionConfig``, ``apply_gauge_filter=True`` aplica essa suavização espacial ao array ``das`` antes da adição de ruído (``dts``, ``strain`` e ``strain_rate`` não são alterados):
+
+- ``gauge_filter_kind="boxcar"`` (padrão quando ativo): média móvel física de largura ``round(L_G / dx_m)`` canais (``scipy.ndimage.uniform_filter1d``, borda reflexiva).
+- ``gauge_filter_kind="gaussian"``: suavização gaussiana com ``σ = gauge_sigma_ratio × L_G`` (padrão ``gauge_sigma_ratio = 0.5``, i.e., ``σ ≈ L_G / 2``).
+- O padrão ``apply_gauge_filter=False`` mantém os valores legados inalterados. Quando ativo, ``parameters`` registra ``gauge_length_m``, ``gauge_filter_applied=True`` e ``gauge_filter_kind``, e ``SignatureValidator.validate_signature`` executa automaticamente os checks aditivos de resolução de gauge (também disponíveis via ``check_gauge_resolution=True``).
+- Para restaurar amplitude e bordas na banda passante (``|kx| < 2π/L_G``) sem amplificar ruído nos nulos espectrais, use ``alakoro.processing.advanced_processors.gauge_length_compensation`` (deconvolução de Tikhonov em C++20, com limite físico de resolução ≈ ``L_G``).
+
+.. code-block:: python
+
+   acq = AcquisitionConfig(gauge_length_m=5.0, apply_gauge_filter=True, gauge_filter_kind="boxcar")
+   gen = SignatureGenerator(well, acq, seed=42)
+   sig = gen.generate_valve_chatter(valve_depth=1500.0)
+
 Exemplo de Geração / Generation Example
 ---------------------------------------
 

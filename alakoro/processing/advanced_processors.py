@@ -19,7 +19,7 @@ Todas as funções que recebem AlakoroPatch respeitam a modalidade
 
 from __future__ import annotations
 
-from typing import List, Tuple, Union
+from typing import List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -174,12 +174,31 @@ def _data_cls(modality: str):
 
 
 def _patch_to_sensingdata(patch: AlakoroPatch) -> SensingData:
-    """Converte AlakoroPatch para o tipo C++ adequado (DASData/DTSData/DSSData)."""
+    """Converte AlakoroPatch para o tipo C++ adequado (DASData/DTSData/DSSData).
+
+    Propaga os metadados de aquisição (`sampling_rate_hz`, `spatial_resolution_m`,
+    `gauge_length_m`, `data_units`) para `AcquisitionMetadata` quando presentes.
+    """
     data = patch.data.astype(np.float64)
     cls = _data_cls(patch.modality)
     obj = cls(n_times=data.shape[0], n_channels=data.shape[1])
     arr = np.array(obj, copy=False)
     arr[:, :] = data
+    attrs = patch.attrs
+    dt_s = float(attrs.time_step / np.timedelta64(1, "s"))
+    for campo, padrao in (
+        ("sampling_rate_hz", 1.0 / dt_s if dt_s > 0 else 0.0),
+        ("spatial_resolution_m", float(attrs.distance_step)),
+    ):
+        valor = float(attrs.get(campo, padrao) or padrao)
+        if np.isfinite(valor) and valor > 0.0:
+            setattr(obj.metadata, campo, valor)
+    gauge = float(attrs.get("gauge_length_m", 0.0) or 0.0)
+    if np.isfinite(gauge) and gauge > 0.0:
+        obj.metadata.gauge_length_m = gauge
+    unidades = attrs.get("data_units", "")
+    if unidades is not None:
+        obj.metadata.units = str(unidades)
     return obj
 
 
@@ -420,19 +439,117 @@ def coherence_channels(patch: AlakoroPatch,
 # ──────────────────────────────────────────────────────────────────────────────
 
 def gauge_length_compensation(patch: AlakoroPatch,
-                              gauge_length_m: float,
-                              channel_spacing_m: float,
-                              regularization: float = 0.1) -> AlakoroPatch:
-    """Compensação aproximada de gauge length no domínio espacial."""
+                              gauge_length_m: Optional[float] = None,
+                              channel_spacing_m: Optional[float] = None,
+                              regularization: float = 0.3,
+                              method: str = "tikhonov",
+                              diff_order: int = 1) -> AlakoroPatch:
+    """Deconvolução espacial do filtro passa-baixa de gauge length (CL-10).
+
+    O gauge length L_G do interrogador DAS atua como uma média móvel espacial
+    (boxcar) que atenua estruturas menores que L_G. O método padrão
+    (``method="tikhonov"``) resolve em C++20 o problema inverso regularizado
+    ``min_x ||A x - y||² + λ ||D_p x||²`` via FFT com reflexão simétrica nas
+    bordas (Dean et al., 2017; Shragge et al., 2022), restaurando amplitude e
+    bordas na banda passante sem explodir ruído nos nulos espectrais.
+
+    **Limite físico:** a deconvolução regularizada NÃO recupera de forma
+    confiável estruturas muito menores que L_G (além do primeiro nulo
+    ``kx = 2π/L_G``); seu ganho real é corrigir a atenuação na banda passante
+    (``|kx| < 2π/L_G``). ``method="unsharp"`` mantém o realce ad-hoc legado.
+
+    Parameters
+    ----------
+    patch : AlakoroPatch
+        Patch de entrada `(n_times, n_channels)` (DAS, DTS ou DSS).
+    gauge_length_m : float, opcional
+        Comprimento gauge L_G [m]. Se None, lê `patch.attrs["gauge_length_m"]`.
+    channel_spacing_m : float, opcional
+        Espaçamento espacial Δz entre canais [m]. Se None, usa
+        `patch.attrs["spatial_resolution_m"]` ou `patch.attrs.distance_step`.
+    regularization : float
+        Peso λ >= 0 da regularização na grade de canais (padrão: 0.3).
+    method : str
+        ``"tikhonov"`` (padrão) ou ``"unsharp"`` (legado).
+    diff_order : int
+        Ordem p da suavização no Tikhonov: 0 (Wiener, encolhe DC), 1 (padrão)
+        ou 2.
+
+    Returns
+    -------
+    AlakoroPatch
+        Patch compensado com mesmo shape, coordenadas, `time_step`, `distance_step` e `attrs`.
+    """
+    if method not in ("tikhonov", "unsharp"):
+        raise ValueError(f"method deve ser 'tikhonov' ou 'unsharp'; recebido {method!r}")
+    attrs = patch.attrs
+    g = float(gauge_length_m) if gauge_length_m is not None else float(attrs.get("gauge_length_m", 0.0) or 0.0)
+    if channel_spacing_m is not None:
+        dz = float(channel_spacing_m)
+    else:
+        dz = float(attrs.get("spatial_resolution_m", 0.0) or 0.0)
+        if dz <= 0.0:
+            dz = float(attrs.distance_step)
+    if not np.isfinite(g) or g <= 0.0:
+        raise ValueError("gauge_length_m deve ser finito e > 0 (argumento ou patch.attrs['gauge_length_m'])")
+    if not np.isfinite(dz) or dz <= 0.0:
+        raise ValueError("channel_spacing_m deve ser finito e > 0 (argumento ou patch.attrs.distance_step)")
+
     data = _patch_to_sensingdata(patch)
     compensated = _proc("gauge_length_compensation", patch.modality)(
-        data, gauge_length_m, channel_spacing_m, regularization
+        data, g, dz, float(regularization), method, int(diff_order)
     )
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        compensated.reshape(data.n_times, data.n_channels), modality=patch.modality.upper()
+    from dascore import Patch
+
+    arr = np.asarray(compensated, dtype=np.float64).reshape(patch.shape)
+    new_patch = Patch(
+        data=arr,
+        coords=patch.patch.coords,
+        dims=patch.patch.dims,
+        attrs=patch.attrs,
     )
     return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+
+
+class GaugeLengthCompensator:
+    """Compensador de gauge length calibrável (inclusive via Lua, CL-10).
+
+    Os atributos de classe `regularization`, `diff_order` e `method` podem ser
+    calibrados por `alakoro.processing.calibration.aplica_calibracao` a partir
+    de um arquivo Lua com `return { thresholds = { ... } }` (ex.:
+    `examples/calibracao_gauge_length.lua`), sem dependência obrigatória de Lua.
+
+    Parameters
+    ----------
+    regularization : float
+        Peso λ >= 0 da regularização de Tikhonov na grade de canais (padrão: 0.3).
+    diff_order : int
+        Ordem p da suavização: 0 (Wiener), 1 (padrão) ou 2.
+    method : str
+        ``"tikhonov"`` (padrão) ou ``"unsharp"`` (legado).
+    """
+
+    regularization: float = 0.3
+    diff_order: int = 1
+    method: str = "tikhonov"
+
+    def __init__(self, regularization: float = 0.3, diff_order: int = 1,
+                 method: str = "tikhonov"):
+        self.regularization = float(regularization)
+        self.diff_order = int(diff_order)
+        self.method = str(method)
+
+    def apply(self, patch: AlakoroPatch, gauge_length_m: Optional[float] = None,
+              channel_spacing_m: Optional[float] = None) -> AlakoroPatch:
+        """Aplica a compensação configurada preservando coordenadas e metadados."""
+        return gauge_length_compensation(
+            patch,
+            gauge_length_m=gauge_length_m,
+            channel_spacing_m=channel_spacing_m,
+            regularization=self.regularization,
+            method=self.method,
+            diff_order=self.diff_order,
+        )
 
 
 def lms_filter(patch: AlakoroPatch,
@@ -589,6 +706,7 @@ __all__ = [
     "cross_correlation_channels",
     "coherence_channels",
     "gauge_length_compensation",
+    "GaugeLengthCompensator",
     "lms_filter",
     "rls_filter",
     "emd",
