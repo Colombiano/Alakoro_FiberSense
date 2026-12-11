@@ -73,6 +73,9 @@ class AlakoroMainWindow(QMainWindow):
         # Último resultado de validação para relatório
         self._last_validation_result: dict | None = None
 
+        # Último resultado de redução edge (cubo de energia, quicklook, eventos)
+        self._last_reduction: dict | None = None
+
         # Persistência de arquivos recentes
         self._settings = QSettings("Alakoro", "FiberSense")
         self._recent_files: list[str] = []
@@ -489,30 +492,43 @@ class AlakoroMainWindow(QMainWindow):
 
         self._worker_thread.start()
 
+    def _exibir_patch_processado(self, patch: AlakoroPatch, source_path: Optional[str] = None):
+        """Atualiza o patch ativo e os visualizadores com um patch processado."""
+        self._patch = patch
+        if source_path and not getattr(self._patch, "source_path", None):
+            self._patch.source_path = source_path
+        self._display_data = patch.data
+        self._update_viewers()
+
     def _on_worker_finished(self, result):
         self.progress.setVisible(False)
         source_path = getattr(self._patch, "source_path", None)
 
         if isinstance(result, AlakoroPatch):
-            self._patch = result
-            if source_path and not getattr(self._patch, "source_path", None):
-                self._patch.source_path = source_path
-            self._display_data = result.data
-            self._update_viewers()
+            self._exibir_patch_processado(result, source_path)
             self.status.showMessage(f"Processamento concluído: {result.shape}")
         elif isinstance(result, np.ndarray):
             self._display_data = result
             self._update_viewers()
             self.status.showMessage(f"Resultado array: {result.shape}")
         elif isinstance(result, dict):
-            # Pipeline DTS retorna dict
             if "temperature_corrected" in result:
+                # Pipeline DTS retorna dict
                 self._display_data = result["temperature_corrected"]
                 self._update_viewers()
                 self.status.showMessage(
                     f"DTS pipeline: {result['thermal_gradient'].shape}, "
                     f"anomalies={int(result['anomalies'].sum())}"
                 )
+            elif "quicklook" in result and "energy_cube" in result and isinstance(result["quicklook"], AlakoroPatch):
+                # Redução edge retorna dict com cubo de energia e quicklook decimado
+                self._last_reduction = result
+                quicklook = result["quicklook"]
+                self._exibir_patch_processado(quicklook, source_path)
+                metadata = result.get("metadata", {})
+                fator = float(metadata.get("reduction_factor_total", 0.0))
+                n_eventos = len(result.get("events", []))
+                self.status.showMessage(f"Redução edge: fator {fator:.1f}× | {n_eventos} eventos")
             else:
                 self.status.showMessage("Processamento concluído (resultado dict)")
         else:

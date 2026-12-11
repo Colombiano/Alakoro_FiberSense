@@ -12,8 +12,10 @@
 #include "alakoro/decomposition.hpp"
 #include "alakoro/decoupling.hpp"
 #include "alakoro/denoising.hpp"
+#include "alakoro/edge_reduction.hpp"
 #include "alakoro/event_detection.hpp"
 #include "alakoro/filters.hpp"
+#include "alakoro/fk_filter.hpp"
 #include "alakoro/fft.hpp"
 #include "alakoro/fracture_morphology.hpp"
 #include "alakoro/inference_engine.hpp"
@@ -592,6 +594,109 @@ PYBIND11_MODULE(_alakoro_core, m) {
           py::arg("regularization") = 0.3, py::arg("diff_order") = 1,
           "Deconvolução espacial de Tikhonov do filtro boxcar de gauge length "
           "(min ||Ax - y||² + λ||D_p x||²; limite de resolução ≈ gauge_length_m).");
+
+    // ─── CL-14 (C-02): Filtro 2D f-k / dip-velocity ───
+    auto resolver_fs_dz = [](double fs_hz, double dz_m, const AcquisitionMetadata& meta) {
+        const double fs = (std::isnan(fs_hz) && meta.sampling_rate_hz > 0.0) ? meta.sampling_rate_hz : fs_hz;
+        const double dz = (std::isnan(dz_m) && meta.spatial_resolution_m > 0.0) ? meta.spatial_resolution_m : dz_m;
+        if (std::isnan(fs) || std::isnan(dz)) {
+            throw std::invalid_argument(
+                "fk_filter: informe sampling_rate_hz e channel_spacing_m "
+                "ou preencha metadata.sampling_rate_hz / metadata.spatial_resolution_m");
+        }
+        return std::make_pair(fs, dz);
+    };
+    auto fk_d_das = [resolver_fs_dz](const SensingData<double, SensingModality::DAS>& d,
+                                     double v_min, double v_max, double fs_hz, double dz_m,
+                                     const std::string& direction, double velocity_taper_ms, bool edge_taper) {
+        auto [fs, dz] = resolver_fs_dz(fs_hz, dz_m, d.metadata());
+        return vector_to_numpy_2d(
+            alakoro::filters::dip_velocity_filter_2d<double>(
+                d.data(), d.n_times(), d.n_channels(), fs, dz, v_min, v_max,
+                alakoro::filters::direction_from_string(direction), velocity_taper_ms, edge_taper),
+            d.n_times(), d.n_channels());
+    };
+    auto fk_d_dts = [resolver_fs_dz](const SensingData<double, SensingModality::DTS>& d,
+                                     double v_min, double v_max, double fs_hz, double dz_m,
+                                     const std::string& direction, double velocity_taper_ms, bool edge_taper) {
+        auto [fs, dz] = resolver_fs_dz(fs_hz, dz_m, d.metadata());
+        return vector_to_numpy_2d(
+            alakoro::filters::dip_velocity_filter_2d<double>(
+                d.data(), d.n_times(), d.n_channels(), fs, dz, v_min, v_max,
+                alakoro::filters::direction_from_string(direction), velocity_taper_ms, edge_taper),
+            d.n_times(), d.n_channels());
+    };
+    const char* fk_doc =
+        "Filtro 2D f-k / dip-velocity (Shragge et al., 2022): preserva |v| em [v_min, v_max] "
+        "com rampa de cosseno, sem notches periódicos de número de onda.";
+    for (const char* nome : {"fk_filter_d", "fk_filter_d_das", "dip_velocity_filter_d", "dip_velocity_filter_d_das"}) {
+        m.def(nome, fk_d_das,
+              py::arg("data"), py::arg("v_min"), py::arg("v_max") = std::numeric_limits<double>::infinity(),
+              py::arg("sampling_rate_hz") = nan_g, py::arg("channel_spacing_m") = nan_g,
+              py::arg("direction") = "both", py::arg("velocity_taper_ms") = 50.0, py::arg("edge_taper") = true,
+              fk_doc);
+    }
+    for (const char* nome : {"fk_filter_d_dts", "dip_velocity_filter_d_dts"}) {
+        m.def(nome, fk_d_dts,
+              py::arg("data"), py::arg("v_min"), py::arg("v_max") = std::numeric_limits<double>::infinity(),
+              py::arg("sampling_rate_hz") = nan_g, py::arg("channel_spacing_m") = nan_g,
+              py::arg("direction") = "both", py::arg("velocity_taper_ms") = 50.0, py::arg("edge_taper") = true,
+              fk_doc);
+    }
+
+    // ─── CL-14 (J-01): Redução edge (quicklook decimado + cubo de energia por bandas) ───
+    auto reducao_d_das = [resolver_fs_dz](const SensingData<double, SensingModality::DAS>& d,
+                                          const std::vector<std::pair<double, double>>& bands_hz,
+                                          std::size_t decimation_factor, std::size_t window_size,
+                                          std::size_t hop_size, std::size_t n_fft, double fs_hz) {
+        const double fs = std::isnan(fs_hz) ? d.metadata().sampling_rate_hz : fs_hz;
+        auto cubo = alakoro::reduction::band_energy_cube<double>(
+            d.data(), d.n_times(), d.n_channels(), fs, bands_hz, window_size, hop_size, n_fft);
+        auto quick = alakoro::reduction::decimate_zero_phase<double>(
+            d.data(), d.n_times(), d.n_channels(), decimation_factor);
+        const auto n_out = std::max<std::size_t>(1, d.n_times() / decimation_factor);
+        py::dict saida;
+        saida["energy_cube"] = vector_to_numpy(std::move(cubo.cube)).reshape(
+            {static_cast<py::ssize_t>(cubo.n_bands), static_cast<py::ssize_t>(cubo.n_frames),
+             static_cast<py::ssize_t>(cubo.n_channels)});
+        saida["quicklook"] = vector_to_numpy_2d(std::move(quick), n_out, d.n_channels());
+        saida["band_centers_hz"] = cubo.band_centers_hz;
+        saida["n_frames"] = cubo.n_frames;
+        saida["n_out"] = n_out;
+        saida["n_fft"] = cubo.n_fft;
+        return saida;
+    };
+    auto reducao_d_dts = [resolver_fs_dz](const SensingData<double, SensingModality::DTS>& d,
+                                          const std::vector<std::pair<double, double>>& bands_hz,
+                                          std::size_t decimation_factor, std::size_t window_size,
+                                          std::size_t hop_size, std::size_t n_fft, double fs_hz) {
+        const double fs = std::isnan(fs_hz) ? d.metadata().sampling_rate_hz : fs_hz;
+        auto cubo = alakoro::reduction::band_energy_cube<double>(
+            d.data(), d.n_times(), d.n_channels(), fs, bands_hz, window_size, hop_size, n_fft);
+        auto quick = alakoro::reduction::decimate_zero_phase<double>(
+            d.data(), d.n_times(), d.n_channels(), decimation_factor);
+        const auto n_out = std::max<std::size_t>(1, d.n_times() / decimation_factor);
+        py::dict saida;
+        saida["energy_cube"] = vector_to_numpy(std::move(cubo.cube)).reshape(
+            {static_cast<py::ssize_t>(cubo.n_bands), static_cast<py::ssize_t>(cubo.n_frames),
+             static_cast<py::ssize_t>(cubo.n_channels)});
+        saida["quicklook"] = vector_to_numpy_2d(std::move(quick), n_out, d.n_channels());
+        saida["band_centers_hz"] = cubo.band_centers_hz;
+        saida["n_frames"] = cubo.n_frames;
+        saida["n_out"] = n_out;
+        saida["n_fft"] = cubo.n_fft;
+        return saida;
+    };
+    m.def("das_reduction_d_das", reducao_d_das,
+          py::arg("data"), py::arg("bands_hz"), py::arg("decimation_factor") = 10,
+          py::arg("window_size") = 1024, py::arg("hop_size") = 512, py::arg("n_fft") = 1024,
+          py::arg("sampling_rate_hz") = nan_g,
+          "Redução edge DAS: decimação FIR zero-phase + cubo de energia STFT por bandas (3D).");
+    m.def("das_reduction_d_dts", reducao_d_dts,
+          py::arg("data"), py::arg("bands_hz"), py::arg("decimation_factor") = 10,
+          py::arg("window_size") = 1024, py::arg("hop_size") = 512, py::arg("n_fft") = 1024,
+          py::arg("sampling_rate_hz") = nan_g,
+          "Redução edge DTS: decimação FIR zero-phase + cubo de energia STFT por bandas (3D).");
 
     auto lms_d_das = [](const SensingData<double, SensingModality::DAS>& d, double mu, std::size_t filter_order) {
         return vector_to_numpy(alakoro::adaptive::lms_filter_2d<double>(d.data(), d.n_times(), d.n_channels(), mu, filter_order));
@@ -1346,7 +1451,17 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "FractureMorphologyConfig",
                                  "compute_strain_rate_d",
                                  "detect_fracture_patterns_d",
-                                 "gauge_length_deconvolve_tikhonov_d"}) {
+                                 "gauge_length_deconvolve_tikhonov_d",
+                                 "fk_filter_d",
+                                 "fk_filter_d_das",
+                                 "fk_filter_d_dts",
+                                 "dip_velocity_filter_d",
+                                 "dip_velocity_filter_d_das",
+                                 "dip_velocity_filter_d_dts",
+                                 "das_reduction_d_das",
+                                 "das_reduction_d_dts",
+                                 "decimate_d_das",
+                                 "decimate_d_dts"}) {
             pacote.attr(nome) = m.attr(nome);
         }
     } else {

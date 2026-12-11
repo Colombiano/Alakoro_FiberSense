@@ -107,6 +107,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 - 🌳 **木材与殖民时期混合结构教堂（砖石 + 木材）遗产监测** —— 基于科学文献（USDA《木材手册》Glass & Zelinka 2021；Chudnoff 1984；Anaf et al. 2020；欧洲规范 5；Tu et al. 2022；Zhu et al. 2022；Brincker et al. 2001），面向葡式殖民巴西教堂：针对 `MadeiraConifera` 与 `MadeiraTropicalDensa` 的正交各向异性 C++20 `MaterialTraits<M>`；将 DSS 分解为光缆热应变 + 吸湿应变 + 力学应变（`decompoe_deformacao_dss`、`inferir(..., ur_pct=...)`），消除吸湿膨胀与机械吸湿蠕变引起的误报；**局部空间窗口** DAS STA/LTA（`JANELA_ESPACIAL_AE_M`）与标距 `sinc` 滤波器（`mse_gauge_sinc_d`）；具备**频谱峰值验证**的模态损伤识别（SNR ≥ 12 dB、边界/噪声抑制、可配置 0.2–35 Hz 频带）；`GeometriaEstrutura` 分段材料；`cenario_igreja_colonial_mista` + Lua（`examples/mse_igreja_colonial_mista.lua`、`examples/calibracao_mse_madeira.lua`）与 `Madeira` 本体。
 - 🏛️ **遗产 / MSE —— 结构健康监测**（`alakoro/mse`）—— 面向历史砌体建筑的完整模块：基于 1D 热扩散（Owczarek 2021）的物理仿真器、裂缝热桥、布里渊裂缝张开（DSS）及交叉敏感校正（≈ 20 µε/°C）、差异沉降、声发射（DAS 50–500 Hz）与模态振铃、钟楼振动与城市噪声；确定性 `MotorInferenciaMSE` 支持 DSS 热校正与基于 `correlation_id` 的**多模态融合**；葡萄牙语平行本体（`alakoro/ontology/estruturas.py`）；带材料 traits 与 NumPy 回退的 C++20 核心（`mse.hpp`）；Lua 场景（`examples/mse_cenario.lua`）；Qt 查看器 `JanelaVisualizacaoMSE` 与 `docs/Alakoro_MSE_Demo.ipynb` 笔记本。
 - ⚡ **应变压裂形态学（第 3 波 / CL-09）** —— header-only C++20 核心（`fracture_morphology.hpp`：concepts、`constexpr` `FracturePatternTraits<P>`、fold expressions、`std::span`、move-only `noexcept` 结果），提供 `compute_strain_rate` 与 6 种检测器：`convergence_band`、`heart_shape`、`blue_wings`、`antenna`、`break_line` 和 `post_shutin_reversal`；第 17 条规则 `FractureMorphologyRule`；第 16 种签名 `EventSignatureType.FRAC_INTERFERENCE`（`generate_frac_interference`，含 `ground_truth`）与增量形态学验证；本体中的 `FractureMorphologyEvent`；Lua 标定（`examples/calibracao_fracture_morphology.lua`）与 Qt 窗口 `JanelaAnaliseFraturamento`。确定性启发式算法已在合成场景中验证（不含地质力学反演）。
+- 🛰️ **DAS 边缘数据缩减与 2D f-k / 倾角速度滤波器（第 5 波 / CL-14）** —— C++20 `fk_filter.hpp` 核心，采用 2D FFT、`|v| ∈ [v_min, v_max]` 平滑厄米掩膜、传播方向选择（`both`/`positive`/`negative`），且无周期性波数陷波（Shragge et al. 2022），提供 `fk_filter`/`dip_velocity_filter` 与 `FKFilter`；`edge_reduction.hpp` 核心与 `DASReductionPipeline`（`alakoro.processing`）结合零相位抗混叠抽取（sinc×Hann FIR）、STFT 分频带能量立方体、带死通道掩膜的 STA/LTA 事件检测、抽取后的 `AlakoroPatch` 快速预览及 `metadata["reduction_factor_total"]`；支持 Lua 标定（`examples/calibracao_edge_reduction.lua`）、`PipelineEditor`/Qt worker 节点，并修复了 `fft.hpp` 中 `n_fft` 过度填充问题。
 - 📏 **标距长度作为空间滤波器与 Tikhonov 反卷积（第 4 波 / CL-10）** —— `AcquisitionConfig` 新增 `apply_gauge_filter`、`gauge_filter_kind`（物理 `"boxcar"` 或 σ ≈ L_G/2 的 `"gaussian"`）与 `WellGeometry.dx_m`，在加噪前模拟小于 L_G 事件的衰减，并提供 `SignatureValidator` 增量检查；C++20 `gauge_length_compensation` 从临时 *unsharp mask* 重构为 **Tikhonov 正则化反卷积**（`min ||Ax − y||² + λ||D_p x||²`，带边界反射的 FFT，默认 `method="tikhonov"`，保留 `"unsharp"`），明确记录 ≈ L_G 的分辨率极限；可通过 Lua 标定的 `GaugeLengthCompensator`（`examples/calibracao_gauge_length.lua`）；Avro、Protobuf、xDAS、WITSML 与 ProdML 的 `gauge_length_m` 往返一致性。
 - 🌊 **应变-温度解耦与带符号流速（第 2 波 / CL-03、CL-04、CL-08、CL-12）** —— C++20 滑动窗口 Theil-Sen（`decouple_strain_temperature_d`）；带 Butterworth 的 LF（0.05–1.0 Hz）与判别（15–100 Hz）频带；通过包络互相关计算**带符号**表观速度（拒绝 v ≤ 0 的事件）；三态流型判别（`hydraulic` / `thermal` / `inconclusive`）；15 个原始事件的本体特化类、WHT/DHT 仪表与布里渊字段。
 - 🛠️ **处理、机器学习与 Lua 标定（第 2 波）** —— 带质量标志的 `process_lf()`/`process_hf()` 路由（解包裹跳变、削波、死通道、信噪比）；可配置 LF-DAS 转换系数（默认 0.0028 °C/rad）；`extract_lfdas`/`extract_hf_das`；带 Δz/Δt 带符号速度、`delta_T_over_xf` 及真实 fs Welch 的 ML 特征；Lua 井标定（`examples/calibracao_decoupling.lua`）；Qt 窗口 `JanelaAnaliseFluxo`（LF/HF/DTS 并排显示）。
@@ -132,7 +133,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 - ✅ **15 种规范签名（M15）** + **FRAC_INTERFERENCE**（CL-09）
 - ✅ **LF-DAS / eXDTS**（M1）—— 高刷新率温度（约 2s 刷新）
 - ✅ **本体（Ontology）**（`alakoro/ontology`）—— RDF/OWL 模型 + 签名桥接 + 葡萄牙语 MSE 领域
-- ✅ **单元测试** —— pytest，**813 个测试通过**（5 个跳过）
+- ✅ **单元测试** —— pytest，**854 个测试通过**（5 个跳过）
 - ✅ **PyPI** —— `pip install alakoro-fibersense`
 - ✅ **CI/CD** —— GitHub Actions：测试、lint、C++ 构建、PyPI 发布与 release
 - ✅ **4 语言文档** —— PT、EN、ES、ZH
@@ -436,7 +437,7 @@ Alakoro FiberSense v2.11.0
 │   └── ml/                  # 机器学习 (CNN, U-Net, features, regressor, trainer)
 │
 ├── ⚙️ alakoro_core/         # 编译后的 C++20 扩展 Python 包
-├── 🧪 tests/                # pytest 测试套件 (813 passed, 5 skipped)
+├── 🧪 tests/                # pytest 测试套件 (854 passed, 5 skipped)
 ├── 📜 examples/             # Python 示例与 Lua 标定/场景
 ├── 🐳 Dockerfile            # Docker 容器
 ├── ⚙️ .github/workflows/    # CI/CD (测试、Docker、PyPI、发布)

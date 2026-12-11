@@ -9,6 +9,7 @@ from .fracture_signature_detection import (
     compute_strain_rate,
     fracture_signature_detection,
 )
+from .edge_reduction import DASReductionPipeline, das_reduction_pipeline
 from .hybrid_pipeline import HybridPipeline
 from .lfdas_processor import LFDASProcessor
 
@@ -19,6 +20,8 @@ __all__ = [
     'FractureSignatureDetector',
     'compute_strain_rate',
     'fracture_signature_detection',
+    'DASReductionPipeline',
+    'das_reduction_pipeline',
     'calibration',
     'multimodal_alignment',
 ]

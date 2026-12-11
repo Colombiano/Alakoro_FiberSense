@@ -15,10 +15,21 @@ from PySide6.QtCore import QObject, Signal
 from alakoro.io.alakoro_spool import AlakoroPatch
 
 
+def _executar_das_reduction(patch: AlakoroPatch, **kwargs: Any) -> Any:
+    """Executa a redução edge DAS, retornando o dict completo ou só o quicklook."""
+    from alakoro.processing.edge_reduction import das_reduction_pipeline
+
+    return_quicklook_only = bool(kwargs.pop("return_quicklook_only", False))
+    resultado = das_reduction_pipeline(patch, **kwargs)
+    if return_quicklook_only:
+        return resultado["quicklook"]
+    return resultado
+
+
 class ProcessingWorker(QObject):
     """Executa processadores em thread separada com cache simples."""
 
-    finished = Signal(object)   # resultado: AlakoroPatch ou np.ndarray
+    finished = Signal(object)   # resultado: AlakoroPatch, np.ndarray ou dict
     error = Signal(str)
     progress = Signal(str)
     progress_percent = Signal(int)
@@ -102,6 +113,9 @@ class ProcessingWorker(QObject):
             "geothermal_baseline_correction": ap.geothermal_baseline_correction,
             "thermal_anomaly_detection": ap.thermal_anomaly_detection,
             "spatial_median_filter": ap.spatial_median_filter,
+            "fk_filter": ap.fk_filter,
+            "dip_velocity_filter": ap.dip_velocity_filter,
+            "das_reduction": _executar_das_reduction,
         }
 
         if action == "dts_pipeline":

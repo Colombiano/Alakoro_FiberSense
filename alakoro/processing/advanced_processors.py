@@ -43,6 +43,8 @@ from alakoro_core import (
     eemd_d_dts as _eemd_dts,
     emd_d_das as _emd_das,
     emd_d_dts as _emd_dts,
+    fk_filter_d_das as _fk_das,
+    fk_filter_d_dts as _fk_dts,
     gauge_length_compensation_d_das as _glc_das,
     gauge_length_compensation_d_dts as _glc_dts,
     geothermal_baseline_correction_d as _geothermal_baseline_d,
@@ -102,6 +104,7 @@ _PROCESSOR_MAP = {
         "cross_correlation": _xcorr_das,
         "coherence": _coherence_das,
         "gauge_length_compensation": _glc_das,
+        "fk_filter": _fk_das,
         "lms_filter": _lms_das,
         "rls_filter": _rls_das,
         "emd": _emd_das,
@@ -126,6 +129,7 @@ _PROCESSOR_MAP = {
         "cross_correlation": _xcorr_dts,
         "coherence": _coherence_dts,
         "gauge_length_compensation": _glc_dts,
+        "fk_filter": _fk_dts,
         "lms_filter": _lms_dts,
         "rls_filter": _rls_dts,
         "emd": _emd_dts,
@@ -152,6 +156,7 @@ _PROCESSOR_MAP = {
         "cross_correlation": _xcorr_das,
         "coherence": _coherence_das,
         "gauge_length_compensation": _glc_das,
+        "fk_filter": _fk_das,
         "lms_filter": _lms_das,
         "rls_filter": _rls_das,
         "emd": _emd_das,
@@ -552,6 +557,133 @@ class GaugeLengthCompensator:
         )
 
 
+def fk_filter(patch: AlakoroPatch,
+              v_min: float,
+              v_max: float = float("inf"),
+              sampling_rate_hz: Optional[float] = None,
+              channel_spacing_m: Optional[float] = None,
+              direction: str = "both",
+              velocity_taper_ms: float = 50.0,
+              edge_taper: bool = True) -> AlakoroPatch:
+    """Filtro 2D f-k / dip-velocity para remoção de ruído coerente de baixa velocidade.
+
+    Aplica FFT 2D no painel `(tempo, canal)` em C++20 e preserva apenas a banda de
+    velocidade aparente `v_min <= |v| <= v_max` na direção escolhida, com rampa de
+    cosseno nas bordas para evitar ringing e sem introduzir *notches* espectrais
+    periódicos de número de onda (Shragge et al., 2022).
+
+    Parameters
+    ----------
+    patch : AlakoroPatch
+        Painel DAS/DTS/DSS 2D `(n_times, n_channels)`.
+    v_min : float
+        Velocidade aparente mínima preservada [m/s] (>= 0; rejeita ruído lento `< v_min`).
+    v_max : float
+        Velocidade aparente máxima preservada [m/s] (> v_min; `inf` = sem teto, padrão).
+    sampling_rate_hz : float, opcional
+        Taxa de amostragem temporal [Hz]. Se None, deriva de `patch.attrs.time_step`.
+    channel_spacing_m : float, opcional
+        Espaçamento espacial [m]. Se None, usa `spatial_resolution_m` ou `distance_step`.
+    direction : str
+        ``"both"`` (padrão), ``"positive"`` (v > 0) ou ``"negative"`` (v < 0).
+    velocity_taper_ms : float
+        Largura da rampa de cosseno nas bordas de velocidade [m/s] (padrão: 50.0).
+    edge_taper : bool
+        Aplica taper cosseno de 5% nas bordas temporais antes da reflexão (padrão: True).
+
+    Returns
+    -------
+    AlakoroPatch
+        Painel filtrado com mesmo shape, coordenadas e metadados.
+    """
+    attrs = patch.attrs
+    if sampling_rate_hz is not None:
+        fs_hz = float(sampling_rate_hz)
+    else:
+        dt_s = float(attrs.time_step / np.timedelta64(1, "s"))
+        fs_hz = float(attrs.get("sampling_rate_hz", 0.0) or 0.0)
+        if fs_hz <= 0.0 and dt_s > 0.0:
+            fs_hz = 1.0 / dt_s
+    if channel_spacing_m is not None:
+        dz_m = float(channel_spacing_m)
+    else:
+        dz_m = float(attrs.get("spatial_resolution_m", 0.0) or 0.0)
+        if dz_m <= 0.0:
+            dz_m = float(attrs.distance_step)
+    if not np.isfinite(fs_hz) or fs_hz <= 0.0:
+        raise ValueError("sampling_rate_hz deve ser finito e > 0 (argumento ou patch.attrs.time_step)")
+    if not np.isfinite(dz_m) or dz_m <= 0.0:
+        raise ValueError("channel_spacing_m deve ser finito e > 0 (argumento ou patch.attrs.distance_step)")
+    if direction not in ("both", "positive", "negative"):
+        raise ValueError(f"direction deve ser 'both', 'positive' ou 'negative'; recebido {direction!r}")
+
+    data = _patch_to_sensingdata(patch)
+    filtrado = _proc("fk_filter", patch.modality)(
+        data, float(v_min), float(v_max), fs_hz, dz_m, direction, float(velocity_taper_ms), bool(edge_taper)
+    )
+    from dascore import Patch
+
+    arr = np.asarray(filtrado, dtype=np.float64).reshape(patch.shape)
+    new_patch = Patch(
+        data=arr,
+        coords=patch.patch.coords,
+        dims=patch.patch.dims,
+        attrs=patch.attrs,
+    )
+    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+
+
+def dip_velocity_filter(patch: AlakoroPatch,
+                        v_min: float,
+                        v_max: float = float("inf"),
+                        sampling_rate_hz: Optional[float] = None,
+                        channel_spacing_m: Optional[float] = None,
+                        direction: str = "both",
+                        velocity_taper_ms: float = 50.0,
+                        edge_taper: bool = True) -> AlakoroPatch:
+    """Alias de :func:`fk_filter` (filtro 2D de velocidade aparente / dip-velocity)."""
+    return fk_filter(
+        patch, v_min=v_min, v_max=v_max, sampling_rate_hz=sampling_rate_hz,
+        channel_spacing_m=channel_spacing_m, direction=direction,
+        velocity_taper_ms=velocity_taper_ms, edge_taper=edge_taper,
+    )
+
+
+class FKFilter:
+    """Filtro 2D f-k / dip-velocity calibrável via Lua (CL-14).
+
+    Os atributos de classe `v_min`, `v_max`, `direction`, `velocity_taper_ms` e
+    `edge_taper` podem ser calibrados por `aplica_calibracao` a partir de um
+    script Lua com `return { thresholds = { ... } }` (ex.:
+    `examples/calibracao_edge_reduction.lua`), sem dependência obrigatória de Lua.
+    """
+
+    v_min: float = 100.0
+    v_max: float = 1500.0
+    direction: str = "both"
+    velocity_taper_ms: float = 50.0
+    edge_taper: bool = True
+
+    def __init__(self, v_min: float = 100.0, v_max: float = 1500.0,
+                 direction: str = "both", velocity_taper_ms: float = 50.0,
+                 edge_taper: bool = True):
+        self.v_min = float(v_min)
+        self.v_max = float(v_max)
+        self.direction = str(direction)
+        self.velocity_taper_ms = float(velocity_taper_ms)
+        self.edge_taper = bool(edge_taper)
+
+    def apply(self, patch: AlakoroPatch, sampling_rate_hz: Optional[float] = None,
+              channel_spacing_m: Optional[float] = None) -> AlakoroPatch:
+        """Aplica o filtro f-k configurado preservando coordenadas e metadados."""
+        return fk_filter(
+            patch, v_min=self.v_min, v_max=self.v_max,
+            sampling_rate_hz=sampling_rate_hz, channel_spacing_m=channel_spacing_m,
+            direction=self.direction, velocity_taper_ms=self.velocity_taper_ms,
+            edge_taper=self.edge_taper,
+        )
+
+
 def lms_filter(patch: AlakoroPatch,
                mu: float,
                filter_order: int) -> AlakoroPatch:
@@ -707,6 +839,9 @@ __all__ = [
     "coherence_channels",
     "gauge_length_compensation",
     "GaugeLengthCompensator",
+    "fk_filter",
+    "dip_velocity_filter",
+    "FKFilter",
     "lms_filter",
     "rls_filter",
     "emd",

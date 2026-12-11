@@ -47,6 +47,18 @@ class PipelineEditor(QWidget):
         "thermal_anomaly_detection": {},
         "spatial_median_filter": {"window_size": 5},
         "dts_pipeline": {},
+        "fk_filter": {
+            "v_min": 100.0,
+            "v_max": 1500.0,
+            "direction": "both",
+            "velocity_taper_ms": 50.0,
+        },
+        "das_reduction": {
+            "decimation_factor": 10,
+            "window_s": 2.0,
+            "hop_s": 1.0,
+            "sta_lta_threshold": 3.0,
+        },
     }
 
     def __init__(self, parent=None):

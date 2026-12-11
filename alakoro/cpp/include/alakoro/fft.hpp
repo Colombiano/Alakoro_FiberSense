@@ -112,19 +112,17 @@ std::vector<T> magnitude_spectrum(std::span<const T> data,
     std::vector<T> result;
     result.reserve((n_times / 2 + 1) * n_channels);
 
-    for (std::size_t c = 0; c < n_channels; ++c) {
-        std::size_t n = n_times;
-        if (!is_power_of_two(n)) {
-            // Encontra próxima potência de 2
-            n = static_cast<std::size_t>(1) << (std::bit_width(n - 1) + 1);
-        }
+    if (n_times == 0 || n_channels == 0) {
+        return result;
+    }
+    // Menor potência de 2 >= n_times (sem overshoot de 2× em tamanhos arbitrários).
+    const std::size_t n = std::bit_ceil(n_times);
 
-        std::vector<std::complex<T>> x(n);
+    for (std::size_t c = 0; c < n_channels; ++c) {
+        std::vector<std::complex<T>> x(n, std::complex<T>{T{}, T{}});
         for (std::size_t t = 0; t < n_times; ++t) {
-            x[t] = std::complex<T>(data[t * n_channels + c], T{});
-        }
-        for (std::size_t t = n_times; t < n; ++t) {
-            x[t] = std::complex<T>(T{}, T{});
+            const T v = data[t * n_channels + c];
+            x[t] = std::complex<T>(std::isfinite(v) ? v : T{}, T{});
         }
 
         fft(x, false);
@@ -145,8 +143,13 @@ std::vector<T> psd(std::span<const T> data,
                    std::size_t n_times,
                    std::size_t n_channels,
                    double sample_rate_hz) {
+    if (!(sample_rate_hz > 0.0) || !std::isfinite(sample_rate_hz)) {
+        throw std::invalid_argument("psd: sample_rate_hz deve ser finito e > 0");
+    }
     auto spectrum = magnitude_spectrum<T>(data, n_times, n_channels);
-    const std::size_t n_freq = n_times / 2 + 1;
+    if (n_times == 0) {
+        return spectrum;
+    }
     const T scale = static_cast<T>(2.0 / (n_times * sample_rate_hz));
 
     for (auto& v : spectrum) {
