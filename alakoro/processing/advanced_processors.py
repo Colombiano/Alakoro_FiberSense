@@ -19,7 +19,7 @@ Todas as funções que recebem AlakoroPatch respeitam a modalidade
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -80,6 +80,12 @@ from alakoro_core import (
 )
 
 from alakoro.io.alakoro_spool import AlakoroPatch
+from alakoro.processing.quality import (
+    POLITICAS_NAN,
+    inspect_channel_validity,
+    resumir_quality_flags,
+    sanitize_nonfinite,
+)
 
 # Tipos de dados C++ expostos para cada modalidade.
 SensingData = Union[DASData, DTSData, DSSData]
@@ -225,15 +231,80 @@ def _proc(name: str, modality: str):
     return proc
 
 
-def _patch_from_array(obj: SensingData, patch: AlakoroPatch) -> AlakoroPatch:
-    """Reconstrói AlakoroPatch a partir de um objeto C++ com mesma modalidade."""
-    from alakoro.io.dasdae import DASDAEAdapter
+def _prepare_input(
+    patch: AlakoroPatch,
+    nan_policy: str = "raise",
+) -> Tuple[SensingData, Dict[str, Any]]:
+    """Inspeciona a qualidade do patch e aplica ``nan_policy`` antes do C++.
 
-    arr = _sensingdata_to_array(obj)
-    new_patch = DASDAEAdapter.array_to_patch(
-        arr, modality=patch.modality.upper()
+    Retorna ``(sensing_data, quality_flags)``. Quando os dados já são finitos
+    ou ``nan_policy="preserve"``, reutiliza `_patch_to_sensingdata` sem cópia
+    adicional; caso contrário, sanitiza o buffer conforme a política escolhida.
+    """
+    if nan_policy not in POLITICAS_NAN:
+        raise ValueError(f"nan_policy desconhecida: {nan_policy!r}; use uma de {POLITICAS_NAN}")
+    arr = np.asarray(patch.data, dtype=np.float64)
+    flags = inspect_channel_validity(arr)
+    data = _patch_to_sensingdata(patch)
+    if flags["n_nonfinite"] > 0 and nan_policy != "preserve":
+        np.array(data, copy=False)[:, :] = sanitize_nonfinite(arr, policy=nan_policy)
+    return data, flags
+
+
+def _finalize_patch(
+    arr: np.ndarray,
+    patch: AlakoroPatch,
+    flags: Optional[Dict[str, Any]] = None,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+    """Reconstrói AlakoroPatch preservando coords/dims/attrs e anexa qualidade.
+
+    Quando ``flags`` é fornecido, grava os contadores escalares JSON-safe em
+    ``Patch.attrs`` (``n_nonfinite``, ``n_invalid_channels``, ``n_dead_channels``,
+    ``nan_policy``) e a inspeção completa em ``out.quality_flags``.
+    """
+    from dascore import Patch
+
+    arr_2d = np.asarray(arr, dtype=np.float64).reshape(patch.shape)
+    if flags is None:
+        new_patch = Patch(
+            data=arr_2d,
+            coords=patch.patch.coords,
+            dims=patch.patch.dims,
+            attrs=patch.attrs,
+        )
+        out = AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+        return (out, {}) if return_quality else out
+
+    attrs = dict(patch.attrs)
+    attrs.update(resumir_quality_flags(flags, nan_policy))
+    new_patch = Patch(
+        data=arr_2d,
+        coords=patch.patch.coords,
+        dims=patch.patch.dims,
+        attrs=attrs,
     )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    out = AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    out.quality_flags = {**flags, "nan_policy": str(nan_policy)}
+    return (out, dict(out.quality_flags)) if return_quality else out
+
+
+def _finalize_result(
+    result: Any,
+    flags: Dict[str, Any],
+    nan_policy: str,
+    return_quality: bool,
+) -> Any:
+    """Devolve ``result`` ou ``(result, quality_flags)`` conforme ``return_quality``."""
+    if return_quality:
+        return result, {**flags, "nan_policy": str(nan_policy)}
+    return result
+
+
+def _patch_from_array(obj: SensingData, patch: AlakoroPatch) -> AlakoroPatch:
+    """Reconstrói AlakoroPatch a partir de um objeto C++ preservando metadados."""
+    return _finalize_patch(_sensingdata_to_array(obj), patch)  # type: ignore[return-value]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -242,54 +313,76 @@ def _patch_from_array(obj: SensingData, patch: AlakoroPatch) -> AlakoroPatch:
 
 def butterworth_lowpass(patch: AlakoroPatch,
                         sample_rate_hz: float,
-                        cutoff_hz: float) -> AlakoroPatch:
-    """Aplica filtro passa-baixa Butterworth de 2ª ordem."""
-    data = _patch_to_sensingdata(patch)
+                        cutoff_hz: float,
+                        *,
+                        nan_policy: str = "raise",
+                        return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+    """Aplica filtro passa-baixa Butterworth de 2ª ordem.
+
+    ``nan_policy``: ``"raise"`` (padrão), ``"interpolate"``, ``"zero"`` ou ``"preserve"``.
+    Com ``return_quality=True``, devolve ``(patch, quality_flags)``.
+    """
+    data, flags = _prepare_input(patch, nan_policy)
     _proc("butterworth_lowpass", patch.modality)(data, sample_rate_hz, cutoff_hz)
-    return _patch_from_array(data, patch)
+    return _finalize_patch(_sensingdata_to_array(data), patch, flags, nan_policy, return_quality)
 
 
 def butterworth_highpass(patch: AlakoroPatch,
                          sample_rate_hz: float,
-                         cutoff_hz: float) -> AlakoroPatch:
-    """Aplica filtro passa-alta Butterworth de 2ª ordem."""
-    data = _patch_to_sensingdata(patch)
+                         cutoff_hz: float,
+                         *,
+                         nan_policy: str = "raise",
+                         return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+    """Aplica filtro passa-alta Butterworth de 2ª ordem (ver ``butterworth_lowpass``)."""
+    data, flags = _prepare_input(patch, nan_policy)
     _proc("butterworth_highpass", patch.modality)(data, sample_rate_hz, cutoff_hz)
-    return _patch_from_array(data, patch)
+    return _finalize_patch(_sensingdata_to_array(data), patch, flags, nan_policy, return_quality)
 
 
 def butterworth_bandpass(patch: AlakoroPatch,
                          sample_rate_hz: float,
                          low_hz: float,
-                         high_hz: float) -> AlakoroPatch:
-    """Aplica filtro passa-faixa Butterworth de 2ª ordem."""
-    data = _patch_to_sensingdata(patch)
+                         high_hz: float,
+                         *,
+                         nan_policy: str = "raise",
+                         return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+    """Aplica filtro passa-faixa Butterworth de 2ª ordem (ver ``butterworth_lowpass``)."""
+    data, flags = _prepare_input(patch, nan_policy)
     _proc("butterworth_bandpass", patch.modality)(data, sample_rate_hz, low_hz, high_hz)
-    return _patch_from_array(data, patch)
+    return _finalize_patch(_sensingdata_to_array(data), patch, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # FFT / Espectro
 # ──────────────────────────────────────────────────────────────────────────────
 
-def magnitude_spectrum(patch: AlakoroPatch) -> np.ndarray:
+def magnitude_spectrum(patch: AlakoroPatch,
+                       *,
+                       nan_policy: str = "raise",
+                       return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula magnitude do espectro por canal.
 
     Retorna array de shape (n_freq, n_channels), onde n_freq = n_times/2 + 1.
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("magnitude_spectrum", patch.modality)(data)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("magnitude_spectrum", patch.modality)(data)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def psd(patch: AlakoroPatch, sample_rate_hz: float) -> np.ndarray:
+def psd(patch: AlakoroPatch,
+        sample_rate_hz: float,
+        *,
+        nan_policy: str = "raise",
+        return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula densidade espectral de potência por canal.
 
     Retorna array de shape (n_freq, n_channels).
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("psd", patch.modality)(data, sample_rate_hz)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("psd", patch.modality)(data, sample_rate_hz)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -299,104 +392,124 @@ def psd(patch: AlakoroPatch, sample_rate_hz: float) -> np.ndarray:
 def cwt(patch: AlakoroPatch,
         scales: List[float],
         sample_rate_hz: float,
-        wavelet: str = "morlet") -> List[np.ndarray]:
+        wavelet: str = "morlet",
+        *,
+        nan_policy: str = "raise",
+        return_quality: bool = False) -> Union[List[np.ndarray], Tuple[List[np.ndarray], Dict[str, Any]]]:
     """
     Calcula CWT para cada canal.
 
     Retorna lista de arrays com shape (n_scales, n_times).
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("cwt", patch.modality)(data, scales, sample_rate_hz, wavelet)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("cwt", patch.modality)(data, scales, sample_rate_hz, wavelet)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Detecção de eventos
 # ──────────────────────────────────────────────────────────────────────────────
 
-def sta_lta(patch: AlakoroPatch, n_sta: int, n_lta: int) -> np.ndarray:
+def sta_lta(patch: AlakoroPatch,
+            n_sta: int,
+            n_lta: int,
+            *,
+            nan_policy: str = "raise",
+            return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula razão STA/LTA para cada canal.
 
     Retorna array 1D flat com shape (n_valid * n_channels,).
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("sta_lta", patch.modality)(data, n_sta, n_lta)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("sta_lta", patch.modality)(data, n_sta, n_lta)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def hilbert_envelope(patch: AlakoroPatch) -> np.ndarray:
+def hilbert_envelope(patch: AlakoroPatch,
+                     *,
+                     nan_policy: str = "raise",
+                     return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula a envoltória de Hilbert para cada canal.
 
     Retorna array 1D flat com shape (n_times * n_channels,).
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("hilbert_envelope", patch.modality)(data)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("hilbert_envelope", patch.modality)(data)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def teager_kaiser(patch: AlakoroPatch) -> np.ndarray:
+def teager_kaiser(patch: AlakoroPatch,
+                  *,
+                  nan_policy: str = "raise",
+                  return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula o operador de energia de Teager-Kaiser para cada canal.
 
     Retorna array 1D flat com shape (n_times * n_channels,).
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("teager_kaiser", patch.modality)(data)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("teager_kaiser", patch.modality)(data)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Denoising
 # ──────────────────────────────────────────────────────────────────────────────
 
-def median_filter_1d(patch: AlakoroPatch, window_size: int) -> AlakoroPatch:
-    """Aplica filtro de mediana 1D por canal."""
-    data = _patch_to_sensingdata(patch)
+def median_filter_1d(patch: AlakoroPatch,
+                     window_size: int,
+                     *,
+                     nan_policy: str = "raise",
+                     return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+    """Aplica filtro de mediana 1D por canal (ver ``butterworth_lowpass``)."""
+    data, flags = _prepare_input(patch, nan_policy)
     filtered = _proc("median_filter_1d", patch.modality)(data, window_size)
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        filtered.reshape(data.n_times, data.n_channels), modality=patch.modality.upper()
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
+                           patch, flags, nan_policy, return_quality)
 
 
 def median_filter_2d(patch: AlakoroPatch,
                      window_t: int,
-                     window_c: int) -> AlakoroPatch:
-    """Aplica filtro de mediana 2D (tempo x canais)."""
-    data = _patch_to_sensingdata(patch)
+                     window_c: int,
+                     *,
+                     nan_policy: str = "raise",
+                     return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+    """Aplica filtro de mediana 2D (tempo x canais) (ver ``butterworth_lowpass``)."""
+    data, flags = _prepare_input(patch, nan_policy)
     filtered = _proc("median_filter_2d", patch.modality)(data, window_t, window_c)
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        filtered.reshape(data.n_times, data.n_channels), modality=patch.modality.upper()
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
+                           patch, flags, nan_policy, return_quality)
 
 
-def svd_denoise(patch: AlakoroPatch, n_components: int) -> AlakoroPatch:
+def svd_denoise(patch: AlakoroPatch,
+                n_components: int,
+                *,
+                nan_policy: str = "raise",
+                return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Denoising por SVD/PCA mantendo n_components componentes principais."""
-    data = _patch_to_sensingdata(patch)
+    data, flags = _prepare_input(patch, nan_policy)
     denoised = _proc("svd_denoise", patch.modality)(data, n_components)
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        denoised.reshape(data.n_times, data.n_channels), modality=patch.modality.upper()
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    return _finalize_patch(denoised.reshape(data.n_times, data.n_channels),
+                           patch, flags, nan_policy, return_quality)
 
 
 def wavelet_denoise(patch: AlakoroPatch,
                     scales: List[float],
                     sample_rate_hz: float,
                     threshold: float,
-                    rule: str = "soft") -> AlakoroPatch:
+                    rule: str = "soft",
+                    *,
+                    nan_policy: str = "raise",
+                    return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Denoising por thresholding de coeficientes wavelet (Morlet)."""
-    data = _patch_to_sensingdata(patch)
+    data, flags = _prepare_input(patch, nan_policy)
     denoised = _proc("wavelet_denoise", patch.modality)(
         data, scales, sample_rate_hz, threshold, rule
     )
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        denoised.reshape(data.n_times, data.n_channels), modality=patch.modality.upper()
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    return _finalize_patch(denoised.reshape(data.n_times, data.n_channels),
+                           patch, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -406,37 +519,50 @@ def wavelet_denoise(patch: AlakoroPatch,
 def spectrogram(patch: AlakoroPatch,
                 window_size: int,
                 hop_size: int,
-                n_fft: int) -> List[np.ndarray]:
+                n_fft: int,
+                *,
+                nan_policy: str = "raise",
+                return_quality: bool = False) -> Union[List[np.ndarray], Tuple[List[np.ndarray], Dict[str, Any]]]:
     """
     Calcula o espectrograma para cada canal.
 
     Retorna lista de arrays com shape (n_frames, n_freq).
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("spectrogram", patch.modality)(data, window_size, hop_size, n_fft)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("spectrogram", patch.modality)(data, window_size, hop_size, n_fft)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def cross_correlation_channels(patch: AlakoroPatch, max_lag: int) -> np.ndarray:
+def cross_correlation_channels(patch: AlakoroPatch,
+                               max_lag: int,
+                               *,
+                               nan_policy: str = "raise",
+                               return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula correlação cruzada entre canais adjacentes.
 
-    Retorna array de shape (n_channels, 2*max_lag+1).
+    Retorna array 1D flat de shape (n_channels * (2*max_lag+1),).
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("cross_correlation", patch.modality)(data, max_lag)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("cross_correlation", patch.modality)(data, max_lag)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 def coherence_channels(patch: AlakoroPatch,
                        window_size: int,
                        hop_size: int,
-                       n_fft: int) -> np.ndarray:
+                       n_fft: int,
+                       *,
+                       nan_policy: str = "raise",
+                       return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula magnitude squared coherence entre canais adjacentes.
 
-    Retorna array de shape (n_channels, n_fft/2+1).
+    Retorna array 1D flat de shape (n_channels * (n_fft/2+1),).
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("coherence", patch.modality)(data, window_size, hop_size, n_fft)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("coherence", patch.modality)(data, window_size, hop_size, n_fft)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -448,7 +574,10 @@ def gauge_length_compensation(patch: AlakoroPatch,
                               channel_spacing_m: Optional[float] = None,
                               regularization: float = 0.3,
                               method: str = "tikhonov",
-                              diff_order: int = 1) -> AlakoroPatch:
+                              diff_order: int = 1,
+                              *,
+                              nan_policy: str = "preserve",
+                              return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Deconvolução espacial do filtro passa-baixa de gauge length (CL-10).
 
     O gauge length L_G do interrogador DAS atua como uma média móvel espacial
@@ -479,6 +608,11 @@ def gauge_length_compensation(patch: AlakoroPatch,
     diff_order : int
         Ordem p da suavização no Tikhonov: 0 (Wiener, encolhe DC), 1 (padrão)
         ou 2.
+    nan_policy : str, opcional
+        ``"preserve"`` (padrão: o núcleo C++ já sanitiza não finitos para zero),
+        ``"raise"``, ``"interpolate"`` ou ``"zero"``.
+    return_quality : bool, opcional
+        Se True, devolve ``(patch, quality_flags)``.
 
     Returns
     -------
@@ -500,20 +634,11 @@ def gauge_length_compensation(patch: AlakoroPatch,
     if not np.isfinite(dz) or dz <= 0.0:
         raise ValueError("channel_spacing_m deve ser finito e > 0 (argumento ou patch.attrs.distance_step)")
 
-    data = _patch_to_sensingdata(patch)
+    data, flags = _prepare_input(patch, nan_policy)
     compensated = _proc("gauge_length_compensation", patch.modality)(
         data, g, dz, float(regularization), method, int(diff_order)
     )
-    from dascore import Patch
-
-    arr = np.asarray(compensated, dtype=np.float64).reshape(patch.shape)
-    new_patch = Patch(
-        data=arr,
-        coords=patch.patch.coords,
-        dims=patch.patch.dims,
-        attrs=patch.attrs,
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    return _finalize_patch(compensated, patch, flags, nan_policy, return_quality)
 
 
 class GaugeLengthCompensator:
@@ -564,7 +689,10 @@ def fk_filter(patch: AlakoroPatch,
               channel_spacing_m: Optional[float] = None,
               direction: str = "both",
               velocity_taper_ms: float = 50.0,
-              edge_taper: bool = True) -> AlakoroPatch:
+              edge_taper: bool = True,
+              *,
+              nan_policy: str = "preserve",
+              return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Filtro 2D f-k / dip-velocity para remoção de ruído coerente de baixa velocidade.
 
     Aplica FFT 2D no painel `(tempo, canal)` em C++20 e preserva apenas a banda de
@@ -572,29 +700,8 @@ def fk_filter(patch: AlakoroPatch,
     cosseno nas bordas para evitar ringing e sem introduzir *notches* espectrais
     periódicos de número de onda (Shragge et al., 2022).
 
-    Parameters
-    ----------
-    patch : AlakoroPatch
-        Painel DAS/DTS/DSS 2D `(n_times, n_channels)`.
-    v_min : float
-        Velocidade aparente mínima preservada [m/s] (>= 0; rejeita ruído lento `< v_min`).
-    v_max : float
-        Velocidade aparente máxima preservada [m/s] (> v_min; `inf` = sem teto, padrão).
-    sampling_rate_hz : float, opcional
-        Taxa de amostragem temporal [Hz]. Se None, deriva de `patch.attrs.time_step`.
-    channel_spacing_m : float, opcional
-        Espaçamento espacial [m]. Se None, usa `spatial_resolution_m` ou `distance_step`.
-    direction : str
-        ``"both"`` (padrão), ``"positive"`` (v > 0) ou ``"negative"`` (v < 0).
-    velocity_taper_ms : float
-        Largura da rampa de cosseno nas bordas de velocidade [m/s] (padrão: 50.0).
-    edge_taper : bool
-        Aplica taper cosseno de 5% nas bordas temporais antes da reflexão (padrão: True).
-
-    Returns
-    -------
-    AlakoroPatch
-        Painel filtrado com mesmo shape, coordenadas e metadados.
+    `nan_policy="preserve"` (padrão) mantém a sanitização de não finitos para
+    zero já feita pelo núcleo C++; `return_quality=True` devolve `(patch, flags)`.
     """
     attrs = patch.attrs
     if sampling_rate_hz is not None:
@@ -617,20 +724,11 @@ def fk_filter(patch: AlakoroPatch,
     if direction not in ("both", "positive", "negative"):
         raise ValueError(f"direction deve ser 'both', 'positive' ou 'negative'; recebido {direction!r}")
 
-    data = _patch_to_sensingdata(patch)
+    data, flags = _prepare_input(patch, nan_policy)
     filtrado = _proc("fk_filter", patch.modality)(
         data, float(v_min), float(v_max), fs_hz, dz_m, direction, float(velocity_taper_ms), bool(edge_taper)
     )
-    from dascore import Patch
-
-    arr = np.asarray(filtrado, dtype=np.float64).reshape(patch.shape)
-    new_patch = Patch(
-        data=arr,
-        coords=patch.patch.coords,
-        dims=patch.patch.dims,
-        attrs=patch.attrs,
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    return _finalize_patch(filtrado, patch, flags, nan_policy, return_quality)
 
 
 def dip_velocity_filter(patch: AlakoroPatch,
@@ -640,12 +738,16 @@ def dip_velocity_filter(patch: AlakoroPatch,
                         channel_spacing_m: Optional[float] = None,
                         direction: str = "both",
                         velocity_taper_ms: float = 50.0,
-                        edge_taper: bool = True) -> AlakoroPatch:
+                        edge_taper: bool = True,
+                        *,
+                        nan_policy: str = "preserve",
+                        return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Alias de :func:`fk_filter` (filtro 2D de velocidade aparente / dip-velocity)."""
     return fk_filter(
         patch, v_min=v_min, v_max=v_max, sampling_rate_hz=sampling_rate_hz,
         channel_spacing_m=channel_spacing_m, direction=direction,
         velocity_taper_ms=velocity_taper_ms, edge_taper=edge_taper,
+        nan_policy=nan_policy, return_quality=return_quality,
     )
 
 
@@ -681,88 +783,105 @@ class FKFilter:
             sampling_rate_hz=sampling_rate_hz, channel_spacing_m=channel_spacing_m,
             direction=self.direction, velocity_taper_ms=self.velocity_taper_ms,
             edge_taper=self.edge_taper,
-        )
+        )  # type: ignore[return-value]
 
 
 def lms_filter(patch: AlakoroPatch,
                mu: float,
-               filter_order: int) -> AlakoroPatch:
+               filter_order: int,
+               *,
+               nan_policy: str = "raise",
+               return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """
     Aplica filtro adaptativo LMS por canal.
 
     Usa o canal vizinho como referência e retorna o sinal de erro.
     """
-    data = _patch_to_sensingdata(patch)
+    data, flags = _prepare_input(patch, nan_policy)
     filtered = _proc("lms_filter", patch.modality)(data, mu, filter_order)
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        filtered.reshape(data.n_times, data.n_channels), modality=patch.modality.upper()
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
+                           patch, flags, nan_policy, return_quality)
 
 
 def rls_filter(patch: AlakoroPatch,
                lambda_: float,
                delta: float,
-               filter_order: int) -> AlakoroPatch:
+               filter_order: int,
+               *,
+               nan_policy: str = "raise",
+               return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """
     Aplica filtro adaptativo RLS por canal.
 
     Usa o canal vizinho como referência e retorna o sinal de erro.
     """
-    data = _patch_to_sensingdata(patch)
+    data, flags = _prepare_input(patch, nan_policy)
     filtered = _proc("rls_filter", patch.modality)(data, lambda_, delta, filter_order)
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        filtered.reshape(data.n_times, data.n_channels), modality=patch.modality.upper()
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality=patch.modality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
+                           patch, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Decomposições
 # ──────────────────────────────────────────────────────────────────────────────
 
-def emd(patch: AlakoroPatch, max_imfs: int = 5) -> List[List[np.ndarray]]:
+def emd(patch: AlakoroPatch,
+        max_imfs: int = 5,
+        *,
+        nan_policy: str = "raise",
+        return_quality: bool = False) -> Union[List[List[np.ndarray]], Tuple[List[List[np.ndarray]], Dict[str, Any]]]:
     """
     EMD por canal.
 
     Retorna lista de listas: [channel][imf] -> array 1D.
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("emd", patch.modality)(data, max_imfs)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("emd", patch.modality)(data, max_imfs)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 def eemd(patch: AlakoroPatch,
          n_ensembles: int,
          noise_std: float,
-         max_imfs: int = 5) -> List[List[np.ndarray]]:
+         max_imfs: int = 5,
+         *,
+         nan_policy: str = "raise",
+         return_quality: bool = False) -> Union[List[List[np.ndarray]], Tuple[List[List[np.ndarray]], Dict[str, Any]]]:
     """
     EEMD por canal.
 
     Retorna lista de listas: [channel][imf] -> array 1D.
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("eemd", patch.modality)(data, n_ensembles, noise_std, max_imfs)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("eemd", patch.modality)(data, n_ensembles, noise_std, max_imfs)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 def nmf(patch: AlakoroPatch,
         n_components: int,
-        max_iter: int = 100) -> Tuple[np.ndarray, np.ndarray]:
+        max_iter: int = 100,
+        *,
+        nan_policy: str = "raise",
+        return_quality: bool = False) -> Union[Tuple[np.ndarray, np.ndarray], Tuple[Tuple[np.ndarray, np.ndarray], Dict[str, Any]]]:
     """
     NMF da matriz (time, channels).
 
     Retorna (W, H) onde data ≈ W @ H.
     """
-    data = _patch_to_sensingdata(patch)
-    return _proc("nmf", patch.modality)(data, n_components, max_iter)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _proc("nmf", patch.modality)(data, n_components, max_iter)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Processadores térmicos (DTS)
 # ──────────────────────────────────────────────────────────────────────────────
 
-def thermal_gradient(patch: AlakoroPatch, depth_step_m: float) -> np.ndarray:
+def thermal_gradient(patch: AlakoroPatch,
+                     depth_step_m: float,
+                     *,
+                     nan_policy: str = "raise",
+                     return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula gradiente térmico dT/dz para cada canal de profundidade.
 
@@ -770,30 +889,34 @@ def thermal_gradient(patch: AlakoroPatch, depth_step_m: float) -> np.ndarray:
     """
     if patch.modality != "dts":
         raise ValueError("thermal_gradient é exclusivo para modalidade DTS")
-    data = _patch_to_sensingdata(patch)
-    return _thermal_gradient_d(data, depth_step_m)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _thermal_gradient_d(data, depth_step_m)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
 def geothermal_baseline_correction(patch: AlakoroPatch,
                                    depth_step_m: float,
                                    surface_temp: float,
-                                   gradient: float) -> AlakoroPatch:
+                                   gradient: float,
+                                   *,
+                                   nan_policy: str = "raise",
+                                   return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """
     Remove baseline geotérmico linear estimado de cada perfil de temperatura.
     """
     if patch.modality != "dts":
         raise ValueError("geothermal_baseline_correction é exclusivo para modalidade DTS")
-    data = _patch_to_sensingdata(patch)
+    data, flags = _prepare_input(patch, nan_policy)
     corrected = _geothermal_baseline_d(data, depth_step_m, surface_temp, gradient)
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        corrected.reshape(data.n_times, data.n_channels), modality="DTS"
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality="dts")
+    return _finalize_patch(corrected.reshape(data.n_times, data.n_channels),
+                           patch, flags, nan_policy, return_quality)
 
 
 def thermal_anomaly_detection(patch: AlakoroPatch,
-                              threshold_sigma: float) -> np.ndarray:
+                              threshold_sigma: float,
+                              *,
+                              nan_policy: str = "raise",
+                              return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Detecta anomalias térmicas por canal usando desvio padrão temporal.
 
@@ -801,23 +924,25 @@ def thermal_anomaly_detection(patch: AlakoroPatch,
     """
     if patch.modality != "dts":
         raise ValueError("thermal_anomaly_detection é exclusivo para modalidade DTS")
-    data = _patch_to_sensingdata(patch)
-    return _thermal_anomaly_d(data, threshold_sigma)
+    data, flags = _prepare_input(patch, nan_policy)
+    result = _thermal_anomaly_d(data, threshold_sigma)
+    return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def spatial_median_filter(patch: AlakoroPatch, window_size: int) -> AlakoroPatch:
+def spatial_median_filter(patch: AlakoroPatch,
+                          window_size: int,
+                          *,
+                          nan_policy: str = "raise",
+                          return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """
     Aplica filtro de mediana espacial ao longo da profundidade (DTS).
     """
     if patch.modality != "dts":
         raise ValueError("spatial_median_filter é exclusivo para modalidade DTS")
-    data = _patch_to_sensingdata(patch)
+    data, flags = _prepare_input(patch, nan_policy)
     filtered = _spatial_median_d(data, window_size)
-    from alakoro.io.dasdae import DASDAEAdapter
-    new_patch = DASDAEAdapter.array_to_patch(
-        filtered.reshape(data.n_times, data.n_channels), modality="DTS"
-    )
-    return AlakoroPatch(new_patch, well_id=patch.well_id, modality="dts")
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
+                           patch, flags, nan_policy, return_quality)
 
 
 __all__ = [
@@ -853,6 +978,8 @@ __all__ = [
     "spatial_median_filter",
     "extract_lfdas",
     "extract_hf_das",
+    "inspect_channel_validity",
+    "sanitize_nonfinite",
 ]
 
 

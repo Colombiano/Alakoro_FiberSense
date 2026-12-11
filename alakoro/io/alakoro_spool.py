@@ -99,6 +99,7 @@ class AlakoroPatch:
         self.well_id = well_id
         self.modality = modality.lower()
         self.source_path = source_path
+        self.quality_flags: Dict[str, Any] = {}
 
     # ─── Propriedades de acesso ───
 

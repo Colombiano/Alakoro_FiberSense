@@ -7,7 +7,8 @@ C++20 do alakoro_core de forma fluente, sempre retornando AlakoroPatch.
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Union
+import inspect
+from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
 from dascore import Patch
@@ -49,6 +50,7 @@ class HybridPipeline:
         self._modality = modality.lower()
         self._patch = self._ensure_patch(data)
         self._history: List[str] = []
+        self.quality_flags: Dict[str, Dict[str, Any]] = {}
 
     def _ensure_patch(self, data: Union[AlakoroPatch, Patch, np.ndarray]) -> AlakoroPatch:
         """Garante que o dado interno seja AlakoroPatch."""
@@ -125,8 +127,18 @@ class HybridPipeline:
             )
 
         func = getattr(adv, processor)
+        suporta_quality = "return_quality" in inspect.signature(func).parameters
+        if suporta_quality:
+            kwargs["return_quality"] = True
         try:
-            result = func(self._patch, *args, **kwargs)
+            if suporta_quality:
+                result, flags = func(self._patch, *args, **kwargs)
+                self.quality_flags[processor] = dict(flags)
+            else:
+                result = func(self._patch, *args, **kwargs)
+                flags = getattr(result, "quality_flags", None)
+                if flags is not None:
+                    self.quality_flags[processor] = dict(flags)
         except Exception as exc:
             raise RuntimeError(f"C++ processor '{processor}' failed: {exc}") from exc
 
@@ -288,6 +300,7 @@ class HybridPipeline:
         """Cria uma cópia do pipeline no estado atual."""
         new = HybridPipeline(self._patch)
         new._history = list(self._history)
+        new.quality_flags = {k: dict(v) for k, v in self.quality_flags.items()}
         return new
 
     @property

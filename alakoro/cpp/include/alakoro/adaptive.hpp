@@ -14,6 +14,7 @@
 
 #include "alakoro/concepts.hpp"
 #include "alakoro/fft.hpp"
+#include "alakoro/validation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -147,7 +148,7 @@ template <FloatingPoint T>
         if (std::abs(seno_meio) > 1.0e-12) {
             const T amp = static_cast<T>(std::sin(0.5 * static_cast<double>(M) * theta) * inv_M / seno_meio);
             const double fase = fase_por_theta * theta;
-            h = amp * std::complex<T>{std::cos(fase), std::sin(fase)};
+            h = amp * std::complex<T>{static_cast<T>(std::cos(fase)), static_cast<T>(std::sin(fase))};
         }
         const double um_menos_cos = 2.0 * seno_meio * seno_meio;
         double l2 = 1.0;
@@ -157,7 +158,7 @@ template <FloatingPoint T>
             l2 = um_menos_cos * um_menos_cos;
         }
         const double denom = std::norm(h) + regularization * l2;
-        filtro[j] = (denom > 1.0e-18) ? (std::conj(h) / denom) : std::complex<T>{};
+        filtro[j] = (denom > 1.0e-18) ? (std::conj(h) / static_cast<T>(denom)) : std::complex<T>{};
     }
 
     std::vector<T> saida(n_times * n_channels, T{});
@@ -236,6 +237,9 @@ template <FloatingPoint T>
         L += 1;
     }
 
+    // Caminho legado (unsharp mask): sanitiza não finitos para zero antes da média local.
+    std::vector<T> clean(data.size());
+    validation::sanitize_nonfinite_to_zero(data, clean);
     std::vector<T> result(n_times * n_channels);
 
     for (std::size_t t = 0; t < n_times; ++t) {
@@ -246,11 +250,11 @@ template <FloatingPoint T>
 
             T local_mean = T{};
             for (std::size_t cc = start; cc < end; ++cc) {
-                local_mean += data[t * n_channels + cc];
+                local_mean += clean[t * n_channels + cc];
             }
             local_mean /= static_cast<T>(end - start);
 
-            const T value = data[t * n_channels + c];
+            const T value = clean[t * n_channels + c];
             result[t * n_channels + c] = value + static_cast<T>(regularization) * (value - local_mean);
         }
     }
@@ -280,6 +284,9 @@ std::pair<std::vector<T>, std::vector<T>> lms_filter(std::span<const T> primary,
     if (primary.size() != reference.size()) {
         throw std::invalid_argument("primary e reference devem ter o mesmo tamanho");
     }
+    validation::require_positive_finite(mu, "lms_filter: mu");
+    validation::require_finite_data<T>(primary, "lms_filter: primary");
+    validation::require_finite_data<T>(reference, "lms_filter: reference");
     if (filter_order == 0 || filter_order > primary.size()) {
         throw std::invalid_argument("filter_order inválido");
     }
@@ -325,7 +332,7 @@ std::pair<std::vector<T>, std::vector<T>> lms_filter(std::span<const T> primary,
  * @param primary Sinal primário
  * @param reference Sinal de referência
  * @param lambda_ Fator de esquecimento (0 < lambda <= 1)
- * @param delta Valor inicial da diagonal da matriz P
+ * @param delta Valor inicial da diagonal da matriz P (> 0)
  * @param filter_order Ordem do filtro
  * @return Par {sinal_filtrado, erro}
  */
@@ -338,11 +345,14 @@ std::pair<std::vector<T>, std::vector<T>> rls_filter(std::span<const T> primary,
     if (primary.size() != reference.size()) {
         throw std::invalid_argument("primary e reference devem ter o mesmo tamanho");
     }
+    if (!(lambda_ > 0.0 && lambda_ <= 1.0)) {
+        throw std::invalid_argument("lambda deve ser finito e estar em (0, 1]");
+    }
+    validation::require_positive_finite(delta, "rls_filter: delta");
+    validation::require_finite_data<T>(primary, "rls_filter: primary");
+    validation::require_finite_data<T>(reference, "rls_filter: reference");
     if (filter_order == 0 || filter_order > primary.size()) {
         throw std::invalid_argument("filter_order inválido");
-    }
-    if (lambda_ <= 0.0 || lambda_ > 1.0) {
-        throw std::invalid_argument("lambda deve estar em (0, 1]");
     }
 
     const std::size_t n = primary.size();
@@ -350,7 +360,7 @@ std::pair<std::vector<T>, std::vector<T>> rls_filter(std::span<const T> primary,
     std::vector<T> filtered(n, T{});
     std::vector<T> error(n, T{});
 
-    // Matriz de correlação inversa P = delta * I
+    // Matriz de correlação inversa P = delta^-1 * I
     std::vector<T> P(filter_order * filter_order, T{});
     for (std::size_t i = 0; i < filter_order; ++i) {
         P[i * filter_order + i] = static_cast<T>(1.0 / delta);
@@ -377,6 +387,9 @@ std::pair<std::vector<T>, std::vector<T>> rls_filter(std::span<const T> primary,
             xTPx += x[j] * Px[j];
         }
         T denom = static_cast<T>(lambda_) + xTPx;
+        if (!(denom > T{}) || !std::isfinite(denom)) {
+            throw std::runtime_error("rls_filter: denominador singular ou nao finito");
+        }
 
         std::vector<T> g(filter_order);
         for (std::size_t j = 0; j < filter_order; ++j) {
@@ -427,6 +440,8 @@ std::vector<T> lms_filter_2d(std::span<const T> data,
                              std::size_t n_channels,
                              double mu,
                              std::size_t filter_order) {
+    validation::require_positive_finite(mu, "lms_filter_2d: mu");
+    validation::require_valid_2d<T>(data, n_times, n_channels, "lms_filter_2d");
     std::vector<T> result(n_times * n_channels);
 
     for (std::size_t c = 0; c < n_channels; ++c) {
@@ -460,6 +475,11 @@ std::vector<T> rls_filter_2d(std::span<const T> data,
                              double lambda_,
                              double delta,
                              std::size_t filter_order) {
+    if (!(lambda_ > 0.0 && lambda_ <= 1.0)) {
+        throw std::invalid_argument("lambda deve ser finito e estar em (0, 1]");
+    }
+    validation::require_positive_finite(delta, "rls_filter_2d: delta");
+    validation::require_valid_2d<T>(data, n_times, n_channels, "rls_filter_2d");
     std::vector<T> result(n_times * n_channels);
 
     for (std::size_t c = 0; c < n_channels; ++c) {

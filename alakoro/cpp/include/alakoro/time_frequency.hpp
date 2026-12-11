@@ -13,10 +13,14 @@
 
 #include "alakoro/concepts.hpp"
 #include "alakoro/fft.hpp"
+#include "alakoro/validation.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <stdexcept>
@@ -29,6 +33,8 @@ namespace alakoro::time_frequency {
  */
 template <FloatingPoint T>
 std::vector<T> hann_window(std::size_t n) {
+    if (n == 0) return {};
+    if (n == 1) return {T{1}};
     std::vector<T> window(n);
     for (std::size_t i = 0; i < n; ++i) {
         T x = static_cast<T>(i) / static_cast<T>(n - 1);
@@ -55,12 +61,16 @@ std::vector<std::vector<std::complex<T>>> stft(std::span<const T> signal,
     if (hop_size == 0) {
         throw std::invalid_argument("hop_size deve ser maior que zero");
     }
+    if (window_size == 0) {
+        throw std::invalid_argument("window_size deve ser maior que zero");
+    }
     if (!fft::is_power_of_two(n_fft)) {
         throw std::invalid_argument("n_fft deve ser potência de 2");
     }
     if (window_size > n_fft) {
         throw std::invalid_argument("window_size não pode ser maior que n_fft");
     }
+    validation::require_finite_data<T>(signal, "stft: signal");
 
     const std::size_t n = signal.size();
     if (n < window_size) {
@@ -135,29 +145,74 @@ std::vector<T> cross_correlation(std::span<const T> x,
     if (x.size() != y.size()) {
         throw std::invalid_argument("x e y devem ter o mesmo tamanho");
     }
+    if (x.empty()) {
+        throw std::invalid_argument("cross_correlation: sinais nao podem ser vazios");
+    }
+    if (max_lag > (std::numeric_limits<std::size_t>::max() - 1) / 2 ||
+        max_lag > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max())) {
+        throw std::invalid_argument("cross_correlation: max_lag excessivamente grande");
+    }
+    validation::require_finite_data<T>(x, "cross_correlation: x");
+    validation::require_finite_data<T>(y, "cross_correlation: y");
 
     const std::size_t n = x.size();
     const std::size_t result_size = 2 * max_lag + 1;
+
+    // Escalona apenas magnitudes que causariam overflow/underflow ao elevar ao
+    // quadrado, preservando o arredondamento legado para dados usuais.
+    auto fator_escala = [](std::span<const T> v) -> T {
+        T max_abs = T{};
+        for (const T valor : v) {
+            const T a = std::abs(valor);
+            if (a > max_abs) max_abs = a;
+        }
+        const T limite_alto = std::sqrt(std::numeric_limits<T>::max());
+        const T limite_baixo = std::sqrt(std::numeric_limits<T>::min());
+        if (max_abs > limite_alto || (max_abs > T{} && max_abs < limite_baixo)) {
+            return max_abs;
+        }
+        return T{1};
+    };
+    const T escala_x = fator_escala(x);
+    const T escala_y = fator_escala(y);
+    std::vector<T> x_esc, y_esc;
+    std::span<const T> xr = x;
+    std::span<const T> yr = y;
+    if (escala_x != T{1} || escala_y != T{1}) {
+        x_esc.resize(n);
+        y_esc.resize(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            x_esc[i] = x[i] / escala_x;
+            y_esc[i] = y[i] / escala_y;
+        }
+        xr = x_esc;
+        yr = y_esc;
+    }
+
     std::vector<T> result(result_size, T{});
 
     // Normalização pelo produto dos desvios padrão
     T mean_x = T{}, mean_y = T{};
     for (std::size_t i = 0; i < n; ++i) {
-        mean_x += x[i];
-        mean_y += y[i];
+        mean_x += xr[i];
+        mean_y += yr[i];
     }
     mean_x /= static_cast<T>(n);
     mean_y /= static_cast<T>(n);
 
     T var_x = T{}, var_y = T{};
     for (std::size_t i = 0; i < n; ++i) {
-        var_x += (x[i] - mean_x) * (x[i] - mean_x);
-        var_y += (y[i] - mean_y) * (y[i] - mean_y);
+        var_x += (xr[i] - mean_x) * (xr[i] - mean_x);
+        var_y += (yr[i] - mean_y) * (yr[i] - mean_y);
     }
+    // Em coordenadas escaladas (O(1)), 1e-24 protege variância nula sem overflow.
     T denom = std::sqrt(var_x * var_y) + T{1e-24};
+    if (!(denom > T{})) {
+        denom = T{1e-24};
+    }
 
     for (std::size_t lag_idx = 0; lag_idx < result_size; ++lag_idx) {
-        int lag = static_cast<int>(lag_idx) - static_cast<int>(max_lag);
+        const std::int64_t lag = static_cast<std::int64_t>(lag_idx) - static_cast<std::int64_t>(max_lag);
         T sum = T{};
         std::size_t count = 0;
         for (std::size_t i = 0; i < n; ++i) {
@@ -169,7 +224,7 @@ std::vector<T> cross_correlation(std::span<const T> x,
                 j = i - static_cast<std::size_t>(-lag);
             }
             if (j >= n) continue;
-            sum += (x[i] - mean_x) * (y[j] - mean_y);
+            sum += (xr[i] - mean_x) * (yr[j] - mean_y);
             ++count;
         }
         if (count > 0) {
@@ -191,7 +246,17 @@ std::vector<T> cross_correlation_channels(std::span<const T> data,
                                           std::size_t n_times,
                                           std::size_t n_channels,
                                           std::size_t max_lag) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "cross_correlation_channels");
+    if (n_times == 0) {
+        throw std::invalid_argument("cross_correlation_channels: n_times deve ser >= 1");
+    }
+    if (max_lag > (std::numeric_limits<std::size_t>::max() - 1) / 2) {
+        throw std::invalid_argument("cross_correlation_channels: max_lag excessivamente grande");
+    }
     const std::size_t lag_size = 2 * max_lag + 1;
+    if (n_channels > std::numeric_limits<std::size_t>::max() / lag_size) {
+        throw std::invalid_argument("cross_correlation_channels: shape de saida overflow");
+    }
     std::vector<T> result(n_channels * lag_size);
 
     for (std::size_t c = 0; c < n_channels; ++c) {
@@ -225,7 +290,14 @@ std::vector<T> coherence_channels(std::span<const T> data,
                                   std::size_t window_size,
                                   std::size_t hop_size,
                                   std::size_t n_fft) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "coherence_channels");
+    if (!fft::is_power_of_two(n_fft)) {
+        throw std::invalid_argument("coherence_channels: n_fft deve ser potência de 2");
+    }
     const std::size_t n_freq = n_fft / 2 + 1;
+    if (n_channels > std::numeric_limits<std::size_t>::max() / n_freq) {
+        throw std::invalid_argument("coherence_channels: shape de saida overflow");
+    }
     std::vector<T> result(n_channels * n_freq, T{});
 
     for (std::size_t c = 0; c < n_channels; ++c) {
@@ -261,9 +333,15 @@ std::vector<T> coherence_channels(std::span<const T> data,
         for (std::size_t k = 0; k < n_freq; ++k) {
             T sxx_k = sxx[k] / static_cast<T>(n_frames);
             T syy_k = syy[k] / static_cast<T>(n_frames);
+            T denom = sxx_k * syy_k;
+            if (!std::isfinite(denom) && std::isfinite(sxx_k) && std::isfinite(syy_k)) {
+                const T sxy_mag = std::hypot(sxy_real[k], sxy_imag[k]) / static_cast<T>(n_frames);
+                result[c * n_freq + k] = (sxy_mag / std::sqrt(sxx_k)) / std::sqrt(syy_k);
+                continue;
+            }
             T sxy_mag2 = (sxy_real[k] * sxy_real[k] + sxy_imag[k] * sxy_imag[k])
                          / (static_cast<T>(n_frames) * static_cast<T>(n_frames));
-            T denom = sxx_k * syy_k + T{1e-24};
+            denom += T{1e-24};
             result[c * n_freq + k] = sxy_mag2 / denom;
         }
     }
@@ -283,6 +361,10 @@ std::vector<std::vector<std::vector<T>>> spectrogram_2d(std::span<const T> data,
                                                          std::size_t window_size,
                                                          std::size_t hop_size,
                                                          std::size_t n_fft) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "spectrogram_2d");
+    if (hop_size == 0 || window_size == 0 || !fft::is_power_of_two(n_fft) || window_size > n_fft) {
+        throw std::invalid_argument("spectrogram_2d: parâmetros de janela/FFT inválidos");
+    }
     std::vector<std::vector<std::vector<T>>> result;
     result.reserve(n_channels);
 

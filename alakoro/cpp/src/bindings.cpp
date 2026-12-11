@@ -883,16 +883,26 @@ PYBIND11_MODULE(_alakoro_core, m) {
                   throw std::invalid_argument(
                       "attenuation_correct_single_ended_d: data must be a 2D array (time, channel)");
               }
-              if (step_m <= 0.0) {
-                  throw std::invalid_argument(
-                      "attenuation_correct_single_ended_d: step_m must be positive");
-              }
+              alakoro::validation::require_positive_finite(
+                  step_m, "attenuation_correct_single_ended_d: step_m");
+              alakoro::validation::require_nonnegative_finite(
+                  ref_start_m, "attenuation_correct_single_ended_d: ref_start_m");
+              alakoro::validation::require_nonnegative_finite(
+                  ref_end_m, "attenuation_correct_single_ended_d: ref_end_m");
               const std::size_t n_t = static_cast<std::size_t>(buf.shape[0]);
               const std::size_t n_z = static_cast<std::size_t>(buf.shape[1]);
+              const double start_canais = ref_start_m / step_m;
+              const double end_canais = ref_end_m / step_m;
+              if (!std::isfinite(start_canais) || !std::isfinite(end_canais) ||
+                  start_canais > static_cast<double>(n_z) ||
+                  end_canais > static_cast<double>(n_z)) {
+                  throw std::invalid_argument(
+                      "attenuation_correct_single_ended_d: reference zone out of range");
+              }
               const std::size_t ref_start = static_cast<std::size_t>(
-                  std::llround(ref_start_m / step_m));
+                  std::llround(start_canais));
               const std::size_t ref_end = static_cast<std::size_t>(
-                  std::llround(ref_end_m / step_m));
+                  std::llround(end_canais));
               if (ref_start >= ref_end || ref_end > n_z) {
                   throw std::invalid_argument(
                       "attenuation_correct_single_ended_d: reference zone "

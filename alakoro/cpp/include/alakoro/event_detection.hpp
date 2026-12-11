@@ -19,11 +19,13 @@
 
 #include "alakoro/concepts.hpp"
 #include "alakoro/fft.hpp"
+#include "alakoro/validation.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <stdexcept>
@@ -54,36 +56,40 @@ std::vector<T> sta_lta(std::span<const T> signal,
     if (n_sta >= n_lta) {
         throw std::invalid_argument("STA deve ser menor que LTA");
     }
+    if (n_lta > std::numeric_limits<std::size_t>::max() - n_sta) {
+        throw std::invalid_argument("sta_lta: overflow em n_lta + n_sta");
+    }
     if (signal.size() < n_lta + n_sta) {
         throw std::invalid_argument("Sinal muito curto para janelas STA/LTA escolhidas");
     }
+    validation::require_finite_data<T>(signal, "sta_lta");
 
     const std::size_t n = signal.size();
     std::vector<T> ratio(n, T{});
 
-    // Energia do sinal ao quadrado
-    std::vector<T> energy(n);
+    // Energia e soma acumulada em long double para evitar overflow de x^2
+    std::vector<long double> cumsum(n + 1, 0.0L);
     for (std::size_t i = 0; i < n; ++i) {
-        energy[i] = signal[i] * signal[i];
+        const long double s = static_cast<long double>(signal[i]);
+        cumsum[i + 1] = cumsum[i] + s * s;
     }
 
-    // Média móvel simples (soma acumulada para O(n))
-    std::vector<T> cumsum(n + 1, T{});
-    for (std::size_t i = 0; i < n; ++i) {
-        cumsum[i + 1] = cumsum[i] + energy[i];
-    }
-
-    auto window_sum = [&](std::size_t start, std::size_t len) -> T {
-        if (start + len > n) return T{};
+    auto window_sum = [&](std::size_t start, std::size_t len) -> long double {
+        if (start + len > n) return 0.0L;
         return cumsum[start + len] - cumsum[start];
     };
 
+    const long double max_ratio = static_cast<long double>(std::numeric_limits<T>::max());
+
     // A LTA precede a STA: evita que o próprio evento contamine a baseline
     for (std::size_t i = n_lta; i + n_sta <= n; ++i) {
-        T sta = window_sum(i, n_sta) / static_cast<T>(n_sta);
-        T lta = window_sum(i - n_lta, n_lta) / static_cast<T>(n_lta);
-        // Evita divisão por zero
-        ratio[i] = (lta > 1e-24) ? (sta / lta) : T{};
+        const long double sta = window_sum(i, n_sta) / static_cast<long double>(n_sta);
+        const long double lta = window_sum(i - n_lta, n_lta) / static_cast<long double>(n_lta);
+        // Evita divisão por zero e satura no máximo de T se a razão exceder o tipo
+        if (lta > 1e-24L) {
+            const long double r = sta / lta;
+            ratio[i] = (r > max_ratio) ? std::numeric_limits<T>::max() : static_cast<T>(r);
+        }
     }
 
     return ratio;
@@ -105,6 +111,7 @@ std::vector<T> sta_lta(std::span<const T> signal,
  */
 template <FloatingPoint T>
 std::vector<T> hilbert_envelope(std::span<const T> signal) {
+    validation::require_finite_data<T>(signal, "hilbert_envelope");
     const std::size_t n = signal.size();
     if (n == 0) return {};
     if (n == 1) return { std::abs(signal[0]) };
@@ -163,6 +170,7 @@ std::vector<T> hilbert_envelope(std::span<const T> signal) {
  */
 template <FloatingPoint T>
 std::vector<T> teager_kaiser(std::span<const T> signal) {
+    validation::require_finite_data<T>(signal, "teager_kaiser");
     const std::size_t n = signal.size();
     std::vector<T> energy(n, T{});
 
@@ -188,9 +196,19 @@ std::vector<T> sta_lta_2d(std::span<const T> data,
                           std::size_t n_channels,
                           std::size_t n_sta,
                           std::size_t n_lta) {
+    if (n_sta == 0 || n_lta == 0) {
+        throw std::invalid_argument("STA e LTA devem ser maiores que zero");
+    }
+    if (n_sta >= n_lta) {
+        throw std::invalid_argument("STA deve ser menor que LTA");
+    }
+    if (n_lta > std::numeric_limits<std::size_t>::max() - n_sta) {
+        throw std::invalid_argument("sta_lta_2d: overflow em n_lta + n_sta");
+    }
     if (n_times < n_lta + n_sta) {
         throw std::invalid_argument("n_times muito pequeno para janelas STA/LTA");
     }
+    validation::require_valid_2d<T>(data, n_times, n_channels, "sta_lta_2d");
 
     const std::size_t n_valid = n_times - n_lta - n_sta + 1;
     std::vector<T> result(n_valid * n_channels);
@@ -217,6 +235,8 @@ template <FloatingPoint T>
 std::vector<T> hilbert_envelope_2d(std::span<const T> data,
                                    std::size_t n_times,
                                    std::size_t n_channels) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "hilbert_envelope_2d");
+
     std::vector<T> result(n_times * n_channels);
 
     for (std::size_t c = 0; c < n_channels; ++c) {
@@ -240,6 +260,8 @@ template <FloatingPoint T>
 std::vector<T> teager_kaiser_2d(std::span<const T> data,
                                 std::size_t n_times,
                                 std::size_t n_channels) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "teager_kaiser_2d");
+
     std::vector<T> result(n_times * n_channels);
 
     for (std::size_t c = 0; c < n_channels; ++c) {

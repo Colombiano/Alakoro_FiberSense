@@ -40,6 +40,7 @@ from alakoro.processing.advanced_processors import (
     thermal_anomaly_detection as cpp_thermal_anomaly,
     thermal_gradient as cpp_thermal_gradient,
 )
+from alakoro.processing.quality import inspect_channel_validity
 
 try:  # CL-07 — rotinas 2D novas da Onda 2 (fallback NumPy abaixo)
     from alakoro_core import (
@@ -292,9 +293,12 @@ class DTSThermalProcessor:
         working = np.asarray(temperature, dtype=np.float64)
 
         # 0. SP:C-05 — quality flags calculados sobre a entrada bruta
+        validade = inspect_channel_validity(working, dead_channel_eps=self.dead_channel_eps)
         self.quality_flags = {
             "snr_db": self._compute_snr_db(working),
             "dead_channel_mask": self._compute_dead_channels(working),
+            "invalid_channel_mask": validade["invalid_channel_mask"],
+            "n_nonfinite": validade["n_nonfinite"],
         }
 
         # 1. SP:C-04 — correção de atenuação single-ended (antes do restante)
@@ -372,10 +376,7 @@ class DTSThermalProcessor:
             "mean_temperature": mean_temp,
             "std_temperature": std_temp,
             "max_anomaly_score": max_anomaly_score,
-            "quality_flags": {
-                "snr_db": self.quality_flags["snr_db"],
-                "dead_channel_mask": self.quality_flags["dead_channel_mask"],
-            },
+            "quality_flags": dict(self.quality_flags),
             "metadata": metadata,
         }
 

@@ -14,6 +14,7 @@
 #pragma once
 
 #include "alakoro/concepts.hpp"
+#include "alakoro/validation.hpp"
 
 #include <cmath>
 #include <complex>
@@ -43,14 +44,22 @@ template <FloatingPoint T>
 std::vector<std::complex<T>> morlet_wavelet(std::size_t n_samples, double scale,
                                             double sample_rate_hz,
                                             double central_frequency = 6.0) {
+    validation::require_positive_finite(scale, "scale");
+    validation::require_positive_finite(sample_rate_hz, "sample_rate_hz");
+    validation::require_positive_finite(central_frequency, "central_frequency");
+
     std::vector<std::complex<T>> wavelet(n_samples);
     const T dt = static_cast<T>(1.0 / sample_rate_hz);
     const T sigma = static_cast<T>(scale) / (std::numbers::pi * 2.0 * central_frequency);
+    const auto denom = 2.0 * sigma * sigma;
+    if (!(denom > 0.0) || !std::isfinite(denom)) {
+        throw std::invalid_argument("morlet_wavelet: escala fora da faixa numérica suportada");
+    }
     const T t0 = static_cast<T>(n_samples) / 2.0 * dt;
 
     for (std::size_t i = 0; i < n_samples; ++i) {
         T t = static_cast<T>(i) * dt - t0;
-        T envelope = std::exp(-(t * t) / (2.0 * sigma * sigma));
+        T envelope = std::exp(-(t * t) / denom);
         T osc = std::numbers::pi * 2.0 * central_frequency * t / static_cast<T>(scale);
         wavelet[i] = std::complex<T>(
             envelope * std::cos(osc),
@@ -79,9 +88,15 @@ std::vector<std::complex<T>> morlet_wavelet(std::size_t n_samples, double scale,
  */
 template <FloatingPoint T>
 std::vector<T> ricker_wavelet(std::size_t n_samples, double scale, double sample_rate_hz) {
+    validation::require_positive_finite(scale, "scale");
+    validation::require_positive_finite(sample_rate_hz, "sample_rate_hz");
+
     std::vector<T> wavelet(n_samples);
     const T dt = static_cast<T>(1.0 / sample_rate_hz);
     const T sigma2 = static_cast<T>(scale * scale);
+    if (!(sigma2 > T{}) || !std::isfinite(sigma2)) {
+        throw std::invalid_argument("ricker_wavelet: escala fora da faixa numérica suportada");
+    }
     const T t0 = static_cast<T>(n_samples) / 2.0 * dt;
 
     for (std::size_t i = 0; i < n_samples; ++i) {
@@ -163,6 +178,15 @@ std::vector<std::vector<T>> cwt(const std::vector<T>& signal,
                                 const std::vector<double>& scales,
                                 double sample_rate_hz,
                                 WaveletType type = WaveletType::Morlet) {
+    validation::require_positive_finite(sample_rate_hz, "sample_rate_hz");
+    if (scales.empty()) {
+        throw std::invalid_argument("cwt: scales não pode ser vazio");
+    }
+    for (double scale : scales) {
+        validation::require_positive_finite(scale, "scales");
+    }
+    validation::require_finite_data<T>(signal, "cwt");
+
     std::vector<std::vector<T>> coefficients;
     coefficients.reserve(scales.size());
 
@@ -193,6 +217,15 @@ std::vector<std::vector<std::vector<T>>> cwt_2d(std::span<const T> data,
                                                   const std::vector<double>& scales,
                                                   double sample_rate_hz,
                                                   WaveletType type = WaveletType::Morlet) {
+    validation::require_positive_finite(sample_rate_hz, "sample_rate_hz");
+    if (scales.empty()) {
+        throw std::invalid_argument("cwt_2d: scales não pode ser vazio");
+    }
+    for (double scale : scales) {
+        validation::require_positive_finite(scale, "scales");
+    }
+    validation::require_valid_2d<T>(data, n_times, n_channels, "cwt_2d");
+
     std::vector<std::vector<std::vector<T>>> result;
     result.reserve(n_channels);
 

@@ -16,8 +16,10 @@
 #pragma once
 
 #include "alakoro/concepts.hpp"
+#include "alakoro/validation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -64,9 +66,9 @@ public:
     ButterworthFilter(double sample_rate_hz, FilterType type,
                       double f1, double f2 = 0.0)
         : type_(type) {
-        if (sample_rate_hz <= 0.0) {
-            throw std::invalid_argument("sample_rate_hz must be positive");
-        }
+        validation::require_positive_finite(sample_rate_hz, "sample_rate_hz");
+        validation::require_finite_param(f1, "f1");
+        validation::require_finite_param(f2, "f2");
         if (f1 <= 0.0 || f1 >= sample_rate_hz / 2.0) {
             throw std::invalid_argument("f1 must be in (0, Nyquist)");
         }
@@ -86,12 +88,19 @@ public:
         // idealmente usaríamos decomposição em polos conjugados (biquads).
         // Aqui usamos uma aproximação de cascata de seções de segunda ordem.
         compute_coefficients(w1, w2);
+        for (std::size_t k = 0; k <= Order; ++k) {
+            if (!std::isfinite(b_[k]) || !std::isfinite(a_[k])) {
+                throw std::invalid_argument(
+                    "ButterworthFilter: coeficientes nao finitos (norma nula ou overflow)");
+            }
+        }
     }
 
     /**
      * @brief Aplica o filtro a um sinal 1D (in-place).
      */
     void apply(std::span<T> signal) const {
+        validation::require_finite_data<T>(signal, "ButterworthFilter::apply");
         if (signal.size() < 2) return;
 
         // Estado do filtro (forward-backward para fase zero)
@@ -108,6 +117,7 @@ public:
      * @brief Aplica o filtro por canal em dados 2D (time, channels).
      */
     void apply_2d(std::span<T> data, std::size_t n_times, std::size_t n_channels) const {
+        validation::require_valid_2d<T>(data, n_times, n_channels, "ButterworthFilter::apply_2d");
         for (std::size_t c = 0; c < n_channels; ++c) {
             std::vector<T> column(n_times);
             for (std::size_t t = 0; t < n_times; ++t) {

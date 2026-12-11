@@ -17,11 +17,13 @@
 
 #include "alakoro/concepts.hpp"
 #include "alakoro/core.hpp"
+#include "alakoro/validation.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <stdexcept>
@@ -68,6 +70,7 @@ void apply_per_channel(std::span<T> data,
  */
 template <NumericScalar T>
 void detrend(std::span<T> data, std::size_t n_times, std::size_t n_channels) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "detrend");
     using ComputeT = std::conditional_t<std::is_same_v<T, float>, double, T>;
 
     detail::apply_per_channel<T>(data, n_times, n_channels,
@@ -109,8 +112,10 @@ void detrend(std::span<T> data, std::size_t n_times, std::size_t n_channels) {
  */
 template <NumericScalar T>
 void demean(std::span<T> data, std::size_t n_times, std::size_t n_channels) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "demean");
     detail::apply_per_channel<T>(data, n_times, n_channels,
         [&](std::span<T> column) {
+            if (column.empty()) return;
             T sum{};
             for (const auto& v : column) sum += v;
             const T mean = sum / static_cast<T>(column.size());
@@ -129,9 +134,10 @@ void taper(std::span<T> data,
            std::size_t n_times,
            std::size_t n_channels,
            double alpha = 0.0) {
-    if (alpha < 0.0 || alpha > 1.0) {
-        throw std::invalid_argument("taper: alpha must be in [0, 1]");
+    if (!(alpha >= 0.0 && alpha <= 1.0)) {
+        throw std::invalid_argument("taper: alpha must be finite and in [0, 1]");
     }
+    validation::require_valid_2d<T>(data, n_times, n_channels, "taper");
 
     detail::apply_per_channel<T>(data, n_times, n_channels,
         [&](std::span<T> column) {
@@ -159,14 +165,14 @@ void lowpass_iir(std::span<T> data,
                  std::size_t n_times,
                  std::size_t n_channels,
                  double cutoff_nyquist) {
-    if (cutoff_nyquist <= 0.0 || cutoff_nyquist >= 1.0) {
-        throw std::invalid_argument("lowpass_iir: cutoff must be in (0, 1)");
+    if (!(cutoff_nyquist > 0.0 && cutoff_nyquist < 1.0)) {
+        throw std::invalid_argument("lowpass_iir: cutoff must be finite and in (0, 1)");
     }
+    validation::require_valid_2d<T>(data, n_times, n_channels, "lowpass_iir");
 
-    // Constante de tempo do filtro exponencial
-    const double rc = 1.0 / (2.0 * std::numbers::pi * cutoff_nyquist);
-    const double dt = 1.0;
-    const double alpha = dt / (rc + dt);
+    // alpha = dt / (rc + dt) com rc = 1 / w e dt = 1 => alpha = w / (1 + w)
+    const double w = 2.0 * std::numbers::pi * cutoff_nyquist;
+    const double alpha = w / (1.0 + w);
 
     detail::apply_per_channel<T>(data, n_times, n_channels,
         [&](std::span<T> column) {
@@ -193,7 +199,11 @@ std::vector<T> decimate(std::span<const T> data,
                         std::size_t n_channels,
                         std::size_t factor) {
     if (factor == 0) throw std::invalid_argument("decimate: factor must be > 0");
+    validation::require_valid_2d<T>(data, n_times, n_channels, "decimate");
     if (factor == 1) return std::vector<T>(data.begin(), data.end());
+    if (factor > (std::numeric_limits<std::size_t>::max() - n_times) / 2) {
+        throw std::invalid_argument("decimate: factor excessivamente grande");
+    }
 
     // Copia para buffer mutável, aplica filtro anti-aliasing
     std::vector<T> filtered(data.begin(), data.end());

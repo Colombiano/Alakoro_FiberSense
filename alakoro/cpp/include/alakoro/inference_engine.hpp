@@ -38,6 +38,7 @@
 #include "alakoro/fft.hpp"
 #include "alakoro/fracture_morphology.hpp"
 #include "alakoro/time_frequency.hpp"
+#include "alakoro/validation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -749,18 +750,23 @@ inline VelocityEstimate estimate_velocity_from_field(std::span<const double> fie
                                                      const InferenceMetadata& meta) {
     VelocityEstimate est;
     if (field.empty() || n_times < 16 || n_channels < 2 ||
-        meta.sampling_rate_hz <= 0.0 || meta.depth_step_m <= 0.0) {
+        !(meta.sampling_rate_hz > 0.0) || !std::isfinite(meta.sampling_rate_hz) ||
+        !(meta.depth_step_m > 0.0) || !std::isfinite(meta.depth_step_m)) {
         return est;
     }
+
+    // Sanitiza NaN/Inf para zero antes de médias, envoltória e percentis.
+    std::vector<double> clean_field(field.size());
+    validation::sanitize_nonfinite_to_zero(field, clean_field);
 
     // 1. Anomalia: remove média temporal por canal.
     std::vector<double> anomaly(field.size());
     for (std::size_t c = 0; c < n_channels; ++c) {
         double mean = 0.0;
-        for (std::size_t t = 0; t < n_times; ++t) mean += field[t * n_channels + c];
+        for (std::size_t t = 0; t < n_times; ++t) mean += clean_field[t * n_channels + c];
         mean /= static_cast<double>(n_times);
         for (std::size_t t = 0; t < n_times; ++t) {
-            anomaly[t * n_channels + c] = field[t * n_channels + c] - mean;
+            anomaly[t * n_channels + c] = clean_field[t * n_channels + c] - mean;
         }
     }
 
@@ -839,7 +845,7 @@ inline VelocityEstimate estimate_velocity_from_field(std::span<const double> fie
     std::size_t n_tracked = 0;
     std::vector<double> slice(n_channels);
     for (std::size_t t = 0; t < n_times; ++t) {
-        for (std::size_t c = 0; c < n_channels; ++c) slice[c] = field[t * n_channels + c];
+        for (std::size_t c = 0; c < n_channels; ++c) slice[c] = clean_field[t * n_channels + c];
         const double med = percentile(slice, 50.0);
         const double slice_mad = mad(slice);
         const auto min_it = std::min_element(slice.begin(), slice.end());
@@ -1778,9 +1784,9 @@ public:
                                        std::size_t n_channels,
                                        const InferenceMetadata& meta,
                                        std::span<const double> strain = {}) const {
-        if (meta.sampling_rate_hz <= 0.0) {
+        if (!(meta.sampling_rate_hz > 0.0) || !std::isfinite(meta.sampling_rate_hz)) {
             throw std::invalid_argument(
-                "InferenceEngine::infer: sampling_rate_hz must be > 0 (got " +
+                "InferenceEngine::infer: sampling_rate_hz must be finite and > 0 (got " +
                 std::to_string(meta.sampling_rate_hz) + ")");
         }
         if (!strain.empty()) {
@@ -1813,7 +1819,10 @@ public:
             if (meta.low_freq_band_hz > 0.0 &&
                 meta.high_freq_band_hz > meta.low_freq_band_hz &&
                 meta.high_freq_band_hz < nyquist) {
-                das_filtered.assign(das.begin(), das.end());
+                // Canais inválidos já foram contabilizados pelo wrapper Python;
+                // aqui evitamos que NaN/Inf contaminem o estado recursivo do IIR.
+                das_filtered.resize(das.size());
+                validation::sanitize_nonfinite_to_zero(das, das_filtered);
                 filters::butterworth_bandpass<double, 2>(
                     std::span<double>(das_filtered), n_times, n_channels,
                     meta.sampling_rate_hz,

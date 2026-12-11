@@ -47,6 +47,7 @@ from alakoro.processing.advanced_processors import (
 from alakoro.processing.fracture_signature_detection import (
     compute_strain_rate as _compute_strain_rate_cl09,
 )
+from alakoro.processing.quality import inspect_channel_validity
 
 
 class LFDASProcessor:
@@ -139,6 +140,8 @@ class LFDASProcessor:
         self.quality_flags: Dict[str, object] = {
             "unwrap_jumps": [],
             "clipped_samples": 0,
+            "invalid_channel_mask": None,
+            "n_nonfinite": 0,
         }
 
         # Calcular decimation factor automaticamente / Auto-calculate decimation factor
@@ -310,6 +313,9 @@ class LFDASProcessor:
         """
         n_t, n_z = das_data.shape
         working = das_data.astype(np.float64)
+        validade = inspect_channel_validity(working)
+        self.quality_flags["invalid_channel_mask"] = validade["invalid_channel_mask"]
+        self.quality_flags["n_nonfinite"] = validade["n_nonfinite"]
 
         # (i) remoção de DC obrigatória / mandatory DC removal
         working = working - np.mean(working, axis=0, keepdims=True)
@@ -336,7 +342,11 @@ class LFDASProcessor:
             'n_channels': n_z,
             'refresh_rate_s': self.refresh_rate_s,
             'cutoff_hz': self.cutoff_hz,
-            'quality_flags': {'unwrap_jumps': list(self.quality_flags["unwrap_jumps"])},
+            'quality_flags': {
+                'unwrap_jumps': list(self.quality_flags["unwrap_jumps"]),
+                'invalid_channel_mask': validade["invalid_channel_mask"],
+                'n_nonfinite': validade["n_nonfinite"],
+            },
             'metadata': {
                 'method': 'LF-DAS bandpass 0.05-1Hz (rota explícita process_lf)',
                 'method_en': 'LF-DAS 0.05-1Hz bandpass (explicit process_lf route)',
@@ -368,6 +378,9 @@ class LFDASProcessor:
         """
         n_t, n_z = das_data.shape
         working = das_data.astype(np.float64)
+        validade = inspect_channel_validity(working)
+        self.quality_flags["invalid_channel_mask"] = validade["invalid_channel_mask"]
+        self.quality_flags["n_nonfinite"] = validade["n_nonfinite"]
         working = working - np.mean(working, axis=0, keepdims=True)
 
         # (iii) clipping de transientes HF / HF transient clipping
@@ -385,7 +398,11 @@ class LFDASProcessor:
             'hf_data': filtered,
             'n_channels': n_z,
             'cutoff_hz': self.hf_cutoff_hz,
-            'quality_flags': {'clipped_samples': self.quality_flags["clipped_samples"]},
+            'quality_flags': {
+                'clipped_samples': self.quality_flags["clipped_samples"],
+                'invalid_channel_mask': validade["invalid_channel_mask"],
+                'n_nonfinite': validade["n_nonfinite"],
+            },
             'metadata': {
                 'method': 'HF-DAS highpass >1Hz (rota explícita process_hf)',
                 'method_en': 'HF-DAS >1Hz high-pass (explicit process_hf route)',

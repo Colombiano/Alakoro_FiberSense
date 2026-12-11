@@ -133,7 +133,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 - ✅ **15 Assinaturas Canônicas** (M15) + **FRAC_INTERFERENCE** (CL-09)
 - ✅ **LF-DAS / eXDTS** (M1) — temperatura de alta taxa (~2s refresh)
 - ✅ **Ontologia** (`alakoro/ontology`) — modelo RDF/OWL + bridge com assinaturas + domínio MSE em português
-- ✅ **Testes Unitários** — pytest com **854 testes passando** (5 skipped)
+- ✅ **Testes Unitários** — pytest com **939 testes passando** (5 skipped)
 - ✅ **PyPI** — `pip install alakoro-fibersense`
 - ✅ **CI/CD** — GitHub Actions com testes, lint, build C++, PyPI e release
 - ✅ **Documentação em 4 idiomas** — PT, EN, ES, ZH
@@ -437,7 +437,7 @@ Alakoro FiberSense v2.11.0
 │   └── ml/                  # Machine Learning (CNN, U-Net, features, regressor, trainer)
 │
 ├── ⚙️ alakoro_core/         # Pacote Python da extensão C++20 compilada
-├── 🧪 tests/                # Suíte pytest (854 passed, 5 skipped)
+├── 🧪 tests/                # Suíte pytest (939 passed, 5 skipped)
 ├── 📜 examples/             # Exemplos Python e calibração/cenários em Lua
 ├── 🐳 Dockerfile            # Container Docker
 ├── ⚙️ .github/workflows/    # CI/CD (testes, Docker, PyPI, release)

@@ -18,6 +18,7 @@
 #pragma once
 
 #include "alakoro/concepts.hpp"
+#include "alakoro/validation.hpp"
 #include "alakoro/wavelet.hpp"
 
 #include <algorithm>
@@ -43,10 +44,11 @@ namespace alakoro::denoising {
  */
 template <FloatingPoint T>
 std::vector<T> median_filter_1d(std::span<const T> signal, std::size_t window_size) {
-    if (window_size % 2 == 0) {
-        throw std::invalid_argument("Janela do median filter deve ser ímpar");
+    if (window_size == 0 || window_size % 2 == 0) {
+        throw std::invalid_argument("Janela do median filter deve ser ímpar e maior que zero");
     }
-    if (window_size == 0 || signal.size() < window_size) {
+    validation::require_finite_data<T>(signal, "median_filter_1d");
+    if (signal.size() < window_size) {
         return std::vector<T>(signal.begin(), signal.end());
     }
 
@@ -93,9 +95,10 @@ std::vector<T> median_filter_2d(std::span<const T> data,
                                 std::size_t n_channels,
                                 std::size_t window_t,
                                 std::size_t window_c) {
-    if (window_t % 2 == 0 || window_c % 2 == 0) {
-        throw std::invalid_argument("Janelas do median filter 2D devem ser ímpares");
+    if (window_t == 0 || window_t % 2 == 0 || window_c == 0 || window_c % 2 == 0) {
+        throw std::invalid_argument("Janelas do median filter 2D devem ser ímpares e maiores que zero");
     }
+    validation::require_valid_2d<T>(data, n_times, n_channels, "median_filter_2d");
 
     const std::size_t half_t = window_t / 2;
     const std::size_t half_c = window_c / 2;
@@ -136,6 +139,9 @@ std::vector<T> median_filter_2d(std::span<const T> data,
 template <FloatingPoint T>
 void matmul(const std::vector<T>& A, const std::vector<T>& B, std::vector<T>& C,
             std::size_t m, std::size_t n, std::size_t p) {
+    validation::require_shape(A.size(), m, n, "matmul(A)");
+    validation::require_shape(B.size(), n, p, "matmul(B)");
+    validation::require_shape(C.size(), m, p, "matmul(C)");
     std::fill(C.begin(), C.end(), T{});
     for (std::size_t i = 0; i < m; ++i) {
         for (std::size_t k = 0; k < n; ++k) {
@@ -152,6 +158,7 @@ void matmul(const std::vector<T>& A, const std::vector<T>& B, std::vector<T>& C,
  */
 template <FloatingPoint T>
 std::vector<T> transpose(const std::vector<T>& A, std::size_t rows, std::size_t cols) {
+    validation::require_shape(A.size(), rows, cols, "transpose");
     std::vector<T> AT(rows * cols);
     for (std::size_t i = 0; i < rows; ++i) {
         for (std::size_t j = 0; j < cols; ++j) {
@@ -180,6 +187,8 @@ void svd_jacobi(const std::vector<T>& A, std::size_t m, std::size_t n,
     if (m < n) {
         throw std::invalid_argument("svd_jacobi requer m >= n");
     }
+    validation::require_shape(A.size(), m, n, "svd_jacobi");
+    validation::require_finite_data<T>(A, "svd_jacobi");
 
     // Inicializa U = A e V = I
     U = A;
@@ -188,18 +197,28 @@ void svd_jacobi(const std::vector<T>& A, std::size_t m, std::size_t n,
         V[i * n + i] = T{1.0};
     }
 
+    // Estimativa do maior valor singular (maior norma de coluna) para escala relativa
+    T max_sv = T{};
+    for (std::size_t j = 0; j < n; ++j) {
+        T col_norm = T{};
+        for (std::size_t i = 0; i < m; ++i) {
+            col_norm = std::hypot(col_norm, U[i * n + j]);
+        }
+        max_sv = std::max(max_sv, col_norm);
+    }
+
     const std::size_t max_sweeps = 100;
     const T eps = std::numeric_limits<T>::epsilon() * 100;
 
-    for (std::size_t sweep = 0; sweep < max_sweeps; ++sweep) {
+    for (std::size_t sweep = 0; sweep < max_sweeps && max_sv > T{}; ++sweep) {
         T max_off = T{};
         for (std::size_t p_col = 0; p_col < n; ++p_col) {
             for (std::size_t q_col = p_col + 1; q_col < n; ++q_col) {
-                // Calcula colunas p e q de U
+                // Produtos internos normalizados por max_sv (tolerância relativa)
                 T alpha = T{}, beta = T{}, gamma = T{};
                 for (std::size_t i = 0; i < m; ++i) {
-                    T up = U[i * n + p_col];
-                    T uq = U[i * n + q_col];
+                    T up = U[i * n + p_col] / max_sv;
+                    T uq = U[i * n + q_col] / max_sv;
                     alpha += up * up;
                     beta += uq * uq;
                     gamma += up * uq;
@@ -212,9 +231,9 @@ void svd_jacobi(const std::vector<T>& A, std::size_t m, std::size_t n,
                 T zeta = (beta - alpha) / (T{2.0} * gamma);
                 T t;
                 if (zeta >= T{}) {
-                    t = T{1.0} / (zeta + std::sqrt(T{1.0} + zeta * zeta));
+                    t = T{1.0} / (zeta + std::hypot(T{1.0}, zeta));
                 } else {
-                    t = T{1.0} / (zeta - std::sqrt(T{1.0} + zeta * zeta));
+                    t = T{1.0} / (zeta - std::hypot(T{1.0}, zeta));
                 }
                 T c = T{1.0} / std::sqrt(T{1.0} + t * t);
                 T s = c * t;
@@ -244,11 +263,14 @@ void svd_jacobi(const std::vector<T>& A, std::size_t m, std::size_t n,
     for (std::size_t j = 0; j < n; ++j) {
         T norm = T{};
         for (std::size_t i = 0; i < m; ++i) {
-            norm += U[i * n + j] * U[i * n + j];
+            norm = std::hypot(norm, U[i * n + j]);
         }
-        S[j] = std::sqrt(norm);
+        if (!std::isfinite(norm)) {
+            throw std::invalid_argument("svd_jacobi: valor singular excede o limite do tipo");
+        }
+        S[j] = norm;
         // Normaliza coluna de U
-        if (S[j] > T{1e-24}) {
+        if (S[j] > T{}) {
             for (std::size_t i = 0; i < m; ++i) {
                 U[i * n + j] /= S[j];
             }
@@ -276,6 +298,8 @@ std::vector<T> svd_denoise(std::span<const T> data,
                            std::size_t n_times,
                            std::size_t n_channels,
                            std::size_t n_components) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "svd_denoise");
+
     std::size_t m = n_times;
     std::size_t n = n_channels;
     bool transpose_input = false;
@@ -352,7 +376,16 @@ std::vector<T> wavelet_denoise(const std::vector<T>& signal,
                                double sample_rate_hz,
                                double threshold,
                                const std::string& rule = "soft") {
-    if (signal.empty() || scales.empty()) {
+    validation::require_positive_finite(sample_rate_hz, "sample_rate_hz");
+    validation::require_nonnegative_finite(threshold, "threshold");
+    if (scales.empty()) {
+        throw std::invalid_argument("wavelet_denoise: scales não pode ser vazio");
+    }
+    for (double scale : scales) {
+        validation::require_positive_finite(scale, "scales");
+    }
+    validation::require_finite_data<T>(signal, "wavelet_denoise");
+    if (signal.empty()) {
         return signal;
     }
 
@@ -386,6 +419,16 @@ std::vector<T> wavelet_denoise_2d(std::span<const T> data,
                                   double sample_rate_hz,
                                   double threshold,
                                   const std::string& rule = "soft") {
+    validation::require_positive_finite(sample_rate_hz, "sample_rate_hz");
+    validation::require_nonnegative_finite(threshold, "threshold");
+    if (scales.empty()) {
+        throw std::invalid_argument("wavelet_denoise_2d: scales não pode ser vazio");
+    }
+    for (double scale : scales) {
+        validation::require_positive_finite(scale, "scales");
+    }
+    validation::require_valid_2d<T>(data, n_times, n_channels, "wavelet_denoise_2d");
+
     std::vector<T> result(n_times * n_channels);
 
     for (std::size_t c = 0; c < n_channels; ++c) {
@@ -410,6 +453,11 @@ std::vector<T> median_filter_1d_2d(std::span<const T> data,
                                    std::size_t n_times,
                                    std::size_t n_channels,
                                    std::size_t window_size) {
+    if (window_size == 0 || window_size % 2 == 0) {
+        throw std::invalid_argument("Janela do median filter deve ser ímpar e maior que zero");
+    }
+    validation::require_valid_2d<T>(data, n_times, n_channels, "median_filter_1d_2d");
+
     std::vector<T> result(n_times * n_channels);
 
     for (std::size_t c = 0; c < n_channels; ++c) {

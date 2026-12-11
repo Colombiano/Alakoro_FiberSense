@@ -51,8 +51,12 @@ class ProcessingWorker(QObject):
         head = data.flat[:1024].tobytes()
         tail = data.flat[-1024:].tobytes()
         shape_bytes = str(data.shape).encode()
-        sum_bytes = str(data.sum()).encode()
-        data_hash = hashlib.md5(head + tail + shape_bytes + sum_bytes).hexdigest()
+        with np.errstate(invalid="ignore"):
+            sum_bytes = str(data.sum()).encode()
+        n_nonfinite = int(np.count_nonzero(~np.isfinite(data)))
+        n_nan = int(np.count_nonzero(np.isnan(data)))
+        finite_bytes = f"{n_nonfinite}:{n_nan}".encode()
+        data_hash = hashlib.md5(head + tail + shape_bytes + sum_bytes + finite_bytes).hexdigest()
         params = json.dumps(self.kwargs, sort_keys=True, default=str)
         return f"{data_hash}:{self.action}:{params}"
 

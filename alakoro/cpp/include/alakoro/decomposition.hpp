@@ -16,6 +16,7 @@
 #pragma once
 
 #include "alakoro/concepts.hpp"
+#include "alakoro/validation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -45,11 +46,22 @@ std::vector<T> cubic_spline(const std::vector<T>& x,
     if (n < 2 || y.size() != n) {
         throw std::invalid_argument("x e y devem ter o mesmo tamanho >= 2");
     }
+    validation::require_finite_data<T>(x, "cubic_spline");
+    validation::require_finite_data<T>(y, "cubic_spline");
+    validation::require_finite_data<T>(xi, "cubic_spline");
+    for (std::size_t i = 0; i + 1 < n; ++i) {
+        if (!(x[i + 1] > x[i])) {
+            throw std::invalid_argument("cubic_spline: x deve ser estritamente crescente");
+        }
+    }
 
     // Diferenças
     std::vector<T> h(n - 1);
     for (std::size_t i = 0; i < n - 1; ++i) {
         h[i] = x[i + 1] - x[i];
+        if (!(h[i] > T{}) || !std::isfinite(h[i])) {
+            throw std::invalid_argument("cubic_spline: intervalo de x inválido");
+        }
     }
 
     // Sistema tridiagonal para segundas derivadas (condições naturais)
@@ -66,6 +78,9 @@ std::vector<T> cubic_spline(const std::vector<T>& x,
 
     for (std::size_t i = 1; i < n - 1; ++i) {
         l[i] = T{2.0} * (x[i + 1] - x[i - 1]) - h[i - 1] * mu[i - 1];
+        if (l[i] == T{} || !std::isfinite(l[i])) {
+            throw std::invalid_argument("cubic_spline: pivô nulo ou não finito na eliminação");
+        }
         mu[i] = h[i] / l[i];
         z[i] = (alpha[i] - h[i - 1] * z[i - 1]) / l[i];
     }
@@ -176,6 +191,13 @@ template <FloatingPoint T>
 bool is_imf(const std::vector<T>& signal,
             const std::vector<T>& upper,
             const std::vector<T>& lower) {
+    if (signal.empty()) {
+        return false;
+    }
+    if (upper.size() != signal.size() || lower.size() != signal.size()) {
+        throw std::invalid_argument("is_imf: tamanhos de signal, upper e lower devem coincidir");
+    }
+
     std::size_t zero_crossings = 0;
     for (std::size_t i = 0; i + 1 < signal.size(); ++i) {
         if (signal[i] * signal[i + 1] < 0) {
@@ -187,7 +209,10 @@ bool is_imf(const std::vector<T>& signal,
     find_extrema(signal, maxima, minima);
 
     std::size_t n_extrema = maxima.size() + minima.size();
-    if (std::abs(static_cast<int>(zero_crossings - n_extrema)) > 1) {
+    const std::size_t diff = (zero_crossings > n_extrema)
+                                 ? (zero_crossings - n_extrema)
+                                 : (n_extrema - zero_crossings);
+    if (diff > 1) {
         return false;
     }
 
@@ -216,6 +241,7 @@ bool is_imf(const std::vector<T>& signal,
  */
 template <FloatingPoint T>
 std::vector<std::vector<T>> emd(const std::vector<T>& signal, std::size_t max_imfs = 5) {
+    validation::require_finite_data<T>(signal, "emd");
     if (signal.size() < 4) {
         return {signal};
     }
@@ -273,18 +299,22 @@ std::vector<std::vector<T>> eemd(const std::vector<T>& signal,
                                   std::size_t n_ensembles,
                                   double noise_std,
                                   std::size_t max_imfs = 5) {
+    validation::require_nonnegative_finite(noise_std, "noise_std");
+    validation::require_finite_data<T>(signal, "eemd");
     if (signal.empty() || n_ensembles == 0) {
         return {signal};
     }
 
     std::vector<std::vector<std::vector<T>>> ensemble_imfs(n_ensembles);
     std::mt19937 rng(42);
-    std::normal_distribution<double> dist(0.0, noise_std);
+    std::normal_distribution<double> dist(0.0, noise_std > 0.0 ? noise_std : 1.0);
 
     for (std::size_t e = 0; e < n_ensembles; ++e) {
         std::vector<T> noisy = signal;
-        for (auto& v : noisy) {
-            v += static_cast<T>(dist(rng));
+        if (noise_std > 0.0) {
+            for (auto& v : noisy) {
+                v += static_cast<T>(dist(rng));
+            }
         }
         ensemble_imfs[e] = emd(noisy, max_imfs);
     }
@@ -315,11 +345,13 @@ std::vector<std::vector<T>> eemd(const std::vector<T>& signal,
 /**
  * @brief NMF simples por algoritmo multiplicativo (Lee & Seung).
  *
- * Fatora a matriz não-negativa V (m x n) em W (m x k) e H (k x n), onde k é
- * o número de componentes. Layout row-major.
+ * Fatora a matriz V (m x n) em W (m x k) e H (k x n), onde k é o número de
+ * componentes. Layout row-major. Recomenda-se V >= 0 (Lee & Seung); por
+ * retrocompatibilidade, entradas com valores negativos finitos são aceitas,
+ * mantendo H >= 0 e denominador regularizado por 1e-9.
  *
  * @tparam T Tipo de ponto flutuante
- * @param data Matriz V como vetor flat (m x n)
+ * @param data Matriz V como vetor flat (m x n), finita (sem NaN/Inf)
  * @param m Número de linhas
  * @param n Número de colunas
  * @param n_components Número de componentes k
@@ -332,6 +364,7 @@ std::pair<std::vector<T>, std::vector<T>> nmf(std::span<const T> data,
                                                std::size_t n,
                                                std::size_t n_components,
                                                std::size_t max_iter = 100) {
+    validation::require_valid_2d<T>(data, m, n, "nmf");
     if (n_components == 0 || n_components > m || n_components > n) {
         throw std::invalid_argument("n_components inválido");
     }
@@ -449,6 +482,8 @@ std::vector<std::vector<std::vector<T>>> emd_2d(std::span<const T> data,
                                                  std::size_t n_times,
                                                  std::size_t n_channels,
                                                  std::size_t max_imfs = 5) {
+    validation::require_valid_2d<T>(data, n_times, n_channels, "emd_2d");
+
     std::vector<std::vector<std::vector<T>>> result(n_channels);
 
     for (std::size_t c = 0; c < n_channels; ++c) {
@@ -469,6 +504,9 @@ std::vector<std::vector<std::vector<T>>> eemd_2d(std::span<const T> data,
                                                   std::size_t n_ensembles,
                                                   double noise_std,
                                                   std::size_t max_imfs = 5) {
+    validation::require_nonnegative_finite(noise_std, "noise_std");
+    validation::require_valid_2d<T>(data, n_times, n_channels, "eemd_2d");
+
     std::vector<std::vector<std::vector<T>>> result(n_channels);
 
     for (std::size_t c = 0; c < n_channels; ++c) {

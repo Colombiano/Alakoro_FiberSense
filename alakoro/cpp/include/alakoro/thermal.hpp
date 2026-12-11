@@ -23,6 +23,7 @@
 #pragma once
 
 #include "alakoro/concepts.hpp"
+#include "alakoro/validation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -30,6 +31,7 @@
 #include <limits>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -54,12 +56,12 @@ std::vector<T> thermal_gradient(std::span<const T> data,
                                 std::size_t n_times,
                                 std::size_t n_channels,
                                 double depth_step_m) {
-    if (depth_step_m <= 0.0) {
-        throw std::invalid_argument("thermal_gradient: depth_step_m must be positive");
+    validation::require_positive_finite(depth_step_m, "thermal_gradient: depth_step_m");
+    validation::require_shape(data.size(), n_times, n_channels, "thermal_gradient");
+    if (n_channels < 2) {
+        throw std::invalid_argument("thermal_gradient: n_channels must be >= 2");
     }
-    if (data.size() != n_times * n_channels) {
-        throw std::invalid_argument("thermal_gradient: data size does not match shape");
-    }
+    validation::require_finite_data<T>(data, "thermal_gradient");
 
     std::vector<T> gradient(data.size(), T{});
     const double inv_dz = 1.0 / depth_step_m;
@@ -107,9 +109,10 @@ std::vector<T> geothermal_baseline_correction(std::span<const T> data,
                                                double depth_step_m,
                                                double surface_temp,
                                                double gradient) {
-    if (data.size() != n_times * n_channels) {
-        throw std::invalid_argument("geothermal_baseline_correction: data size does not match shape");
-    }
+    validation::require_positive_finite(depth_step_m, "geothermal_baseline_correction: depth_step_m");
+    validation::require_finite_param(surface_temp, "geothermal_baseline_correction: surface_temp");
+    validation::require_finite_param(gradient, "geothermal_baseline_correction: gradient");
+    validation::require_valid_2d<T>(data, n_times, n_channels, "geothermal_baseline_correction");
 
     std::vector<T> corrected(data.size(), T{});
     for (std::size_t t = 0; t < n_times; ++t) {
@@ -136,9 +139,12 @@ std::pair<double, double> estimate_geothermal_gradient(std::span<const T> data,
                                                         std::size_t n_times,
                                                         std::size_t n_channels,
                                                         double depth_step_m) {
+    validation::require_positive_finite(depth_step_m, "estimate_geothermal_gradient: depth_step_m");
+    validation::require_shape(data.size(), n_times, n_channels, "estimate_geothermal_gradient");
     if (n_times == 0 || n_channels < 2) {
         throw std::invalid_argument("estimate_geothermal_gradient: invalid shape");
     }
+    validation::require_finite_data<T>(data, "estimate_geothermal_gradient");
 
     // Média temporal por canal
     std::vector<double> mean_temp(n_channels, 0.0);
@@ -190,12 +196,12 @@ std::vector<T> thermal_anomaly_detection(std::span<const T> data,
                                           std::size_t n_times,
                                           std::size_t n_channels,
                                           double threshold_sigma) {
-    if (threshold_sigma <= 0.0) {
-        throw std::invalid_argument("thermal_anomaly_detection: threshold_sigma must be positive");
+    validation::require_positive_finite(threshold_sigma, "thermal_anomaly_detection: threshold_sigma");
+    validation::require_shape(data.size(), n_times, n_channels, "thermal_anomaly_detection");
+    if (n_times == 0) {
+        throw std::invalid_argument("thermal_anomaly_detection: n_times must be >= 1");
     }
-    if (data.size() != n_times * n_channels) {
-        throw std::invalid_argument("thermal_anomaly_detection: data size does not match shape");
-    }
+    validation::require_finite_data<T>(data, "thermal_anomaly_detection");
 
     std::vector<T> mask(data.size(), T{});
 
@@ -244,11 +250,9 @@ std::vector<T> spatial_median_filter(std::span<const T> data,
     if (window_size % 2 == 0) {
         throw std::invalid_argument("spatial_median_filter: window_size must be odd");
     }
+    validation::require_valid_2d<T>(data, n_times, n_channels, "spatial_median_filter");
     if (window_size == 0 || n_channels < window_size) {
         return std::vector<T>(data.begin(), data.end());
-    }
-    if (data.size() != n_times * n_channels) {
-        throw std::invalid_argument("spatial_median_filter: data size does not match shape");
     }
 
     const std::size_t half = window_size / 2;
@@ -301,19 +305,15 @@ void mask_trailing_meters(std::span<T> data,
                           double step_m,
                           double mask_m,
                           bool use_nan = true) {
-    if (step_m <= 0.0) {
-        throw std::invalid_argument("mask_trailing_meters: step_m must be positive");
-    }
-    if (mask_m < 0.0) {
-        throw std::invalid_argument("mask_trailing_meters: mask_m must be >= 0");
-    }
-    if (data.size() != n_times * n_channels) {
-        throw std::invalid_argument("mask_trailing_meters: data size does not match shape");
-    }
+    validation::require_positive_finite(step_m, "mask_trailing_meters: step_m");
+    validation::require_nonnegative_finite(mask_m, "mask_trailing_meters: mask_m");
+    validation::require_shape(data.size(), n_times, n_channels, "mask_trailing_meters");
 
-    // Número de canais a partir da ponta que ficam mascarados.
-    const std::size_t n_mask = std::min<std::size_t>(
-        n_channels, static_cast<std::size_t>(std::ceil(mask_m / step_m)));
+    // Número de canais a partir da ponta que ficam mascarados (sem overflow no cast).
+    const double razao = mask_m / step_m;
+    const std::size_t n_mask = (!std::isfinite(razao) || razao >= static_cast<double>(n_channels))
+        ? n_channels
+        : static_cast<std::size_t>(std::ceil(razao));
     if (n_mask == 0) return;
 
     const T fill = [&] {
@@ -372,7 +372,8 @@ struct AttenuationCorrectionResult {
  * @param step_m Passo entre canais em metros
  * @param reference_zone Zona de referência [start, end) em índices de canal
  * @return AttenuationCorrectionResult com campo corrigido e coeficientes
- * @throws std::invalid_argument Se step_m <= 0, zona inválida ou shape incompatível
+ * @throws std::invalid_argument Se step_m não for finito > 0, zona inválida,
+ *         shape incompatível ou amostra não finita na zona de referência
  */
 template <FloatingPoint T>
 AttenuationCorrectionResult<T>
@@ -381,11 +382,9 @@ attenuation_correct_single_ended(std::span<const T> data,
                                  std::size_t n_channels,
                                  double step_m,
                                  std::pair<std::size_t, std::size_t> reference_zone) {
-    if (step_m <= 0.0) {
-        throw std::invalid_argument(
-            "attenuation_correct_single_ended: step_m must be positive");
-    }
-    if (data.size() != n_times * n_channels || n_times == 0 || n_channels == 0) {
+    validation::require_positive_finite(step_m, "attenuation_correct_single_ended: step_m");
+    validation::require_shape(data.size(), n_times, n_channels, "attenuation_correct_single_ended");
+    if (n_times == 0 || n_channels == 0) {
         throw std::invalid_argument(
             "attenuation_correct_single_ended: data size does not match shape");
     }
@@ -396,14 +395,20 @@ attenuation_correct_single_ended(std::span<const T> data,
             "0 <= start < end <= n_channels");
     }
 
-    // Perfil médio temporal na zona de referência.
+    // Perfil médio temporal na zona de referência (exige amostras finitas na zona).
     const std::size_t zone_len = reference_zone.second - reference_zone.first;
     std::vector<double> zone_mean(zone_len, 0.0);
     for (std::size_t k = 0; k < zone_len; ++k) {
         const std::size_t c = reference_zone.first + k;
         double sum = 0.0;
         for (std::size_t t = 0; t < n_times; ++t) {
-            sum += static_cast<double>(data[t * n_channels + c]);
+            const T amostra = data[t * n_channels + c];
+            if (!std::isfinite(amostra)) {
+                throw std::invalid_argument(
+                    "attenuation_correct_single_ended: reference_zone contem NaN/Inf no canal " +
+                    std::to_string(c));
+            }
+            sum += static_cast<double>(amostra);
         }
         zone_mean[k] = sum / static_cast<double>(n_times);
     }
@@ -471,11 +476,9 @@ std::vector<T> correct_attenuation_double_ended(
     std::size_t n_times,
     std::size_t n_channels,
     const DoubleEndedConfig& config) {
-    if (config.step_m <= 0.0) {
-        throw std::invalid_argument(
-            "correct_attenuation_double_ended: step_m must be positive");
-    }
-    if (data.size() != n_times * n_channels || n_times == 0 || n_channels == 0) {
+    validation::require_positive_finite(config.step_m, "correct_attenuation_double_ended: step_m");
+    validation::require_shape(data.size(), n_times, n_channels, "correct_attenuation_double_ended");
+    if (n_times == 0 || n_channels == 0) {
         throw std::invalid_argument(
             "correct_attenuation_double_ended: data size does not match shape");
     }
