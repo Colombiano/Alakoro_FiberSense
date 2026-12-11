@@ -1,7 +1,7 @@
 <h1 align="center">Alakoro FiberSense v2.11.0</h1>
 
 <p align="center">
-  <strong>Plataforma Open-Source Multi-Modal para DFOS em Poços de Petróleo</strong>
+  <strong>Plataforma Open-Source Multi-Modal para DFOS em Poços de Petróleo e Patrimônio Histórico (Heritage)</strong>
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@
 </p>
 
 <p align="center">
-  <strong>Serialização / Streaming</strong><br/>
+  <strong>Serialização / Streaming / Semântica</strong><br/>
   <a href="https://avro.apache.org/"><img src="https://img.shields.io/badge/Avro-fastavro%20%3E%3D1.9.0-D94A38?logo=apache" alt="Avro fastavro >=1.9.0"/></a>
   <a href="https://protobuf.dev/"><img src="https://img.shields.io/badge/Protobuf-%3E%3D4.24.0-4B8BBE?logo=protobuf" alt="Protobuf >=4.24.0"/></a>
   <a href="https://kafka.apache.org/"><img src="https://img.shields.io/badge/Kafka-kafka--python%20%3E%3D2.0.0-231F20?logo=apache-kafka&logoColor=white" alt="Kafka kafka-python >=2.0.0"/></a>
@@ -57,10 +57,11 @@
 </p>
 
 <p align="center">
-  <strong>Build / Test / CI</strong><br/>
+  <strong>Build / Calibração / Test / CI</strong><br/>
   <a href="https://isocpp.org/"><img src="https://img.shields.io/badge/C%2B%2B-20-00599C?logo=c%2B%2B&logoColor=white" alt="C++20"/></a>
   <a href="https://pybind11.readthedocs.io/"><img src="https://img.shields.io/badge/pybind11-%3E%3D2.12.0-2C4A7C?logo=python&logoColor=white" alt="pybind11 >=2.12.0"/></a>
   <a href="https://scikit-build-core.readthedocs.io/"><img src="https://img.shields.io/badge/scikit--build--core-%3E%3D0.9.0-2E86AB?logo=python" alt="scikit-build-core >=0.9.0"/></a>
+  <a href="https://www.lua.org/"><img src="https://img.shields.io/badge/Lua-lupa%20%3E%3D2.0-2C2D72?logo=lua&logoColor=white" alt="Lua via lupa >=2.0"/></a>
   <a href="https://pytest.org/"><img src="https://img.shields.io/badge/pytest-%3E%3D7.0.0-0A9EDC?logo=pytest&logoColor=white" alt="pytest >=7.0.0"/></a>
 </p>
 
@@ -68,7 +69,10 @@
 
 ### 🎯 Visão Geral
 
-O **Alakoro FiberSense** é uma plataforma **full-stack open-source** para processamento, simulação e interpretação de dados de **fibra óptica distribuída (DFOS)** — DAS, DTS e DSS — em operações de poço de petróleo e gás.
+O **Alakoro FiberSense** é uma plataforma **full-stack open-source** para simulação, processamento, validação e interpretação semântica de dados de **fibra óptica distribuída (DFOS)** — **DAS, DTS e DSS** — em dois domínios complementares:
+
+1. **Poços de petróleo e gás:** monitoramento de operações de completação, produção, injeção, fraturamento e cimentação (LF-DAS/eXDTS, DTS e DAS), com motor de inferência C++20 e 15 assinaturas canônicas originais.
+2. **Patrimônio histórico e cultural (Heritage / MSE):** **Monitoramento da Saúde Estrutural (SHM)** de igrejas históricas, ruínas coloniais e estruturas de alvenaria (`alakoro/mse`), combinando difusão térmica em paredes, abertura de fissuras em Brillouin (DSS), emissão acústica (DAS) e dinâmica modal de torres.
 
 > 🎸 **Alakoro** é o instrumento sagrado de **Ogum**, Orixá do ferro, tecnologia e inovação. Este projeto une a força ancestral do Alakoro com a precisão da fibra óptica distribuída.
 
@@ -77,14 +81,14 @@ O **Alakoro FiberSense** é uma plataforma **full-stack open-source** para proce
 ### 🚀 Instalação em 10 Segundos
 
 ```bash
-# Núcleo (simulação, processamento, I/O)
+# Núcleo (simulação, processamento, I/O, ontologia, MSE)
 pip install alakoro-fibersense
 
-# Completo: GUI desktop + Machine Learning + streaming Kafka/Avro
-pip install alakoro-fibersense[gui,ml,streaming]
+# Completo: GUI desktop + Machine Learning + streaming Kafka/Avro + calibração Lua
+pip install alakoro-fibersense[gui,ml,streaming,calibration]
 ```
 
-> **Extras opcionais:** `[gui]` (interface gráfica PySide6), `[ml]` (PyTorch/torchvision), `[streaming]` (Kafka + Avro). O núcleo não puxa torch nem kafka — instale apenas o que for usar.
+> **Extras opcionais:** `[gui]` (interface gráfica PySide6/PyQtGraph), `[ml]` (PyTorch/torchvision), `[streaming]` (Kafka + Avro), `[calibration]` ou `[mse]` (cenários e calibração em Lua via `lupa`). O núcleo não puxa torch, kafka nem lupa — instale apenas o que for usar.
 
 ---
 
@@ -94,14 +98,22 @@ pip install alakoro-fibersense[gui,ml,streaming]
 |:---:|:---:|
 | **Clique e pronto!** | **Git, terminal, Docker** |
 | Para quem não quer saber de código | Para quem curte linha de comando |
-| [📖 Ver guia](INSTALL.md#-modo-leigo--click--ready) | [📖 Ver guia](INSTALL.md#-modo-geek--git-terminal-docker) |
+| [📖 Ver guia](INSTALL.md#-modo-leigo--clique-e-pronto--click--ready) | [📖 Ver guia](INSTALL.md) |
 
 ---
 
-### ✨ Novidades v2.11.0
+### ✨ Novidades Recentes (`main` / Unreleased)
+
+- 🏛️ **Heritage / MSE — Monitoramento da Saúde Estrutural** (`alakoro/mse`) — módulo completo para edifícios antigos de alvenaria: simulador físico com difusão térmica 1D (Owczarek 2021), pontes térmicas de fissuras, abertura de fissuras em Brillouin (DSS) com correção de cross-sensibilidade (≈ 20 µε/°C), recalque diferencial, emissão acústica (DAS 50–500 Hz) com *ringing* modal, vibração de torres e ruído urbano; `MotorInferenciaMSE` determinístico com correção térmica do DSS e **fusão multimodal** por `correlation_id`; ontologia paralela em português (`alakoro/ontology/estruturas.py`); núcleo C++20 (`mse.hpp`) com traits de material e fallback NumPy; cenários em Lua (`examples/mse_cenario.lua`); visualizador Qt `JanelaVisualizacaoMSE` e notebook `docs/Alakoro_MSE_Demo.ipynb`.
+- ⚡ **Morfologia de Fraturamento em Strain (Onda 3 / CL-09)** — núcleo C++20 header-only (`fracture_morphology.hpp`: concepts, `FracturePatternTraits<P>` constexpr, fold expressions, `std::span`, resultado move-only `noexcept`) com `compute_strain_rate` e 6 detectores: `convergence_band`, `heart_shape`, `blue_wings`, `antenna`, `break_line` e `post_shutin_reversal`; 17ª regra `FractureMorphologyRule`; 16ª assinatura `EventSignatureType.FRAC_INTERFERENCE` (`generate_frac_interference`, com `ground_truth`) e validação morfológica aditiva; `FractureMorphologyEvent` na ontologia; calibração Lua (`examples/calibracao_fracture_morphology.lua`) e janela Qt `JanelaAnaliseFraturamento`. Heurísticas determinísticas validadas em cenários sintéticos (sem inversão geomecânica).
+- 🌊 **Desacoplamento Tensão-Temperatura e Fluxo com Sinal (Onda 2 / CL-03, CL-04, CL-08, CL-12)** — Theil-Sen janelado em C++20 (`decouple_strain_temperature_d`); bandas LF (0,05–1,0 Hz) e de discriminação (15–100 Hz) com Butterworth; velocidade aparente **com sinal** por correlação cruzada de envoltórias (eventos v ≤ 0 rejeitados); discriminação ternária de fluxo (`hydraulic` / `thermal` / `inconclusive`); especialização ontológica dos 15 eventos originais, gauges WHT/DHT e campos Brillouin.
+- 🛠️ **Processamento, ML e Calibração Lua (Onda 2)** — rotas `process_lf()`/`process_hf()` com quality flags (saltos de unwrap, clipping, canais mortos, SNR); fator LF-DAS configurável (padrão 0,0028 °C/rad); `extract_lfdas`/`extract_hf_das`; features ML com velocidade assinada Δz/Δt, `delta_T_over_xf` e Welch com fs real; calibração de poço em Lua (`examples/calibracao_decoupling.lua`); janela Qt `JanelaAnaliseFluxo` (LF/HF/DTS lado a lado).
+- 🔧 **Confiabilidade de I/O, Ontologia e Núcleo (Onda 1 / CL-02, CL-06, CL-11)** — pacote renomeado de `src` para `alakoro`; dependências pesadas movidas para extras; WITSML infere a modalidade real do log e preserva `gauge_length_m` (leitura/escrita WITSML e ProdML); `align_lfdas_dts`/`regrid_to_common` antes do stack ML; validação de `sampling_rate_hz > 0` em Python e C++; severidade `Critical` preservada; schema Avro com `well_id`/`wellbore_id` opcionais; metadados de deploy no ProdML/Spool; MQTT marcado como experimental.
+
+### ✨ Destaques v2.11.0
 
 - ✅ **Interface Gráfica Desktop** (`alakoro/gui`) — PySide6 + PyQtGraph: drag-and-drop, undo/redo, heatmap 2D com ROI/colormap, perfis interativos, espectrograma STFT, presets/batch, relatórios HTML/PDF, log persistente e i18n
-- ✅ **Paridade DTS/DAS** — todos os processadores avançados C++20 agora suportam DAS e DTS (`*_d_das` / `*_d_dts`); DSS com fallback básico
+- ✅ **Paridade DTS/DAS** — todos os processadores avançados C++20 suportam DAS e DTS (`*_d_das` / `*_d_dts`); DSS com fallback básico
 - ✅ **Processadores Térmicos C++20** (`alakoro_core`) — `thermal_gradient_d`, `geothermal_baseline_correction_d`, `thermal_anomaly_detection_d`, `spatial_median_filter_d`
 - ✅ **DTSThermalProcessor** (`alakoro/processing/dts_processor.py`) — pipeline completo de limpeza, correção geotérmica, gradiente dT/dz, detecção de anomalias e velocidade de frente térmica
 - ✅ **DTSFeatureExtractor** (`alakoro/ml/features.py`) — features estatísticas, espectrais, térmicas e de anomalia para ML em DTS
@@ -113,12 +125,12 @@ pip install alakoro-fibersense[gui,ml,streaming]
 - ✅ **Integração Nativa com DASCore** — `AlakoroPatch`/`AlakoroSpool` compatíveis; leitura/escrita de formatos DASCore (dasdae, pickle, tdms, segy, febus, optodas, etc.); pipeline híbrido DASCore + C++20
 - ✅ **Integração Nativa com Xdas** — conversão direta `AlakoroPatch ↔ xdas.DataArray` e `AlakoroSpool ↔ xdas.DataCollection`; leitura/escrita NetCDF; pipeline híbrido Xdas + C++20
 - ✅ **Escape Hatches** — NumPy, pandas, xarray, ObsPy
-- ✅ **ProdML/WITSML** — leitura/escrita básica de arquivos Energistics
-- ✅ **Streaming** — monitoramento de diretório, Kafka + Avro com handshake PRODML e MQTT (básico)
-- ✅ **15 Assinaturas Canônicas** (M15) — 6 originais + 9 novas
+- ✅ **ProdML/WITSML** — leitura/escrita de arquivos Energistics com round-trip de gauge length e modalidade real
+- ✅ **Streaming** — monitoramento de diretório e Kafka + Avro com handshake PRODML (MQTT experimental)
+- ✅ **15 Assinaturas Canônicas** (M15) + **FRAC_INTERFERENCE** (CL-09)
 - ✅ **LF-DAS / eXDTS** (M1) — temperatura de alta taxa (~2s refresh)
-- ✅ **Ontologia** (`alakoro/ontology`) — modelo RDF/OWL + bridge com assinaturas
-- ✅ **Testes Unitários** — pytest com 213 testes passando
+- ✅ **Ontologia** (`alakoro/ontology`) — modelo RDF/OWL + bridge com assinaturas + domínio MSE em português
+- ✅ **Testes Unitários** — pytest com **672 testes passando** (3 skipped)
 - ✅ **PyPI** — `pip install alakoro-fibersense`
 - ✅ **CI/CD** — GitHub Actions com testes, lint, build C++, PyPI e release
 - ✅ **Documentação em 4 idiomas** — PT, EN, ES, ZH
@@ -146,6 +158,53 @@ validation = validator.validate_signature(jt, result)
 print(f"✅ {validation['passed']}/{validation['total']} passaram ({validation['success_rate']:.0f}%)")
 ```
 
+#### 🏛️ Heritage / MSE — Fissura Multimodal em Alvenaria Histórica
+
+```python
+from alakoro.mse import ConfigAquisicaoMSE, GeometriaEstrutura, GeradorAssinaturasMSE, MotorInferenciaMSE
+from alakoro.ontology import PropagacaoFissuraEvento, EventoAcusticoFissura
+
+geometria = GeometriaEstrutura(comprimento_fibra_m=100.0)
+acq = ConfigAquisicaoMSE(n_posicoes=200, passo_espacial_m=0.5, duracao_s=86400.0, fs_das_hz=1000.0)
+
+gerador = GeradorAssinaturasMSE(geometria, acq, seed=7)
+res = gerador.cenario_fissura_multimodal(
+    posicao_fissura_m=25.0,
+    abertura_mm=0.8,
+    taxa_creep_ue_dia=50.0,
+    offset_ponte_k=4.0,
+    n_eventos_das=6,
+    degrau_ue=200.0,
+    duracao_janela_das_s=20.0,
+)
+
+motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
+eventos = motor.inferir(dts=res["dts"], dss=res["dss"], das=res["das"], fs_das_hz=1000.0)
+
+fissuras = [e for e in eventos if isinstance(e, PropagacaoFissuraEvento)]
+acusticos = [e for e in eventos if isinstance(e, EventoAcusticoFissura)]
+print(f"Fissuras DSS: {len(fissuras)} | Eventos acústicos DAS: {len(acusticos)}")
+# Eventos corroborados em DSS+DAS+DTS compartilham correlation_id e confiança >= 0.9
+```
+
+#### ⚡ Morfologia de Fraturamento em Strain (CL-09)
+
+```python
+from alakoro.simulation import SignatureGenerator, WellGeometry, AcquisitionConfig
+from alakoro.ontology import InferenceEngine
+
+well = WellGeometry(depth_top=1200.0, depth_bottom=1400.0, n_channels=201)
+acq = AcquisitionConfig(trace_interval_s=0.5, duration_s=120.0, gauge_length_m=5.0)
+gen = SignatureGenerator(well, acq, seed=42)
+
+sig = gen.generate_frac_interference(perf_depth=1300.0)
+eventos = InferenceEngine().infer_from_signature(sig)
+
+for e in eventos:
+    if e.event_type == "frac_morphology":
+        print(e.morphology, round(e.depth_md, 2), e.morphology_time_s)
+```
+
 #### 🌡️ Processamento Térmico DTS
 
 ```python
@@ -153,7 +212,8 @@ import numpy as np
 from alakoro.processing import DTSThermalProcessor
 
 # temperature: array (n_times, n_channels) em °C
-temperature = np.random.randn(1000, 300) * 0.1 + 20.0
+rng = np.random.default_rng(42)
+temperature = rng.standard_normal((1000, 300)) * 0.1 + 20.0
 
 proc = DTSThermalProcessor(
     depth_step_m=1.0,
@@ -173,7 +233,7 @@ print(result['anomalies'].sum())         # número de amostras anômalas
 
 ### 🔌 Drivers Proprietários
 
-O Alakoro v2.9.0 introduz uma arquitetura de **plugins opcionais para drivers de fabricantes** DFOS/DAS. O core permanece MIT; drivers comerciais são distribuídos em pacotes separados e registrados via entry point `alakoro.driver`.
+O Alakoro introduz uma arquitetura de **plugins opcionais para drivers de fabricantes** DFOS/DAS. O core permanece MIT; drivers comerciais são distribuídos em pacotes separados e registrados via entry point `alakoro.driver`.
 
 ```python
 from alakoro.io.drivers import read_vendor, list_available_drivers, detect_driver
@@ -197,14 +257,18 @@ patch = read_vendor("/dados/poco.bin", vendor_hint="meu_fabricante")
 
 ### 🖥️ Interface Gráfica Desktop
 
-O Alakoro v2.11.0 inclui uma **GUI desktop nativa** construída com **PySide6** (licença LGPL) e **PyQtGraph** para visualização científica de alta performance.
+O Alakoro inclui uma **GUI desktop nativa** construída com **PySide6** (licença LGPL) e **PyQtGraph** para visualização científica de alta performance.
 
 ```bash
 # Instalar com dependências da GUI
 pip install alakoro-fibersense[gui]
 
-# Lançar
+# Lançar janela principal
 alakoro-gui
+
+# Janelas especializadas (também acessíveis via Python)
+python -m alakoro.gui.flow_analysis       # JanelaAnaliseFluxo (LF-DAS / HF-DAS / DTS)
+python -m alakoro.gui.fracture_analysis   # JanelaAnaliseFraturamento (strain / strain rate + padrões CL-09)
 ```
 
 Funcionalidades:
@@ -216,6 +280,9 @@ Funcionalidades:
 - 📊 Espectrograma STFT por canal
 - 🔧 Painel de processadores: Butterworth, detrend/demean/taper, median/SVD denoising, STA/LTA, PSD
 - 🌡️ Painel térmico DTS: gradiente, baseline geotérmico, anomalias, pipeline completo
+- 🌊 **Análise de Fluxo (`JanelaAnaliseFluxo`)** — LF-DAS, HF-DAS e DTS sincronizados com velocidade aparente assinada e discriminação ternária
+- ⚡ **Análise de Fraturamento (`JanelaAnaliseFraturamento`)** — strain e strain rate lado a lado, lista de padrões morfológicos (CL-09) e realces visuais de localização reportada
+- 🏛️ **Visualizador MSE (`JanelaVisualizacaoMSE`)** — temperatura (DTS), deformação (DSS) e acústica (DAS) lado a lado com marcação de fissuras em estruturas históricas
 - 🤖 Validação de assinaturas, relatório detalhado, máscara de anomalias e inferência ML
 - 🎓 Wizard de treinamento de modelos (Random Forest/SVM)
 - 🧱 Editor visual de pipelines e presets JSON
@@ -224,7 +291,7 @@ Funcionalidades:
 - 📊 Exportação de figuras configuráveis e relatórios HTML/PDF
 - 📝 Log persistente em `~/.alakoro/alakoro.log`
 
-> A GUI roda em thread separada para não travar a interface durante processamentos C++20.
+> A GUI roda processamentos em thread separada para não travar a interface durante o processamento C++20. Os módulos de processamento e o MSE não importam Qt (import lazy apenas nas janelas).
 
 ---
 
@@ -250,7 +317,7 @@ patch_back = xdas_to_alakoro(xda)
 ### 🗜️ Serialização e Streaming
 
 ```python
-# Avro (Python/fastavro) — ideal para Kafka e data lakes
+# Avro (Python/fastavro, extra [streaming]) — ideal para Kafka e data lakes
 payload = patch.to_avro_bytes(metadata={"sampling_rate_hz": 1000.0})
 restored = AlakoroPatch.from_avro_bytes(payload)
 
@@ -259,7 +326,7 @@ restored = AlakoroPatch.from_avro_bytes(payload)
 payload = patch.to_protobuf_bytes()
 restored = AlakoroPatch.from_protobuf_bytes(payload, modality="das")
 
-# Kafka + Avro + handshake PRODML
+# Kafka + Avro + handshake PRODML (extra [streaming])
 from alakoro.io.streaming import KafkaStreamDriver
 
 driver = KafkaStreamDriver("localhost:9092")
@@ -268,6 +335,8 @@ with driver:
     driver.produce(patch)
 ```
 
+> **Nota:** o suporte a MQTT está marcado como **experimental** (`NotImplementedError` documentado no driver).
+>
 > 📖 Veja [docs/api/serialization.md](docs/api/serialization.md) e [docs/integration/kafka_avro.md](docs/integration/kafka_avro.md).
 
 ---
@@ -291,10 +360,11 @@ python install/INSTALL_GUI.py
 # Via pip (recomendado)
 pip install alakoro-fibersense
 
-# Via Git
+# Via Git (com núcleo C++20)
 git clone https://github.com/Colombiano/Alakoro_FiberSense.git
 cd Alakoro_FiberSense
 pip install -r requirements.txt
+pip install -e . --no-build-isolation
 
 # Via Docker
 docker pull colombiano/alakoro-fibersense:latest
@@ -318,10 +388,18 @@ from alakoro.simulation import SignatureGenerator, WellGeometry, AcquisitionConf
 |-----------|-----------|
 | [INSTALL.md](INSTALL.md) | Guia de instalação completo |
 | [USER_GUIDE.md](USER_GUIDE.md) | Guia do usuário com exemplos |
+| [docs/inference_engine.md](docs/inference_engine.md) | Motor de inferência C++20, 17 regras canônicas, bindings e CL-09 |
+| [docs/technical_audit_das_dts_dss.md](docs/technical_audit_das_dts_dss.md) | Auditoria técnica DAS/DTS/DSS |
+| [docs/drivers/plugins.md](docs/drivers/plugins.md) | Guia de plugins para drivers proprietários |
+| [docs/api/serialization.md](docs/api/serialization.md) | Serialização Avro/Protobuf |
+| [docs/integration/kafka_avro.md](docs/integration/kafka_avro.md) | Integração Kafka + Avro + PRODML |
+| [docs/Alakoro_Demo.ipynb](docs/Alakoro_Demo.ipynb) | Notebook de demonstração de poços |
+| [docs/Alakoro_GUI_Demo.ipynb](docs/Alakoro_GUI_Demo.ipynb) | Notebook de demonstração da GUI |
+| [docs/Alakoro_MSE_Demo.ipynb](docs/Alakoro_MSE_Demo.ipynb) | Notebook MSE / Heritage (igreja histórica) |
+| [examples/](examples/) | Scripts Python e cenários/calibrações em Lua |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Como contribuir |
-| [CHANGELOG.md](CHANGELOG.md) | Histórico de versões |
+| [CHANGELOG.md](CHANGELOG.md) | Histórico de versões e Ondas 1–3 da auditoria |
 | [LICENSE](LICENSE) | MIT License |
-| [cronograma/Alakoro_FiberSense_Documento_Integrado_Atualizado.md](cronograma/Alakoro_FiberSense_Documento_Integrado_Atualizado.md) | Cronograma e roadmap atualizado |
 
 ---
 
@@ -336,42 +414,46 @@ Alakoro FiberSense v2.11.0
 │   └── INSTALL_GUI.py
 │
 ├── 🔵 alakoro/              # Código-fonte principal (pacote Python)
-│   ├── simulation/          # Geração de assinaturas e geometria de poço
-│   ├── processing/          # LF-DAS, processadores avançados e pipelines híbridos
-│   ├── validation/          # Validação de assinaturas canônicas
+│   ├── cpp/                 # Núcleo C++20 header-only + bindings pybind11 (CMake)
+│   │   ├── include/alakoro/ # inference_engine, fracture_morphology, decoupling, mse, etc.
+│   │   └── src/bindings.cpp # Módulo nativo _alakoro_core
+│   ├── simulation/          # Geração de assinaturas de poço e geometria
+│   ├── processing/          # LF-DAS/HF, detecção de fraturas, alinhamento multimodal, pipelines
+│   ├── validation/          # Validação de assinaturas canônicas e morfológicas
+│   ├── mse/                 # Heritage: SHM de edificações históricas (DTS/DSS/DAS + viewer Qt)
+│   ├── gui/                 # GUI desktop PySide6 + janelas de Fluxo e Fraturamento
 │   ├── events/              # Schema de eventos (JSON-LD / RDF)
-│   ├── ontology/            # Modelo semântico RDF/OWL + bridge com assinaturas
+│   ├── ontology/            # Modelo semântico RDF/OWL, motor Python, eventos de poço e MSE
 │   ├── io/                  # Entrada/saída de dados
-│   │   ├── dascore.py / dascore_formats.py  # Integração DASCore
+│   │   ├── dascore.py / dascore_formats.py   # Integração DASCore
 │   │   ├── xdas_adapter.py / xdas_formats.py # Integração Xdas
 │   │   ├── drivers/         # Plugins de drivers proprietários (MIT-safe)
-│   │   │   ├── base.py      # BaseVendorDriver
-│   │   │   ├── registry.py  # Descoberta por entry point + fallback
-│   │   │   └── optional/    # Drivers opcionais embarcados (ex: example_vendor)
 │   │   ├── prodml.py / witsml.py             # Formatos Energistics
-│   │   ├── avro_format.py   # Serialização Avro (fastavro)
-│   │   ├── streaming.py     # Streaming de diretórios, Kafka + Avro + MQTT
-│   └── ml/                  # Machine Learning (CNN, U-Net, regressor, trainer)
+│   │   ├── avro_format.py / protobuf_format.py
+│   │   └── streaming.py     # Diretórios, Kafka + Avro (MQTT experimental)
+│   └── ml/                  # Machine Learning (CNN, U-Net, features, regressor, trainer)
 │
-├── 🧪 tests/                # 216+ testes pytest
+├── ⚙️ alakoro_core/         # Pacote Python da extensão C++20 compilada
+├── 🧪 tests/                # Suíte pytest (672 passed, 3 skipped)
+├── 📜 examples/             # Exemplos Python e calibração/cenários em Lua
 ├── 🐳 Dockerfile            # Container Docker
 ├── ⚙️ .github/workflows/    # CI/CD (testes, Docker, PyPI, release)
-├── 📦 pyproject.toml        # Metadata PyPI (PEP 517/518) + entry points
-├── 📦 setup.py              # Compatibilidade legacy
-├── 📦 MANIFEST.in           # Arquivos extras no pacote
+├── 📦 pyproject.toml        # Metadata PyPI (PEP 517/518) + extras + entry points
 │
 ├── 🎸 docs/                 # Documentação completa
 │   ├── sphinx/              # Site Sphinx (make html)
 │   ├── drivers/             # Guia de plugins para drivers proprietários
 │   ├── architecture/        # Documentação de arquitetura
-│   ├── Alakoro_Demo.ipynb   # Notebook Jupyter interativo
-│   └── alakoro_logo.png     # Logo (Alakoro + Fibra Óptica)
+│   ├── images/              # Capturas de tela da GUI
+│   ├── Alakoro_Demo.ipynb
+│   ├── Alakoro_GUI_Demo.ipynb
+│   └── Alakoro_MSE_Demo.ipynb
 │
-└── 📚 Raiz                  # Documentação em 4 idiomas (PT/EN/ES/ZH)
+└── 📚 Raiz                 # Documentação em 4 idiomas (PT/EN/ES/ZH)
     ├── README.md            # Português (este arquivo)
-    ├── README.en.md
-    ├── README.es.md
-    ├── README.zh.md
+    ├── README.en.md         # English
+    ├── README.es.md         # Español
+    ├── README.zh.md         # 中文
     ├── INSTALL.md
     ├── USER_GUIDE.md
     ├── CONTRIBUTING.md
