@@ -56,6 +56,9 @@ class OntologyModel:
             (ALAKORO.TorreSineira, "Torre Sineira", "Bell Tower"),
             (ALAKORO.Cobertura, "Cobertura", "Roof"),
             (ALAKORO.Abobada, "Abóbada", "Vault"),
+            (ALAKORO.Madeira, "Madeira", "Wood"),
+            (ALAKORO.MadeiraConifera, "Madeira de Conífera", "Conifer Wood"),
+            (ALAKORO.MadeiraTropicalDensa, "Madeira Tropical Densa", "Dense Tropical Wood"),
             (ALAKORO.Fissura, "Fissura", "Crack"),
             (ALAKORO.InstalacaoFibra, "Instalação de Fibra", "Fiber Installation"),
         ]
@@ -65,8 +68,10 @@ class OntologyModel:
             self.graph.add((classe, RDFS.label, Literal(en, lang="en")))
         self.graph.add((ALAKORO.EdificioEclesiastico, RDFS.subClassOf, ALAKORO.Estrutura))
         for subclasse in (ALAKORO.Alvenaria, ALAKORO.Fundacao, ALAKORO.TorreSineira,
-                          ALAKORO.Cobertura, ALAKORO.Abobada):
+                          ALAKORO.Cobertura, ALAKORO.Abobada, ALAKORO.Madeira):
             self.graph.add((subclasse, RDFS.subClassOf, ALAKORO.ElementoEstrutural))
+        for subclasse in (ALAKORO.MadeiraConifera, ALAKORO.MadeiraTropicalDensa):
+            self.graph.add((subclasse, RDFS.subClassOf, ALAKORO.Madeira))
 
         propriedades_mse = [
             (ALAKORO.hasLocalizacao, XSD.string),
@@ -91,6 +96,12 @@ class OntologyModel:
             (ALAKORO.hasComprimentoM, XSD.float),
             (ALAKORO.hasTecnica, XSD.string),
             (ALAKORO.hasDataInstalacao, XSD.dateTime),
+            (ALAKORO.hasEspecieMadeira, XSD.string),
+            (ALAKORO.hasOrientacaoFibra, XSD.string),
+            (ALAKORO.hasUmidadeRelativaPct, XSD.float),
+            (ALAKORO.hasCoefHigroscopicoUeRh, XSD.float),
+            (ALAKORO.hasSnrPicoDb, XSD.float),
+            (ALAKORO.hasFwhmHz, XSD.float),
         ]
         for propriedade, alcance in propriedades_mse:
             self.graph.add((propriedade, RDF.type, OWL.DatatypeProperty))
@@ -107,12 +118,13 @@ class OntologyModel:
             self.graph.add((propriedade, RDFS.domain, dominio))
             self.graph.add((propriedade, RDFS.range, alcance))
 
-        # ─── Domínio poço: eventos canônicos (CL-12, IE:A-02) ───
-        # Well domain: canonical events (CL-12, IE:A-02). Registra como
-        # classes OWL as especializações de Event (as 4 pré-existentes e as
-        # 12 novas da Onda 2), tornando o grafo consultável por tipo de
-        # evento. / Registers the Event specializations (the 4 pre-existing
-        # and the 12 new Wave-2 ones) as OWL classes.
+        # ─── Domínio poço e MSE: eventos canônicos (CL-12, IE:A-02) ───
+        # Well and SHM domain: canonical events (CL-12, IE:A-02). Registra como
+        # classes OWL as especializações de Event (as 4 pré-existentes, as
+        # 12 novas da Onda 2 e as 6 de eventos estruturais MSE), tornando o
+        # grafo consultável por tipo de evento. / Registers the Event
+        # specializations (the 4 pre-existing, the 12 new Wave-2 ones and the
+        # 6 MSE structural events) as OWL classes.
         classes_eventos = [
             (ALAKORO.JouleThomsonEvent, "Evento Joule-Thomson", "Joule-Thomson Event"),
             (ALAKORO.LeakEvent, "Evento de Vazamento", "Leak Event"),
@@ -131,6 +143,12 @@ class OntologyModel:
             (ALAKORO.CrossflowZonalEvent, "Evento de Fluxo Cruzado Zonal", "Zonal Crossflow Event"),
             (ALAKORO.CementChannelingEvent, "Evento de Canalização de Cimento", "Cement Channeling Event"),
             (ALAKORO.WellboreReferenceMeasurements, "Medições de Referência do Poço", "Wellbore Reference Measurements"),
+            (ALAKORO.PropagacaoFissuraEvento, "Propagação de Fissura", "Crack Propagation Event"),
+            (ALAKORO.AberturaFissuraTermicaEvento, "Abertura Térmica de Fissura", "Thermal Crack Opening Event"),
+            (ALAKORO.EventoAcusticoFissura, "Evento Acústico de Fissura", "Crack Acoustic Emission Event"),
+            (ALAKORO.AnomaliaTermicaEvento, "Anomalia Térmica", "Thermal Anomaly Event"),
+            (ALAKORO.DanoModalEvento, "Dano Modal", "Modal Damage Event"),
+            (ALAKORO.RecalqueEvento, "Recalque Diferencial", "Differential Settlement Event"),
         ]
         for classe, pt, en in classes_eventos:
             self.graph.add((classe, RDF.type, OWL.Class))

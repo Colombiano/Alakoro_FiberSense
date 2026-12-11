@@ -31,6 +31,15 @@ from typing import Dict, Optional, Tuple
 
 import numpy as np
 
+from .materials import (
+    beta_higro_ue_rh,
+    calcular_strain_higroscopico,
+    constroi_serie_ur,
+    cte_por_orientacao,
+    difusividade_por_orientacao,
+    normaliza_nome_material,
+    resolver_material,
+)
 from .structures import ConfigAquisicaoMSE, GeometriaEstrutura, TipoAssinaturaMSE
 
 try:  # Extensão C++20 opcional (funções mse_*) / optional C++20 extension (mse_* fns)
@@ -63,7 +72,9 @@ AMPLITUDE_TERMICA_FISSURA_PADRAO_K: float = 15.0  # ciclo térmico local na fiss
 
 #: Materiais do núcleo C++ (nomes em minúsculas, vide mse_material_traits_d) /
 #: C++ core materials (lowercase names, see mse_material_traits_d).
-MATERIAIS_NUCLEO: Tuple[str, ...] = ("tijolo", "pedra", "argamassa", "concreto")
+MATERIAIS_NUCLEO: Tuple[str, ...] = (
+    "tijolo", "pedra", "argamassa", "concreto", "madeira_conifera", "madeira_tropical",
+)
 MATERIAL_NUCLEO_PADRAO: str = "tijolo"  # material default para α = 5e-7 m²/s (Owczarek 2021)
 
 _DIFUSIVIDADE_MATERIAL: Dict[str, float] = {}
@@ -320,18 +331,22 @@ class GeradorAssinaturasMSE:
 
     def difusao_termica_parede(self, alpha: float = 5e-7, amplitude_superficial_k: float = 20.0,
                                incluir_anual: bool = False, temperatura_base_c: float = 20.0,
-                               rugosidade_termica_k: float = 0.05, usar_nucleo: bool = True) -> Dict:
-        """Difusão térmica 1D em parede de alvenaria / 1D thermal diffusion in a masonry wall.
+                               rugosidade_termica_k: float = 0.05, usar_nucleo: bool = True,
+                               material: Optional[str] = None,
+                               orientacao: str = "transversal") -> Dict:
+        """Difusão térmica 1D em parede de alvenaria ou viga de madeira.
 
         Superposição harmônica do ciclo diário (T = 86400 s; opcionalmente o
         anual, T = 1 ano) com envelope espacial dado pela exposição solar ao
         longo do percurso da fibra e amortecimento/defasagem por profundidade
-        de instalação (solução analítica de Owczarek 2021).
+        de instalação (solução analítica de Owczarek 2021; Glass & Zelinka 2021
+        para madeira: δ_diário ≈ 6,2–6,6 cm na transversal).
 
         Parameters
         ----------
         alpha : float
-            Difusividade térmica da alvenaria (m²/s). Default: 5e-7 (faixa 3.5e-7–1e-6).
+            Difusividade térmica (m²/s). Default: 5e-7 (tijolo). Ignorado quando
+            `material` é informado.
         amplitude_superficial_k : float
             Amplitude térmica superficial diária A₀ (K). Default: 20 (faixa 15–35).
         incluir_anual : bool
@@ -342,14 +357,21 @@ class GeradorAssinaturasMSE:
             Desvio-padrão do ruído térmico branco (K). Default: 0.05.
         usar_nucleo : bool
             Usa o solver térmico C++ (`mse_thermal_wave_d`) quando o α casa
-            com a difusividade de um material do núcleo (default "tijolo"
-            para α = 5e-7 m²/s); False força o fallback NumPy puro.
+            com a difusividade de um material do núcleo; False força o fallback NumPy puro.
+        material : str, opcional
+            Nome/alias do material ('tijolo', 'pedra', 'madeira_conifera',
+            'madeira_tropical', etc.). Quando informado, resolve α do catálogo.
+        orientacao : str
+            Orientação da fibra em relação aos veios ('transversal' padrão para
+            difusão através da seção, ou 'longitudinal').
 
         Returns
         -------
         dict
             Dicionário canônico com 'dts' (n_t, n_z) em °C.
         """
+        if material is not None:
+            alpha = difusividade_por_orientacao(resolver_material(material), orientacao)
         n_t = self.acq.n_amostras_dts
         campo = self._campo_termico(n_t, self.acq.fs_dts_hz, alpha, amplitude_superficial_k,
                                     incluir_anual, rugosidade_termica_k, usar_nucleo=usar_nucleo)
@@ -363,6 +385,7 @@ class GeradorAssinaturasMSE:
                 "incluir_anual": incluir_anual,
                 "temperatura_base_c": temperatura_base_c,
                 "delta_penetracao_diario_m": delta_penetracao_m(alpha),
+                "material": normaliza_nome_material(material) if material is not None else None,
             },
         )
 
@@ -438,52 +461,52 @@ class GeradorAssinaturasMSE:
                     amplitude_termica_fissura_k: float = AMPLITUDE_TERMICA_FISSURA_PADRAO_K,
                     amplitude_termica_cabo_k: float = 20.0,
                     alpha: float = 5e-7, rugosidade_dss_ue: float = 5.0,
-                    usar_nucleo: bool = True) -> Dict:
-        """Abertura de fissura ativa medida por DSS (Brillouin) / Active crack opening measured by DSS.
+                    usar_nucleo: bool = True,
+                    material: Optional[str] = None, orientacao: str = "longitudinal",
+                    ur_pct: Optional[np.ndarray] = None, tau_higro_s: Optional[float] = None,
+                    ur_referencia_pct: float = 65.0,
+                    fator_mecanossorptivo_ue_dia_pct: float = 0.05) -> Dict:
+        """Abertura de fissura ativa medida por DSS (Brillouin), em alvenaria ou madeira.
 
-        Fissura ativa = pico localizado ε ≈ w/L_t (3500–5000 µε para
-        0.35–0.5 mm sobre L_t ≈ 10 cm; Glisic & Inaudi 2012), com largura
-        espacial ~2×L_SR e média no gauge. Inclui: creep (taxa µε/dia),
-        abertura/fecho térmico cíclico via CTE do tijolo (4–8e-6/°C) e a
-        cross-sensibilidade Brillouin de 20 µε/°C aplicada a *todo* o traço
-        (Hubbard 2021; Di Gennaro 2025).
+        Fissura ativa = pico localizado ε ≈ w/L_t (Glisic & Inaudi 2012), com
+        largura espacial ~2×L_SR e média no gauge. Inclui creep (taxa µε/dia),
+        abertura térmica cíclica via CTE do substrato (tijolo 4–8 µε/K; madeira
+        3,8 µε/K longitudinal ou 33–46 µε/K transversal, Glass & Zelinka 2021),
+        cross-sensibilidade Brillouin de 20 µε/°C no cabo e, quando `ur_pct` é
+        fornecido, a deformação higroscópica com atraso de difusão (Anaf et al.,
+        2020) mais a parcela irreversível de creep mecanossorptivo (O'Ceallaigh
+        et al., 2018; Eurocode 5).
 
         Parameters
         ----------
-        posicao_fissura_m : float
-            Posição da fissura ao longo da fibra (m).
-        abertura_mm : float
-            Abertura da fissura (mm). Default: 0.4.
-        taxa_creep_ue_dia : float
-            Taxa de creep da abertura (µε/dia). Default: 10 (faixa 1–50).
-        comprimento_transferencia_m : float
-            Comprimento de transferência de deformação L_t (m). Default: 0.1.
-        l_sr_m : float
-            Resolução espacial L_SR (m); largura do pico ~2×L_SR. Default: 1.
-        gauge_m : float
-            Comprimento de gauge (m) para a média móvel espacial.
-        incluir_termico : bool
-            Adiciona a cross-sensibilidade Brillouin (20 µε/°C) em todo o
-            traço, gerando o campo térmico do cabo como referência.
-        coef_expansao_termica : float
-            CTE do tijolo (1/°C). Default: 5.6e-6.
-        ciclo_sazonal : bool
-            Inclui o componente anual no ciclo térmico local e no cabo.
-        rugosidade_dss_ue : float
-            Ruído do sistema Brillouin (µε). Default: 5 (faixa ±2–20).
-        usar_nucleo : bool
-            Usa o perfil espacial C++ (`mse_crack_strain_profile_d`, pico
-            triangular com média-móvel de gauge do próprio núcleo) quando a
-            amostragem espacial é adequada (≥ 4 posições por L_SR — abaixo
-            disso o triângulo subestima o pico no grid coarse e mantém-se o
-            gaussiano NumPy). A evolução temporal (creep, térmico, ruído)
-            segue sempre em NumPy vetorizado. Default: True.
+        material : str, opcional
+            Material do substrato ('tijolo', 'madeira_conifera', 'madeira_tropical', etc.).
+            Quando informado, resolve CTE e α do catálogo conforme `orientacao`.
+        orientacao : str
+            Orientação da fibra em relação aos veios ('longitudinal', 'radial', 'tangencial').
+        ur_pct : np.ndarray, opcional
+            Série 1D (n_t,) de umidade relativa ambiente [%]. Gera strain higroscópico
+            concentrado na fissura/junta (perfil `forma`).
+        tau_higro_s : float, opcional
+            Constante de tempo de difusão de umidade [s]. Default: 12 h (conífera)
+            ou 24 h (tropical densa).
+        ur_referencia_pct : float
+            UR de referência (equilíbrio inicial sem strain higroscópico). Default: 65%.
+        fator_mecanossorptivo_ue_dia_pct : float
+            Incremento irreversível de creep (µε/dia) por ponto percentual de amplitude
+            de UR. Default: 0.05 (fator 1.0 desprezível em alvenaria).
 
         Returns
         -------
         dict
-            Dicionário canônico com 'dss' (n_t, n_z) em µε.
+            Dicionário canônico com 'dss' (n_t, n_z) em µε e componentes em 'parameters'.
         """
+        if material is not None:
+            props = resolver_material(material)
+            coef_expansao_termica = cte_por_orientacao(props, orientacao)
+            alpha = props.difusividade_m2_s
+        else:
+            props = resolver_material("tijolo", usar_cpp=False)
         n_t = self.acq.n_amostras_dss
         fs = self.acq.fs_dss_hz
         t = self._eixo_tempo(fs, n_t)
@@ -492,16 +515,36 @@ class GeradorAssinaturasMSE:
                                               comprimento_transferencia_m, l_sr_m,
                                               gauge_m, usar_nucleo=usar_nucleo)
         dias = t / 86400.0
+        beta_ur = beta_higro_ue_rh(props, orientacao)
+        tau_efetivo = float(tau_higro_s) if tau_higro_s is not None else float(props.tau_higro_padrao_s)
+        if ur_pct is not None and beta_ur > 0.0 and props.is_ortotropico:
+            ur_arr = np.asarray(ur_pct, dtype=float)
+            if ur_arr.ndim != 1 or ur_arr.shape[0] != n_t:
+                raise ValueError(f"ur_pct deve ter shape ({n_t},); recebido {ur_arr.shape}")
+            higro_1d = calcular_strain_higroscopico(ur_arr, 1.0 / fs, tau_efetivo, beta_ur,
+                                                    ur_referencia_pct=ur_referencia_pct)
+            amplitude_ur = float(np.nanmax(ur_arr) - np.nanmin(ur_arr))
+            creep_extra = taxa_creep_ue_dia * fator_mecanossorptivo_ue_dia_pct * amplitude_ur * dias
+            componente_higro = (higro_1d + creep_extra)[:, None] * forma[None, :]
+            dss_higro_extra = creep_extra
+        else:
+            higro_1d = np.zeros(n_t)
+            dss_higro_extra = np.zeros(n_t)
+            componente_higro = np.zeros((n_t, self.n_z))
+
         dss = pico_ue * forma[None, :]
         dss = dss + (taxa_creep_ue_dia * dias)[:, None] * forma[None, :]
         delta_t_local = amplitude_termica_fissura_k * np.sin(OMEGA_DIURNO_RAD_S * t)
         if ciclo_sazonal:
             delta_t_local = delta_t_local + self.A0_ANUAL_K * np.sin(OMEGA_DIURNO_RAD_S * RAZAO_OMEGA_ANUAL * t)
-        dss = dss + (coef_expansao_termica * delta_t_local * 1e6)[:, None] * forma[None, :]
+        componente_termico_local = (coef_expansao_termica * delta_t_local * 1e6)[:, None] * forma[None, :]
+        dss = dss + componente_termico_local + componente_higro
+        componente_cabo = np.zeros((n_t, self.n_z))
         if incluir_termico:
             campo_t = self._campo_termico(n_t, fs, alpha, amplitude_termica_cabo_k,
                                           ciclo_sazonal, rugosidade_k=0.05)
-            dss = dss + self.CROSS_BRILLOUIN * campo_t * 1e6
+            componente_cabo = self.CROSS_BRILLOUIN * campo_t * 1e6
+            dss = dss + componente_cabo
         if rugosidade_dss_ue > 0.0:
             dss = dss + self._rng.normal(0.0, rugosidade_dss_ue, (n_t, self.n_z))
         return self._finalizar(
@@ -517,6 +560,15 @@ class GeradorAssinaturasMSE:
                 "gauge_m": gauge_m,
                 "incluir_termico": incluir_termico,
                 "coef_expansao_termica": coef_expansao_termica,
+                "material": props.nome if material is not None else None,
+                "orientacao": orientacao,
+                "beta_higro_ue_rh": beta_ur,
+                "tau_higro_s": tau_efetivo,
+                "ur_pct": ur_pct,
+                "higro_1d_ue": higro_1d,
+                "mecanossorptivo_1d_ue": dss_higro_extra,
+                "componente_termico_local_ue": componente_termico_local,
+                "componente_cabo_ue": componente_cabo,
             },
         )
 
@@ -708,15 +760,19 @@ class GeradorAssinaturasMSE:
                                  l_sr_m: float = L_SR_PADRAO_M, gauge_m: float = 0.5,
                                  rugosidade_das_ue: float = 0.5,
                                  incluir_ruido_ambiental: bool = False,
-                                 usar_nucleo: bool = True) -> Dict:
+                                 usar_nucleo: bool = True,
+                                 resposta_das_realista: bool = False,
+                                 comprimento_gauge_das_m: float = 2.0) -> Dict:
         """Emissão acústica de fissura ativa (DAS) / Active crack acoustic emission (DAS).
 
         Eventos impulsivos na banda 50–500 Hz (conteúdo até 1–2 kHz), com
         subida rápida e decaimento exponencial (10–200 ms), centrados na
         posição da fissura. Cada evento deixa um degrau permanente
-        quase-estático de 5–250 µε (média no gauge, largura = gauge) e
-        excita o ringing modal da estrutura (torres de alvenaria: flexão
-        1–5 Hz, torção ~2–2.5×f1, amortecimento 1–5%).
+        quase-estático de 5–250 µε e excita o ringing modal da estrutura.
+        Com `resposta_das_realista=True`, aplica o filtro espacial de gauge
+        H(kx) = sinc(kx·Lg/2) ao campo dinâmico e dilui o degrau estático
+        pela razão gauge/Lg (Zhu et al., 2022; Aimar et al., 2024), modelando
+        a resposta real do DAS Φ-OTDR em vigas discretas de madeira.
 
         Parameters
         ----------
@@ -744,11 +800,14 @@ class GeradorAssinaturasMSE:
         incluir_ruido_ambiental : bool
             Sobrepõe o ruído ambiental de fundo.
         usar_nucleo : bool
-            Usa as formas de onda C++ quando disponíveis: `mse_ae_impulse_d`
-            para o transiente banda-limitado de cada evento (faixa estreita
-            centrada em f_k, degrau residual 10% da amplitude embutido) e
-            `mse_modal_decay_d` para o ringing modal. Default: True; o
-            fallback NumPy (senoide única + exponencial) permanece testado.
+            Usa as formas de onda C++ quando disponíveis (`mse_ae_impulse_d`,
+            `mse_modal_decay_d` e, com `resposta_das_realista`, `mse_gauge_sinc_d`).
+            Default: True; o fallback NumPy permanece testado.
+        resposta_das_realista : bool
+            Aplica o filtro sinc de gauge length ao DAS dinâmico e dilui o degrau
+            estático pela razão gauge/Lg. Default: False (preserva o modelo legado).
+        comprimento_gauge_das_m : float
+            Comprimento de gauge Lg do interrogador DAS [m]. Default: 2.0.
 
         Returns
         -------
@@ -790,7 +849,15 @@ class GeradorAssinaturasMSE:
             degrau_k = float(degrau_ue) if np.isscalar(degrau_ue) else float(self._rng.uniform(*degrau_ue))
             i_degrau = min(n_t - 1, i0 + int(dur_k * fs))
             passos[i_degrau] += degrau_k
-        das = das + np.cumsum(passos)[:, None] * forma[None, :]
+        if resposta_das_realista:
+            dx_m = float(self.acq.passo_espacial_m)
+            fn_sinc = funcao_nucleo_mse("mse_gauge_sinc_d") if usar_nucleo else None
+            if fn_sinc is not None:
+                das = np.asarray(fn_sinc(das, dx_m, float(comprimento_gauge_das_m)), dtype=float)
+            fator_degrau = min(1.0, float(gauge_m) / max(float(comprimento_gauge_das_m), float(gauge_m)))
+        else:
+            fator_degrau = 1.0
+        das = das + (fator_degrau * np.cumsum(passos))[:, None] * forma[None, :]
         if rugosidade_das_ue > 0.0:
             das = das + self._rng.normal(0.0, rugosidade_das_ue, (n_t, self.n_z))
         return self._finalizar(
@@ -805,6 +872,8 @@ class GeradorAssinaturasMSE:
                 "amortecimento_modal": amortecimento_modal,
                 "l_sr_m": l_sr_m,
                 "gauge_m": gauge_m,
+                "resposta_das_realista": bool(resposta_das_realista),
+                "comprimento_gauge_das_m": float(comprimento_gauge_das_m),
             },
         )
 
@@ -997,5 +1066,133 @@ class GeradorAssinaturasMSE:
                     "dss": res_dss["parameters"],
                     "das": res_das["parameters"],
                 },
+            },
+        )
+
+    def cenario_igreja_colonial_mista(
+        self,
+        posicao_fissura_alvenaria_m: float = 15.0,
+        posicao_fissura_madeira_m: float = 65.0,
+        abertura_alvenaria_mm: float = 0.4,
+        abertura_madeira_mm: float = 0.25,
+        taxa_creep_alvenaria_ue_dia: float = 10.0,
+        taxa_creep_madeira_ue_dia: float = 4.0,
+        offset_ponte_k: float = 3.0,
+        n_eventos_das: int = 6,
+        ur_base_pct: float = 65.0,
+        ur_amplitude_diaria_pct: float = 12.0,
+        ur_amplitude_semanal_pct: float = 15.0,
+        incluir_termico: bool = True,
+        duracao_janela_das_s: Optional[float] = None,
+        material_madeira: str = "madeira_tropical",
+        orientacao_madeira: str = "longitudinal",
+        resposta_das_realista: bool = True,
+    ) -> Dict:
+        """Cenário de igreja colonial luso-brasileira com alvenaria + madeira.
+
+        Combina, na mesma campanha de DTS/DSS/DAS:
+        - fachada/torre em alvenaria (tijolo com cal, α = 5e-7 m²/s, CTE = 5,6 µε/K)
+          com fissura ativa, ponte térmica e creep;
+        - nave/cobertura em madeira (α_perp ≈ 1,4–1,6e-7 m²/s, CTE_L = 3,8 µε/K)
+          sujeita a ciclos diários e semanais de umidade relativa no sótão,
+          gerando higroexpansão reversível (Anaf et al., 2020), creep
+          mecanossorptivo (O'Ceallaigh et al., 2018) e fissura ativa em DSS/DAS.
+
+        Se `self.geometria.trechos` não declarar nenhum trecho de madeira,
+        usa uma janela de 12 m ao redor de `posicao_fissura_madeira_m` como nave
+        de madeira (permitindo uso direto com `GeometriaEstrutura()` padrão).
+
+        Returns
+        -------
+        dict
+            Dicionário canônico com 'dts', 'dss', 'das' e 'parameters' contendo
+            `ur_pct`, `fs_dss_hz` e `componentes_dss` (termico_cabo_ue,
+            higroscopico_ue, mecanico_ue) prontos para `MotorInferenciaMSE.inferir`.
+        """
+        props_mad = resolver_material(material_madeira)
+        if not props_mad.is_ortotropico:
+            raise ValueError(f"material_madeira deve ser uma madeira; recebido {material_madeira!r}")
+        n_t = self.acq.n_amostras_dts
+        fs = self.acq.fs_dts_hz
+        t = self._eixo_tempo(fs, n_t)
+        z = self.posicoes
+
+        peso_madeira = np.zeros(self.n_z)
+        for trecho in self.geometria.trechos:
+            if trecho.material is not None and resolver_material(trecho.material).is_ortotropico:
+                peso_madeira[(z >= trecho.inicio_m) & (z <= trecho.fim_m)] = 1.0
+        if not peso_madeira.any():
+            peso_madeira = np.exp(-0.5 * ((z - posicao_fissura_madeira_m) / 6.0) ** 2)
+
+        # DTS: difusividade por trecho (alvenaria vs. transversal da madeira) + ponte térmica.
+        alpha_alv = 5e-7
+        campo_alv = self._campo_termico(n_t, fs, alpha_alv, 20.0, False, 0.05)
+        campo_mad = self._campo_termico(n_t, fs, props_mad.difusividade_m2_s, 25.0, False, 0.08)
+        campo_t = (1.0 - peso_madeira)[None, :] * campo_alv + peso_madeira[None, :] * campo_mad
+        perfil_ponte = np.exp(-0.5 * ((z - posicao_fissura_alvenaria_m) / 1.0) ** 2)
+        dts = 20.0 + campo_t + offset_ponte_k * perfil_ponte[None, :]
+
+        # UR: sótão/cobertura ventilada tem oscilação diária mais intensa que a nave interna.
+        ur_pct = constroi_serie_ur(
+            n_t, fs, ur_base_pct=ur_base_pct,
+            amplitude_diaria_pct=ur_amplitude_diaria_pct,
+            amplitude_semanal_pct=ur_amplitude_semanal_pct,
+            fase_diaria_rad=-0.5 * np.pi,
+            rng=self._rng, ruido_pct=0.4,
+        )
+
+        # DSS: fissuras nas duas subestruturas + higroscopia na madeira + efeito do cabo.
+        pico_alv = abertura_alvenaria_mm * 1e-3 / 0.1 * 1e6
+        forma_alv = self._perfil_espacial_fissura(posicao_fissura_alvenaria_m, abertura_alvenaria_mm,
+                                                  0.1, self.L_SR_PADRAO_M, 0.5)
+        pico_mad = abertura_madeira_mm * 1e-3 / 0.15 * 1e6
+        forma_mad = self._perfil_espacial_fissura(posicao_fissura_madeira_m, abertura_madeira_mm,
+                                                  0.15, self.L_SR_PADRAO_M, 0.5)
+        dias = t / 86400.0
+        cte_mad_ue_k = cte_por_orientacao(props_mad, orientacao_madeira) * 1e6
+        beta_ur = beta_higro_ue_rh(props_mad, orientacao_madeira)
+        higro_1d = calcular_strain_higroscopico(
+            ur_pct, 1.0 / fs, props_mad.tau_higro_padrao_s, beta_ur, ur_referencia_pct=ur_base_pct,
+        )
+        mecanossorptivo_1d = (taxa_creep_madeira_ue_dia * 0.05
+                              * float(np.nanmax(ur_pct) - np.nanmin(ur_pct)) * dias)
+        termico_local_mad = cte_mad_ue_k * 15.0 * np.sin(OMEGA_DIURNO_RAD_S * t)
+
+        mecanico_ue = (
+            (pico_alv + taxa_creep_alvenaria_ue_dia * dias)[:, None] * forma_alv[None, :]
+            + (pico_mad + taxa_creep_madeira_ue_dia * dias + mecanossorptivo_1d)[:, None] * forma_mad[None, :]
+        )
+        higro_ue = higro_1d[:, None] * forma_mad[None, :]
+        cabo_ue = self.CROSS_BRILLOUIN * campo_t * 1e6 if incluir_termico else np.zeros_like(dts)
+        dss = (mecanico_ue + higro_ue
+               + (5.6 * 15.0 * np.sin(OMEGA_DIURNO_RAD_S * t))[:, None] * forma_alv[None, :]
+               + termico_local_mad[:, None] * forma_mad[None, :]
+               + cabo_ue + self._rng.normal(0.0, 4.0, (n_t, self.n_z)))
+
+        # DAS: emissão acústica localizada na viga de madeira com filtro de gauge.
+        res_das = self.emissao_acustica_fissura(
+            posicao_fissura_madeira_m, n_eventos=n_eventos_das,
+            faixa_hz=(60.0, 400.0), degrau_ue=35.0, amplitude_burst_ue=(15.0, 30.0),
+            faixa_modal_hz=(1.5, 4.5), duracao_janela_s=duracao_janela_das_s,
+            rugosidade_das_ue=0.5, resposta_das_realista=resposta_das_realista,
+        )
+        return self._finalizar(
+            dts=dts, dss=dss, das=res_das["das"],
+            signature_type=TipoAssinaturaMSE.CENARIO_IGREJA_COLONIAL_MISTA,
+            parameters={
+                "posicao_fissura_alvenaria_m": posicao_fissura_alvenaria_m,
+                "posicao_fissura_madeira_m": posicao_fissura_madeira_m,
+                "abertura_alvenaria_mm": abertura_alvenaria_mm,
+                "abertura_madeira_mm": abertura_madeira_mm,
+                "material_madeira": props_mad.nome,
+                "orientacao_madeira": orientacao_madeira,
+                "ur_pct": ur_pct,
+                "fs_dss_hz": fs,
+                "componentes_dss": {
+                    "termico_cabo_ue": cabo_ue,
+                    "higroscopico_ue": higro_ue,
+                    "mecanico_ue": mecanico_ue,
+                },
+                "das": res_das["parameters"],
             },
         )

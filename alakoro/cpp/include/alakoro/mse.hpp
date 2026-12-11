@@ -25,11 +25,14 @@
 #pragma once
 
 #include "alakoro/concepts.hpp"
+#include "alakoro/fft.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <span>
@@ -41,16 +44,18 @@
 namespace alakoro::mse {
 
 /**
- * @brief Materiais de alvenaria típicos de edifícios antigos.
+ * @brief Materiais de alvenaria e madeira típicos de edifícios históricos.
  *
  * Enum class forte: evita conversões implícitas e permite especialização
- * total de MaterialTraits<M> em tempo de compilação.
+ * total de MaterialTraits<M> em tempo de compilação. Valores 0–3 preservados.
  */
 enum class MaterialAlvenaria {
-    Tijolo,     ///< Tijolo cerâmico/macliço (α = 5.0e-7 m²/s)
-    Pedra,      ///< Alvenaria de pedra aparente (α = 1.2e-6 m²/s)
-    Argamassa,  ///< Argamassa de cal/areia (α = 3.0e-7 m²/s)
-    Concreto,   ///< Concreto simples/armado (α = 5.0e-6 m²/s)
+    Tijolo,                 ///< Tijolo cerâmico/macliço (α = 5.0e-7 m²/s)
+    Pedra,                  ///< Alvenaria de pedra aparente (α = 1.2e-6 m²/s)
+    Argamassa,              ///< Argamassa de cal/areia (α = 3.0e-7 m²/s)
+    Concreto,               ///< Concreto simples/armado (α = 5.0e-6 m²/s)
+    MadeiraConifera,        ///< Cedro/pinho/peroba (α_perp = 1.6e-7 m²/s)
+    MadeiraTropicalDensa,   ///< Ipê/maçaranduba/jatobá (α_perp = 1.4e-7 m²/s)
 };
 
 /**
@@ -67,66 +72,119 @@ template <MaterialAlvenaria M>
         return "Pedra";
     } else if constexpr (M == MaterialAlvenaria::Argamassa) {
         return "Argamassa";
-    } else {
-        static_assert(M == MaterialAlvenaria::Concreto, "material desconhecido");
+    } else if constexpr (M == MaterialAlvenaria::Concreto) {
         return "Concreto";
+    } else if constexpr (M == MaterialAlvenaria::MadeiraConifera) {
+        return "MadeiraConifera";
+    } else {
+        static_assert(M == MaterialAlvenaria::MadeiraTropicalDensa, "material desconhecido");
+        return "MadeiraTropicalDensa";
     }
 }
 
 /**
- * @brief Propriedades físicas do material em tempo de compilação.
+ * @brief Propriedades higrotérmicas do material em tempo de compilação.
  *
- * Traits clássicos: especializações completas fornecem constantes constexpr
- * sem custo em runtime. Valores típicos de literatura para alvenaria
- * (difusividade térmica α e coeficiente de dilatação linear).
- *
- * Compile-time traits: full specializations provide constexpr constants.
- * Typical literature values for masonry (thermal diffusivity α and
- * coefficient of linear thermal expansion).
+ * Alvenaria (isotrópica, β_higro = 0): Glass & Zelinka (2021) e Owczarek et al. (2021).
+ * Madeira (ortotrópica): Glass & Zelinka (2021, USDA FPL-GTR-282, Cap. 4, Eqs. 4–17 a 4–23)
+ * e Chudnoff (1984, USDA Agric. Handbook 607) para ipê/maçaranduba.
+ * Coeficientes higroscópicos β em µε por 1% de teor de umidade (UC), assumindo
+ * ponto de saturação das fibras MC_fs ≈ 30% (Eq. 4–9: β = S0 / 30).
  */
 template <MaterialAlvenaria M>
 struct MaterialTraits;
 
 template <>
 struct MaterialTraits<MaterialAlvenaria::Tijolo> {
-    static constexpr double difusividade_m2_s   = 5.0e-7;   ///< α típico do tijolo [m²/s]
-    static constexpr double coef_dilatacao_1_c  = 5.6e-6;   ///< dilatação linear [1/°C]
+    static constexpr double difusividade_m2_s            = 5.0e-7;
+    static constexpr double coef_dilatacao_1_c           = 5.6e-6;
+    static constexpr double difusividade_transversal_m2_s  = difusividade_m2_s;
+    static constexpr double difusividade_longitudinal_m2_s = difusividade_m2_s;
+    static constexpr double coef_dilatacao_transv_1_c    = coef_dilatacao_1_c;
+    static constexpr double coef_higro_long_ue_pct_uc    = 0.0;
+    static constexpr double coef_higro_transv_ue_pct_uc  = 0.0;
+    static constexpr bool   is_ortotropico               = false;
 };
 
 template <>
 struct MaterialTraits<MaterialAlvenaria::Pedra> {
-    static constexpr double difusividade_m2_s   = 1.2e-6;
-    static constexpr double coef_dilatacao_1_c  = 6.5e-6;
+    static constexpr double difusividade_m2_s            = 1.2e-6;
+    static constexpr double coef_dilatacao_1_c           = 6.5e-6;
+    static constexpr double difusividade_transversal_m2_s  = difusividade_m2_s;
+    static constexpr double difusividade_longitudinal_m2_s = difusividade_m2_s;
+    static constexpr double coef_dilatacao_transv_1_c    = coef_dilatacao_1_c;
+    static constexpr double coef_higro_long_ue_pct_uc    = 0.0;
+    static constexpr double coef_higro_transv_ue_pct_uc  = 0.0;
+    static constexpr bool   is_ortotropico               = false;
 };
 
 template <>
 struct MaterialTraits<MaterialAlvenaria::Argamassa> {
-    static constexpr double difusividade_m2_s   = 3.0e-7;
-    static constexpr double coef_dilatacao_1_c  = 4.5e-6;
+    static constexpr double difusividade_m2_s            = 3.0e-7;
+    static constexpr double coef_dilatacao_1_c           = 4.5e-6;
+    static constexpr double difusividade_transversal_m2_s  = difusividade_m2_s;
+    static constexpr double difusividade_longitudinal_m2_s = difusividade_m2_s;
+    static constexpr double coef_dilatacao_transv_1_c    = coef_dilatacao_1_c;
+    static constexpr double coef_higro_long_ue_pct_uc    = 0.0;
+    static constexpr double coef_higro_transv_ue_pct_uc  = 0.0;
+    static constexpr bool   is_ortotropico               = false;
 };
 
 template <>
 struct MaterialTraits<MaterialAlvenaria::Concreto> {
-    static constexpr double difusividade_m2_s   = 5.0e-6;
-    static constexpr double coef_dilatacao_1_c  = 10.0e-6;
+    static constexpr double difusividade_m2_s            = 5.0e-6;
+    static constexpr double coef_dilatacao_1_c           = 10.0e-6;
+    static constexpr double difusividade_transversal_m2_s  = difusividade_m2_s;
+    static constexpr double difusividade_longitudinal_m2_s = difusividade_m2_s;
+    static constexpr double coef_dilatacao_transv_1_c    = coef_dilatacao_1_c;
+    static constexpr double coef_higro_long_ue_pct_uc    = 0.0;
+    static constexpr double coef_higro_transv_ue_pct_uc  = 0.0;
+    static constexpr bool   is_ortotropico               = false;
+};
+
+template <>
+struct MaterialTraits<MaterialAlvenaria::MadeiraConifera> {
+    static constexpr double difusividade_m2_s            = 1.6e-7;    ///< α_perp (G0 ≈ 0.45)
+    static constexpr double coef_dilatacao_1_c           = 3.8e-6;    ///< α_L (3.1–4.5 µε/K)
+    static constexpr double difusividade_transversal_m2_s  = 1.6e-7;
+    static constexpr double difusividade_longitudinal_m2_s = 2.9e-7;  ///< k_par/k_perp ≈ 1.8
+    static constexpr double coef_dilatacao_transv_1_c    = 33.0e-6;   ///< α_T = 32.4·G0 + 18.4
+    static constexpr double coef_higro_long_ue_pct_uc    = 50.0;      ///< S0_L = 0.15%
+    static constexpr double coef_higro_transv_ue_pct_uc  = 2000.0;    ///< S0_T = 6.0% (peroba/cedro)
+    static constexpr bool   is_ortotropico               = true;
+};
+
+template <>
+struct MaterialTraits<MaterialAlvenaria::MadeiraTropicalDensa> {
+    static constexpr double difusividade_m2_s            = 1.4e-7;    ///< α_perp (G0 ≈ 0.85)
+    static constexpr double coef_dilatacao_1_c           = 3.8e-6;    ///< α_L
+    static constexpr double difusividade_transversal_m2_s  = 1.4e-7;
+    static constexpr double difusividade_longitudinal_m2_s = 2.5e-7;
+    static constexpr double coef_dilatacao_transv_1_c    = 46.0e-6;   ///< α_T (ipê G0 ≈ 0.85)
+    static constexpr double coef_higro_long_ue_pct_uc    = 50.0;      ///< S0_L = 0.15%
+    static constexpr double coef_higro_transv_ue_pct_uc  = 2900.0;    ///< S0_T = 8.7% (ipê/maçaranduba)
+    static constexpr bool   is_ortotropico               = true;
 };
 
 /**
  * @brief Profundidade de penetração térmica δ = sqrt(2α/ω) [m].
  *
  * ω = 2π/periodo_s. Para o ciclo diário (periodo_s = 86400 s) o tijolo tem
- * δ ≈ 0.117 m; para o ciclo anual (365.25 d) δ ≈ 2.24 m.
+ * δ ≈ 0.117 m e a madeira (transversal) δ ≈ 0.061–0.066 m.
  *
- * Thermal penetration depth δ = sqrt(2α/ω), ω = 2π/periodo_s. Daily cycle
- * gives δ ≈ 0.117 m for brick; annual cycle δ ≈ 2.24 m.
+ * @param periodo_s Período da oscilação [s] (> 0).
+ * @param longitudinal Se true usa α_longitudinal; caso contrário α_transversal
+ *                     (que coincide com α na alvenaria isotrópica).
  */
 template <MaterialAlvenaria M>
-[[nodiscard]] constexpr double penetracao_termica_m(double periodo_s) {
+[[nodiscard]] constexpr double penetracao_termica_m(double periodo_s, bool longitudinal = false) {
     if (!(periodo_s > 0.0)) {
         throw std::invalid_argument("penetracao_termica_m: periodo_s must be positive");
     }
     const double omega = 2.0 * std::numbers::pi_v<double> / periodo_s;
-    return std::sqrt(2.0 * MaterialTraits<M>::difusividade_m2_s / omega);
+    const double alpha = longitudinal ? MaterialTraits<M>::difusividade_longitudinal_m2_s
+                                      : MaterialTraits<M>::difusividade_transversal_m2_s;
+    return std::sqrt(2.0 * alpha / omega);
 }
 
 /**
@@ -544,6 +602,229 @@ template <FloatingPoint T>
         x[n] = amplitude * std::exp(-sigma * t) * std::cos(wd * t);
     }
     return x;
+}
+
+/**
+ * @brief Deformação higroscópica ε_hig(t) a partir da umidade relativa UR(t).
+ *
+ * Modela o atraso de difusão de umidade na peça de madeira por um filtro
+ * causal de 1ª ordem (aproximação de equilíbrio EMC efetivo):
+ *
+ *   EMC_eff[k] = EMC_eff[k-1] + (1 − exp(−dt/τ))·(UR[k] − EMC_eff[k-1])
+ *   ε_hig[k]   = β_UR · (EMC_eff[k] − UR_ref)
+ *
+ * Glass & Zelinka (2021, Cap. 4 e 13): dEMC/dUR ≈ 0.16 %UC/%UR na faixa de
+ * 40–80% UR; β_UR = β_MC · (dEMC/dUR). Anaf et al. (2020, Sensors 20:305).
+ *
+ * NaN/Inf na UR produzem NaN na saída e preservam o estado do filtro.
+ * A condição inicial é o equilíbrio com a primeira UR finita (sem transientes
+ * artificiais de partida). Quando ur_referencia_pct é NaN, usa a primeira UR finita.
+ *
+ * @param ur_pct Série temporal de umidade relativa [%] (1D).
+ * @param dt_s Passo de amostragem [s] (> 0).
+ * @param tau_s Constante de tempo de difusão de umidade [s] (>= 0; 0 = equilíbrio instantâneo).
+ * @param beta_ue_rh Coeficiente higroscópico efetivo [µε / %UR] (>= 0).
+ * @param ur_referencia_pct UR de referência [%] (finita ou NaN = primeira UR válida).
+ */
+[[nodiscard]] inline std::vector<double> decompoe_onda_higroscopica(
+    std::span<const double> ur_pct,
+    double dt_s,
+    double tau_s,
+    double beta_ue_rh,
+    double ur_referencia_pct = std::numeric_limits<double>::quiet_NaN()) {
+    if (ur_pct.empty()) {
+        throw std::invalid_argument("decompoe_onda_higroscopica: ur_pct must not be empty");
+    }
+    if (!(dt_s > 0.0) || !std::isfinite(dt_s)) {
+        throw std::invalid_argument("decompoe_onda_higroscopica: dt_s must be positive and finite");
+    }
+    if (!(tau_s >= 0.0) || !std::isfinite(tau_s)) {
+        throw std::invalid_argument("decompoe_onda_higroscopica: tau_s must be finite and >= 0");
+    }
+    if (!(beta_ue_rh >= 0.0) || !std::isfinite(beta_ue_rh)) {
+        throw std::invalid_argument("decompoe_onda_higroscopica: beta_ue_rh must be finite and >= 0");
+    }
+    const bool tem_ref = std::isfinite(ur_referencia_pct);
+    if (!tem_ref && !std::isnan(ur_referencia_pct)) {
+        throw std::invalid_argument("decompoe_onda_higroscopica: ur_referencia_pct must be finite or NaN");
+    }
+
+    const double peso = (tau_s == 0.0) ? 1.0 : (1.0 - std::exp(-dt_s / tau_s));
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> saida(ur_pct.size(), nan);
+    double emc_efetivo = nan;
+    double ref = ur_referencia_pct;
+    bool inicializado = false;
+    for (std::size_t k = 0; k < ur_pct.size(); ++k) {
+        const double ur = ur_pct[k];
+        if (!std::isfinite(ur)) {
+            saida[k] = nan;
+            continue;
+        }
+        if (!inicializado) {
+            emc_efetivo = ur;
+            if (!tem_ref) {
+                ref = ur;
+            }
+            inicializado = true;
+        } else {
+            emc_efetivo += peso * (ur - emc_efetivo);
+        }
+        saida[k] = beta_ue_rh * (emc_efetivo - ref);
+    }
+    return saida;
+}
+
+/**
+ * @brief Aplica o filtro espacial de gauge length H(kx) = sinc(kx·Lg/2) a um campo (t, z).
+ *
+ * Em DAS por Φ-OTDR, a fase medida é a diferença de deslocamento entre z−Lg/2 e z+Lg/2,
+ * equivalente à média espacial da deformação em [z−Lg/2, z+Lg/2] (Zhu et al., 2022;
+ * Aimar et al., 2024). No domínio da frequência espacial kx, essa média multiplica
+ * o espectro por sinc(kx·Lg/2), com primeiro nulo em λ = Lg (fx = 1/Lg).
+ *
+ * Usa a FFT radix-2 de `alakoro/fft.hpp` com extensão por reflexão simétrica
+ * nas extremidades até >= 2·n_z (potência de 2), preservando o nível DC e
+ * evitando degraus artificiais de zero-padding nas bordas da fibra.
+ * Canais NaN/Inf entram como zero. Se n_z < 4 ou Lg <= dx_m, retorna cópia
+ * por movimento sem atenuação resolvível.
+ *
+ * @param sinal_tz Campo 2D row-major (n_t, n_z) em µε.
+ * @param n_t Número de amostras temporais.
+ * @param n_z Número de canais espaciais.
+ * @param dx_m Passo espacial entre canais [m] (> 0).
+ * @param comprimento_gauge_m Comprimento de gauge Lg [m] (>= 0).
+ */
+[[nodiscard]] inline std::vector<double> filtra_gauge_sinc(std::span<const double> sinal_tz,
+                                                           std::size_t n_t,
+                                                           std::size_t n_z,
+                                                           double dx_m,
+                                                           double comprimento_gauge_m) {
+    if (n_t == 0 || n_z == 0 || sinal_tz.size() != n_t * n_z) {
+        throw std::invalid_argument("filtra_gauge_sinc: sinal_tz size must equal n_t * n_z");
+    }
+    if (!(dx_m > 0.0) || !std::isfinite(dx_m)) {
+        throw std::invalid_argument("filtra_gauge_sinc: dx_m must be positive and finite");
+    }
+    if (!(comprimento_gauge_m >= 0.0) || !std::isfinite(comprimento_gauge_m)) {
+        throw std::invalid_argument("filtra_gauge_sinc: comprimento_gauge_m must be finite and >= 0");
+    }
+
+    std::vector<double> saida(sinal_tz.begin(), sinal_tz.end());
+    if (n_z < 4 || comprimento_gauge_m <= dx_m) {
+        return saida;
+    }
+
+    std::size_t n_fft = 1;
+    while (n_fft < 2 * n_z) {
+        n_fft <<= 1;
+    }
+    std::vector<double> resposta(n_fft, 1.0);
+    const double inv_n_fft_dz = 1.0 / (static_cast<double>(n_fft) * dx_m);
+    for (std::size_t j = 0; j < n_fft; ++j) {
+        const double f_z = (j <= n_fft / 2)
+            ? static_cast<double>(j) * inv_n_fft_dz
+            : static_cast<double>(static_cast<std::ptrdiff_t>(j) - static_cast<std::ptrdiff_t>(n_fft))
+              * inv_n_fft_dz;
+        const double u = std::numbers::pi_v<double> * f_z * comprimento_gauge_m;
+        resposta[j] = (std::abs(u) < 1.0e-12) ? 1.0 : (std::sin(u) / u);
+    }
+
+    // Reflexão simétrica (a b c d | c b a b c d ...): contínua nas bordas e DC-preservante.
+    std::vector<std::size_t> indice_espelhado(n_fft);
+    const std::size_t periodo_reflexao = 2 * (n_z - 1);
+    for (std::size_t j = 0; j < n_fft; ++j) {
+        const std::size_t r = j % periodo_reflexao;
+        indice_espelhado[j] = (r < n_z) ? r : (periodo_reflexao - r);
+    }
+
+    std::vector<std::complex<double>> linha(n_fft);
+    for (std::size_t t = 0; t < n_t; ++t) {
+        const double* origem = sinal_tz.data() + t * n_z;
+        for (std::size_t j = 0; j < n_fft; ++j) {
+            const double v = origem[indice_espelhado[j]];
+            linha[j] = std::complex<double>{std::isfinite(v) ? v : 0.0, 0.0};
+        }
+        alakoro::fft::fft<double>(linha, false);
+        for (std::size_t j = 0; j < n_fft; ++j) {
+            linha[j] *= resposta[j];
+        }
+        alakoro::fft::fft<double>(linha, true);
+        double* destino = saida.data() + t * n_z;
+        for (std::size_t z = 0; z < n_z; ++z) {
+            destino[z] = linha[z].real();
+        }
+    }
+    return saida;
+}
+
+/**
+ * @brief Razão STA/LTA com janela espacial local (média de canais vizinhos).
+ *
+ * Para cada canal central zc, calcula a envoltória média na janela espacial
+ * [zc − janela_canais/2, zc + janela_canais/2] e a razão STA/LTA de médias móveis
+ * causais (mesma convenção de `MotorInferenciaMSE._sta_lta`). O resultado em (t, zc)
+ * é o máximo das razões das janelas que cobrem zc — evita que a média sobre 100 m
+ * de fibra dilua eventos acústicos restritos a uma única viga de madeira.
+ *
+ * @param envoltoria_tz Envoltória não negativa 2D row-major (n_t, n_z).
+ * @param n_t Número de amostras temporais.
+ * @param n_z Número de canais espaciais.
+ * @param janela_canais Largura da janela espacial em canais (>= 1; n_z reproduz a média global).
+ * @param n_sta Amostras da janela curta (> 0).
+ * @param n_lta Amostras da janela longa (> n_sta).
+ * @return Mapa 2D row-major (n_t, n_z) com a razão STA/LTA local.
+ */
+[[nodiscard]] inline std::vector<double> sta_lta_espacial(std::span<const double> envoltoria_tz,
+                                                          std::size_t n_t,
+                                                          std::size_t n_z,
+                                                          std::size_t janela_canais,
+                                                          std::size_t n_sta,
+                                                          std::size_t n_lta) {
+    if (n_t == 0 || n_z == 0 || envoltoria_tz.size() != n_t * n_z) {
+        throw std::invalid_argument("sta_lta_espacial: envoltoria_tz size must equal n_t * n_z");
+    }
+    if (janela_canais == 0) {
+        throw std::invalid_argument("sta_lta_espacial: janela_canais must be >= 1");
+    }
+    if (n_sta == 0 || n_lta <= n_sta) {
+        throw std::invalid_argument("sta_lta_espacial: require 0 < n_sta < n_lta");
+    }
+
+    std::vector<double> razao(n_t * n_z, 0.0);
+    if (n_t < n_lta + n_sta) {
+        return razao;
+    }
+    const std::size_t meia_janela = janela_canais / 2;
+    std::vector<double> acumulado(n_t + 1, 0.0);
+    for (std::size_t zc = 0; zc < n_z; ++zc) {
+        const std::size_t z0 = (zc > meia_janela) ? zc - meia_janela : 0;
+        const std::size_t z1 = std::min(n_z, zc + meia_janela + 1);
+        const double inv_largura = 1.0 / static_cast<double>(z1 - z0);
+        acumulado[0] = 0.0;
+        for (std::size_t t = 0; t < n_t; ++t) {
+            const double* linha = envoltoria_tz.data() + t * n_z;
+            double soma = 0.0;
+            for (std::size_t z = z0; z < z1; ++z) {
+                const double v = linha[z];
+                if (std::isfinite(v) && v > 0.0) {
+                    soma += v;
+                }
+            }
+            acumulado[t + 1] = acumulado[t] + soma * inv_largura;
+        }
+        const std::size_t fim = n_t - n_lta + 1;
+        for (std::size_t i = 0; i < fim; ++i) {
+            const double sta = (acumulado[i + n_sta] - acumulado[i]) / static_cast<double>(n_sta);
+            const double lta = (acumulado[i + n_lta] - acumulado[i]) / static_cast<double>(n_lta);
+            const double r = (lta > 1.0e-12) ? (sta / lta) : 0.0;
+            double& slot = razao[(i + n_sta) * n_z + zc];
+            if (r > slot) {
+                slot = r;
+            }
+        }
+    }
+    return razao;
 }
 
 } // namespace alakoro::mse

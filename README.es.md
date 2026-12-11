@@ -72,7 +72,7 @@
 **Alakoro FiberSense** es una plataforma **open-source full-stack** para la simulación, el procesamiento, la validación y la interpretación semántica de datos de **fibra óptica distribuida (DFOS)** — **DAS, DTS y DSS** — en dos dominios complementarios:
 
 1. **Pozos de petróleo y gas:** monitorización de operaciones de completación, producción, inyección, fracturamiento y cementación (LF-DAS/eXDTS, DTS y DAS), con un motor de inferencia C++20 y las 15 firmas canónicas originales.
-2. **Patrimonio histórico y cultural (Heritage / MSE):** **Monitorización de la Salud Estructural (SHM)** de iglesias históricas, ruinas coloniales y estructuras de mampostería (`alakoro/mse`), combinando difusión térmica en muros, apertura de fisuras en Brillouin (DSS), emisión acústica (DAS) y dinámica modal de torres.
+2. **Patrimonio histórico y cultural (Heritage / MSE):** **Monitorización de la Salud Estructural (SHM)** de iglesias históricas, ruinas coloniales, estructuras de **madera** (naves, cerchas, techos y torres) y **estructuras mixtas de mampostería y madera** (`alakoro/mse`), combinando difusión térmica, higroscopia de la madera, apertura de fisuras en Brillouin (DSS), emisión acústica (DAS) y dinámica modal.
 
 > 🎸 **Alakoro** es el instrumento sagrado de **Ogum**, Orixá del hierro, la tecnología y la innovación. Este proyecto une la fuerza ancestral del Alakoro con la precisión de la fibra óptica distribuida.
 
@@ -104,6 +104,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 
 ### ✨ Novedades Recientes (`main` / Unreleased)
 
+- 🌳 **Heritage MSE en Madera e Iglesias Coloniales Mixtas (Mampostería + Madera)** — extensión fundamentada en literatura (USDA *Wood Handbook* Glass & Zelinka 2021; Chudnoff 1984; Anaf et al. 2020; Eurocódigo 5; Tu et al. 2022; Zhu et al. 2022; Brincker et al. 2001) para iglesias coloniales luso-brasileñas: `MaterialTraits<M>` C++20 ortotrópicos para `MadeiraConifera` y `MadeiraTropicalDensa`; descomposición DSS en ε_cable_térmica + ε_higroscópica + ε_mecánica (`decompoe_deformacao_dss`, `inferir(..., ur_pct=...)`), eliminando falsos positivos por hinchamiento higroscópico y creep mecanosorptivo; STA/LTA acústico por **ventana espacial local** (`JANELA_ESPACIAL_AE_M`) y filtro `sinc` de gauge length (`mse_gauge_sinc_d`); daño modal con **validación de pico espectral** (SNR ≥ 12 dB, rechazo de borde/ruido, banda configurable 0,2–35 Hz); tramos de material en `GeometriaEstrutura`; escenario `cenario_igreja_colonial_mista` + Lua (`examples/mse_igreja_colonial_mista.lua`, `examples/calibracao_mse_madeira.lua`) y ontología `Madeira`.
 - 🏛️ **Heritage / MSE — Monitorización de la Salud Estructural** (`alakoro/mse`) — módulo completo para edificios históricos de mampostería: simulador físico con difusión térmica 1D (Owczarek 2021), puentes térmicos de fisuras, apertura de fisuras en Brillouin (DSS) con corrección de sensibilidad cruzada (≈ 20 µε/°C), asentamiento diferencial, emisión acústica (DAS 50–500 Hz) con *ringing* modal, vibración de torres y ruido urbano; `MotorInferenciaMSE` determinista con corrección térmica del DSS y **fusión multimodal** por `correlation_id`; ontología paralela en portugués (`alakoro/ontology/estruturas.py`); núcleo C++20 (`mse.hpp`) con traits de material y fallback NumPy; escenarios en Lua (`examples/mse_cenario.lua`); visor Qt `JanelaVisualizacaoMSE` y notebook `docs/Alakoro_MSE_Demo.ipynb`.
 - ⚡ **Morfología de Fracturamiento en Strain (Onda 3 / CL-09)** — núcleo C++20 header-only (`fracture_morphology.hpp`: concepts, `FracturePatternTraits<P>` constexpr, fold expressions, `std::span`, resultado move-only `noexcept`) con `compute_strain_rate` y 6 detectores: `convergence_band`, `heart_shape`, `blue_wings`, `antenna`, `break_line` y `post_shutin_reversal`; 17.ª regla `FractureMorphologyRule`; 16.ª firma `EventSignatureType.FRAC_INTERFERENCE` (`generate_frac_interference`, con `ground_truth`) y validación morfológica aditiva; `FractureMorphologyEvent` en la ontología; calibración Lua (`examples/calibracao_fracture_morphology.lua`) y ventana Qt `JanelaAnaliseFraturamento`. Heurísticas deterministas validadas en escenarios sintéticos (sin inversión geomecánica).
 - 🌊 **Desacoplamiento Tensión-Temperatura y Flujo con Signo (Onda 2 / CL-03, CL-04, CL-08, CL-12)** — Theil-Sen con ventana en C++20 (`decouple_strain_temperature_d`); bandas LF (0,05–1,0 Hz) y de discriminación (15–100 Hz) con Butterworth; velocidad aparente **con signo** por correlación cruzada de envolventes (eventos con v ≤ 0 rechazados); discriminación ternaria de flujo (`hydraulic` / `thermal` / `inconclusive`); especialización ontológica de los 15 eventos originales, gauges WHT/DHT y campos Brillouin.
@@ -130,7 +131,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 - ✅ **15 Firmas Canónicas** (M15) + **FRAC_INTERFERENCE** (CL-09)
 - ✅ **LF-DAS / eXDTS** (M1) — temperatura de alta tasa (~2s refresh)
 - ✅ **Ontología** (`alakoro/ontology`) — modelo RDF/OWL + bridge con firmas + dominio MSE en portugués
-- ✅ **Tests Unitarios** — pytest con **672 tests pasando** (3 skipped)
+- ✅ **Tests Unitarios** — pytest con **744 tests pasando** (3 skipped)
 - ✅ **PyPI** — `pip install alakoro-fibersense`
 - ✅ **CI/CD** — GitHub Actions con tests, lint, build C++, PyPI y release
 - ✅ **Documentación en 4 idiomas** — PT, EN, ES, ZH
@@ -282,7 +283,7 @@ Funcionalidades:
 - 🌡️ Panel térmico DTS: gradiente, baseline geotérmico, anomalías, pipeline completo
 - 🌊 **Análisis de Flujo (`JanelaAnaliseFluxo`)** — LF-DAS, HF-DAS y DTS sincronizados con velocidad aparente con signo y discriminación ternaria
 - ⚡ **Análisis de Fracturamiento (`JanelaAnaliseFraturamento`)** — strain y strain rate lado a lado, lista de patrones morfológicos (CL-09) y realces visuales de la localización reportada
-- 🏛️ **Visor MSE (`JanelaVisualizacaoMSE`)** — temperatura (DTS), deformación (DSS) y acústica (DAS) lado a lado con marcación de fisuras en estructuras históricas
+- 🏛️ **Visor MSE (`JanelaVisualizacaoMSE`)** — temperatura (DTS), deformación (DSS) y acústica (DAS) lado a lado con marcación de fisuras, bandas de material (mampostería/madera), lista de eventos fusionados y alternancia a DSS mecánica (sin térmico/humedad)
 - 🤖 Validación de firmas, informe detallado, máscara de anomalías e inferencia ML
 - 🎓 Asistente de entrenamiento de modelos (Random Forest/SVM)
 - 🧱 Editor visual de pipelines y presets JSON
@@ -434,7 +435,7 @@ Alakoro FiberSense v2.11.0
 │   └── ml/                  # Machine Learning (CNN, U-Net, features, regressor, trainer)
 │
 ├── ⚙️ alakoro_core/         # Paquete Python de la extensión C++20 compilada
-├── 🧪 tests/                # Suite pytest (672 passed, 3 skipped)
+├── 🧪 tests/                # Suite pytest (744 passed, 3 skipped)
 ├── 📜 examples/             # Ejemplos Python y calibración/escenarios en Lua
 ├── 🐳 Dockerfile            # Contenedor Docker
 ├── ⚙️ .github/workflows/    # CI/CD (tests, Docker, PyPI, release)

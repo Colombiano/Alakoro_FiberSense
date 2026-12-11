@@ -227,9 +227,15 @@ decltype(auto) dispatch_mse_material(const std::string& material, F&& fn) {
     if (material == "concreto") {
         return fn(std::integral_constant<mse::MaterialAlvenaria, mse::MaterialAlvenaria::Concreto>{});
     }
+    if (material == "madeira_conifera" || material == "madeira") {
+        return fn(std::integral_constant<mse::MaterialAlvenaria, mse::MaterialAlvenaria::MadeiraConifera>{});
+    }
+    if (material == "madeira_tropical") {
+        return fn(std::integral_constant<mse::MaterialAlvenaria, mse::MaterialAlvenaria::MadeiraTropicalDensa>{});
+    }
     throw std::invalid_argument(
         "dispatch_mse_material: unknown material '" + material +
-        "' (expected: tijolo, pedra, argamassa, concreto)");
+        "' (expected: tijolo, pedra, argamassa, concreto, madeira_conifera, madeira_tropical)");
 }
 
 PYBIND11_MODULE(_alakoro_core, m) {
@@ -1059,11 +1065,13 @@ PYBIND11_MODULE(_alakoro_core, m) {
     namespace mse = alakoro::mse;
 
     py::enum_<mse::MaterialAlvenaria>(m, "MaterialAlvenaria",
-                                      "Masonry materials for MSE thermal wave analysis")
+                                      "Masonry and timber materials for MSE thermal/hygroscopic analysis")
         .value("Tijolo", mse::MaterialAlvenaria::Tijolo)
         .value("Pedra", mse::MaterialAlvenaria::Pedra)
         .value("Argamassa", mse::MaterialAlvenaria::Argamassa)
-        .value("Concreto", mse::MaterialAlvenaria::Concreto);
+        .value("Concreto", mse::MaterialAlvenaria::Concreto)
+        .value("MadeiraConifera", mse::MaterialAlvenaria::MadeiraConifera)
+        .value("MadeiraTropicalDensa", mse::MaterialAlvenaria::MadeiraTropicalDensa);
 
     m.def("mse_material_traits_d",
           [](const std::string& material) {
@@ -1079,7 +1087,90 @@ PYBIND11_MODULE(_alakoro_core, m) {
           py::arg("material"),
           "Material traits -> (diffusivity_m2_s, expansion_1_per_c, "
           "penetration_daily_m, penetration_annual_m). "
-          "material: 'tijolo' | 'pedra' | 'argamassa' | 'concreto'.");
+          "material: 'tijolo' | 'pedra' | 'argamassa' | 'concreto' | "
+          "'madeira_conifera' | 'madeira_tropical'.");
+
+    m.def("mse_material_hygro_traits_d",
+          [](const std::string& material) {
+              return dispatch_mse_material(material, [](auto material_c) {
+                  constexpr auto M = decltype(material_c)::value;
+                  using Traits = mse::MaterialTraits<M>;
+                  py::dict d;
+                  d["nome"] = std::string(mse::material_nome<M>());
+                  d["difusividade_m2_s"] = Traits::difusividade_m2_s;
+                  d["coef_dilatacao_1_c"] = Traits::coef_dilatacao_1_c;
+                  d["difusividade_transversal_m2_s"] = Traits::difusividade_transversal_m2_s;
+                  d["difusividade_longitudinal_m2_s"] = Traits::difusividade_longitudinal_m2_s;
+                  d["coef_dilatacao_transv_1_c"] = Traits::coef_dilatacao_transv_1_c;
+                  d["coef_higro_long_ue_pct_uc"] = Traits::coef_higro_long_ue_pct_uc;
+                  d["coef_higro_transv_ue_pct_uc"] = Traits::coef_higro_transv_ue_pct_uc;
+                  d["is_ortotropico"] = Traits::is_ortotropico;
+                  d["penetracao_diaria_transv_m"] =
+                      mse::penetracao_termica_m<M>(mse::ThermalWaveSolver<M>::kPeriodoDiarioS, false);
+                  d["penetracao_diaria_long_m"] =
+                      mse::penetracao_termica_m<M>(mse::ThermalWaveSolver<M>::kPeriodoDiarioS, true);
+                  d["penetracao_anual_transv_m"] =
+                      mse::penetracao_termica_m<M>(mse::ThermalWaveSolver<M>::kPeriodoAnualS, false);
+                  return d;
+              });
+          },
+          py::arg("material"),
+          "Propriedades higrotérmicas estendidas (ortotropia e higroexpansão em µε/%UC) "
+          "de alvenaria e madeira (Glass & Zelinka 2021; Chudnoff 1984).");
+
+    m.def("mse_hygro_strain_d",
+          [](CContigArrayD ur_pct, double dt_s, double tau_s, double beta_ue_rh,
+             double ur_referencia_pct) {
+              auto buf = ur_pct.request();
+              if (buf.ndim != 1 || buf.shape[0] == 0) {
+                  throw std::invalid_argument("mse_hygro_strain_d: ur_pct deve ser um array 1D não vazio");
+              }
+              const auto n = static_cast<std::size_t>(buf.shape[0]);
+              return vector_to_numpy(mse::decompoe_onda_higroscopica(
+                  std::span<const double>(static_cast<const double*>(buf.ptr), n),
+                  dt_s, tau_s, beta_ue_rh, ur_referencia_pct));
+          },
+          py::arg("ur_pct"), py::arg("dt_s"), py::arg("tau_s"), py::arg("beta_ue_rh"),
+          py::arg("ur_referencia_pct") = std::numeric_limits<double>::quiet_NaN(),
+          "Deformação higroscópica ε_hig(t) [µε] a partir de UR(t) [%] com atraso de "
+          "difusão de 1ª ordem (tau_s). NaN/Inf na UR produzem NaN na saída.");
+
+    m.def("mse_gauge_sinc_d",
+          [](CContigArrayD sinal_2d, double dx_m, double comprimento_gauge_m) {
+              auto buf = sinal_2d.request();
+              if (buf.ndim != 2 || buf.shape[0] == 0 || buf.shape[1] == 0) {
+                  throw std::invalid_argument("mse_gauge_sinc_d: sinal_2d deve ser 2D (tempo, canal) não vazio");
+              }
+              const auto n_t = static_cast<std::size_t>(buf.shape[0]);
+              const auto n_z = static_cast<std::size_t>(buf.shape[1]);
+              return vector_to_numpy_2d(
+                  mse::filtra_gauge_sinc(
+                      std::span<const double>(static_cast<const double*>(buf.ptr), n_t * n_z),
+                      n_t, n_z, dx_m, comprimento_gauge_m),
+                  n_t, n_z);
+          },
+          py::arg("sinal_2d"), py::arg("dx_m"), py::arg("comprimento_gauge_m"),
+          "Filtro espacial de gauge length DAS H(kx) = sinc(kx·Lg/2) via FFT ao longo do eixo z.");
+
+    m.def("mse_sta_lta_espacial_d",
+          [](CContigArrayD envoltoria_2d, std::size_t janela_canais,
+             std::size_t n_sta, std::size_t n_lta) {
+              auto buf = envoltoria_2d.request();
+              if (buf.ndim != 2 || buf.shape[0] == 0 || buf.shape[1] == 0) {
+                  throw std::invalid_argument(
+                      "mse_sta_lta_espacial_d: envoltoria_2d deve ser 2D (tempo, canal) não vazia");
+              }
+              const auto n_t = static_cast<std::size_t>(buf.shape[0]);
+              const auto n_z = static_cast<std::size_t>(buf.shape[1]);
+              return vector_to_numpy_2d(
+                  mse::sta_lta_espacial(
+                      std::span<const double>(static_cast<const double*>(buf.ptr), n_t * n_z),
+                      n_t, n_z, janela_canais, n_sta, n_lta),
+                  n_t, n_z);
+          },
+          py::arg("envoltoria_2d"), py::arg("janela_canais"), py::arg("n_sta"), py::arg("n_lta"),
+          "Razão STA/LTA local com janela espacial de canais vizinhos (evita diluição "
+          "de eventos acústicos localizados em vigas discretas de madeira).");
 
     m.def("mse_thermal_wave_d",
           [](const std::string& material,
@@ -1197,6 +1288,10 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "mse_ae_impulse_d",
                                  "mse_modal_decay_d",
                                  "mse_material_traits_d",
+                                 "mse_material_hygro_traits_d",
+                                 "mse_hygro_strain_d",
+                                 "mse_gauge_sinc_d",
+                                 "mse_sta_lta_espacial_d",
                                  "MaterialAlvenaria",
                                  "decouple_strain_temperature_d",
                                  "mask_trailing_meters_d",

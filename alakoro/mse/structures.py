@@ -32,6 +32,11 @@ class TipoAssinaturaMSE(Enum):
         "Cenário Fissura Multimodal",
         "Multimodal Crack Scenario",
     )
+    CENARIO_IGREJA_COLONIAL_MISTA = (
+        "cenario_igreja_colonial_mista",
+        "Cenário Igreja Colonial Mista (Alvenaria + Madeira)",
+        "Colonial Church Mixed Masonry-Timber Scenario",
+    )
     RUIDO_AMBIENTAL = ("ruido_ambiental", "Ruído Ambiental", "Ambient Noise")
 
     def __init__(self, code: str, pt: str, en: str):
@@ -42,8 +47,10 @@ class TipoAssinaturaMSE(Enum):
 
 @dataclass
 class TrechoExposicao:
-    """Trecho do percurso da fibra com exposição solar característica /
-    Fiber stretch with characteristic sun exposure.
+    """Trecho do percurso da fibra com exposição solar e material característicos.
+
+    Fiber stretch with characteristic sun exposure, structural material and
+    fiber-to-grain orientation.
 
     Parameters
     ----------
@@ -52,11 +59,20 @@ class TrechoExposicao:
     exposicao : float
         Fator de exposição solar entre 0.0 (sombra/permanente) e 1.0 (sol pleno).
         Ex.: fachada sul ≈ 1.0, fachada norte ≈ 0.3–0.5, interior ≈ 0.1.
+    material : str, opcional
+        Material estrutural do trecho (ex.: 'tijolo', 'pedra', 'argamassa',
+        'madeira_conifera', 'madeira_tropical'). None preserva o padrão 'tijolo'.
+    orientacao : str
+        Orientação da fibra em relação aos veios da madeira: 'longitudinal'
+        (padrão), 'radial', 'tangencial' ou 'transversal'. Em alvenaria isotrópica
+        não altera as propriedades.
     """
 
     inicio_m: float
     fim_m: float
     exposicao: float = 1.0
+    material: Optional[str] = None
+    orientacao: str = "longitudinal"
 
 
 @dataclass
@@ -68,8 +84,9 @@ class GeometriaEstrutura:
     comprimento_fibra_m : float
         Comprimento total da fibra instalada ao longo da estrutura (m).
     trechos : list[TrechoExposicao]
-        Trechos do percurso com exposição solar distinta (fachadas, zonas
-        internas). Posições fora de qualquer trecho recebem fator 0 (sombra).
+        Trechos do percurso com exposição solar, material e orientação distintos
+        (fachada/torre de alvenaria, nave/cobertura de madeira). Posições fora
+        de qualquer trecho recebem fator 0 (sombra) e material 'tijolo'.
     profundidade_posicoes : np.ndarray, opcional
         Profundidade de instalação da fibra em cada posição (m), medida a
         partir da superfície da parede. Alimenta a solução analítica de
@@ -91,6 +108,26 @@ class GeometriaEstrutura:
             mascara = (posicoes >= trecho.inicio_m) & (posicoes <= trecho.fim_m)
             fator[mascara] = float(np.clip(trecho.exposicao, 0.0, 1.0))
         return fator
+
+    def material_em(self, posicoes: np.ndarray) -> List[str]:
+        """Material estrutural por posição (primeiro trecho que contém a posição)."""
+        materiais = ["tijolo"] * len(posicoes)
+        for trecho in self.trechos:
+            if trecho.material is None:
+                continue
+            for i, pos in enumerate(posicoes):
+                if materiais[i] == "tijolo" and trecho.inicio_m <= float(pos) <= trecho.fim_m:
+                    materiais[i] = trecho.material
+        return materiais
+
+    def orientacao_em(self, posicoes: np.ndarray) -> List[str]:
+        """Orientação fibra-veio por posição (padrão 'longitudinal')."""
+        orientacoes = ["longitudinal"] * len(posicoes)
+        for trecho in self.trechos:
+            for i, pos in enumerate(posicoes):
+                if orientacoes[i] == "longitudinal" and trecho.inicio_m <= float(pos) <= trecho.fim_m:
+                    orientacoes[i] = trecho.orientacao
+        return orientacoes
 
     def profundidades(self, posicoes: np.ndarray) -> np.ndarray:
         """Profundidade por posição, interpolada se necessário / Depth per position, interpolated if needed."""

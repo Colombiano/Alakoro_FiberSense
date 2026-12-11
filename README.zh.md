@@ -72,7 +72,7 @@
 **Alakoro FiberSense** 是一个 **全栈开源平台**，用于 **分布式光纤传感（DFOS）** 数据——**DAS、DTS 和 DSS**——的仿真、处理、验证与语义解释，涵盖两个互补领域：
 
 1. **油气井：** 监测完井、生产、注入、压裂与固井作业（LF-DAS/eXDTS、DTS 和 DAS），内置 C++20 推理引擎与 15 种原始规范签名。
-2. **历史与文化遗产（Heritage / MSE）：** 面向历史教堂、殖民时期遗址和砌体结构的**结构健康监测（SHM）**（`alakoro/mse`），结合墙体热扩散、布里渊裂缝张开（DSS）、声发射（DAS）与钟楼模态动力学。
+2. **历史与文化遗产（Heritage / MSE）：** 面向历史教堂、殖民时期遗址、**木结构**（中殿、屋架、吊顶与塔楼）及**砖石-木材混合结构**的**结构健康监测（SHM）**（`alakoro/mse`），结合热扩散、木材吸湿膨胀、布里渊裂缝张开（DSS）、声发射（DAS）与模态动力学。
 
 > 🎸 **Alakoro** 是 **Ogum**——掌管铁、技术与创新的 Orixá——的神圣乐器。本项目将 Alakoro 的远古力量与分布式光纤的精密融为一体。
 
@@ -104,6 +104,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 
 ### ✨ 近期更新（`main` / Unreleased）
 
+- 🌳 **木材与殖民时期混合结构教堂（砖石 + 木材）遗产监测** —— 基于科学文献（USDA《木材手册》Glass & Zelinka 2021；Chudnoff 1984；Anaf et al. 2020；欧洲规范 5；Tu et al. 2022；Zhu et al. 2022；Brincker et al. 2001），面向葡式殖民巴西教堂：针对 `MadeiraConifera` 与 `MadeiraTropicalDensa` 的正交各向异性 C++20 `MaterialTraits<M>`；将 DSS 分解为光缆热应变 + 吸湿应变 + 力学应变（`decompoe_deformacao_dss`、`inferir(..., ur_pct=...)`），消除吸湿膨胀与机械吸湿蠕变引起的误报；**局部空间窗口** DAS STA/LTA（`JANELA_ESPACIAL_AE_M`）与标距 `sinc` 滤波器（`mse_gauge_sinc_d`）；具备**频谱峰值验证**的模态损伤识别（SNR ≥ 12 dB、边界/噪声抑制、可配置 0.2–35 Hz 频带）；`GeometriaEstrutura` 分段材料；`cenario_igreja_colonial_mista` + Lua（`examples/mse_igreja_colonial_mista.lua`、`examples/calibracao_mse_madeira.lua`）与 `Madeira` 本体。
 - 🏛️ **遗产 / MSE —— 结构健康监测**（`alakoro/mse`）—— 面向历史砌体建筑的完整模块：基于 1D 热扩散（Owczarek 2021）的物理仿真器、裂缝热桥、布里渊裂缝张开（DSS）及交叉敏感校正（≈ 20 µε/°C）、差异沉降、声发射（DAS 50–500 Hz）与模态振铃、钟楼振动与城市噪声；确定性 `MotorInferenciaMSE` 支持 DSS 热校正与基于 `correlation_id` 的**多模态融合**；葡萄牙语平行本体（`alakoro/ontology/estruturas.py`）；带材料 traits 与 NumPy 回退的 C++20 核心（`mse.hpp`）；Lua 场景（`examples/mse_cenario.lua`）；Qt 查看器 `JanelaVisualizacaoMSE` 与 `docs/Alakoro_MSE_Demo.ipynb` 笔记本。
 - ⚡ **应变压裂形态学（第 3 波 / CL-09）** —— header-only C++20 核心（`fracture_morphology.hpp`：concepts、`constexpr` `FracturePatternTraits<P>`、fold expressions、`std::span`、move-only `noexcept` 结果），提供 `compute_strain_rate` 与 6 种检测器：`convergence_band`、`heart_shape`、`blue_wings`、`antenna`、`break_line` 和 `post_shutin_reversal`；第 17 条规则 `FractureMorphologyRule`；第 16 种签名 `EventSignatureType.FRAC_INTERFERENCE`（`generate_frac_interference`，含 `ground_truth`）与增量形态学验证；本体中的 `FractureMorphologyEvent`；Lua 标定（`examples/calibracao_fracture_morphology.lua`）与 Qt 窗口 `JanelaAnaliseFraturamento`。确定性启发式算法已在合成场景中验证（不含地质力学反演）。
 - 🌊 **应变-温度解耦与带符号流速（第 2 波 / CL-03、CL-04、CL-08、CL-12）** —— C++20 滑动窗口 Theil-Sen（`decouple_strain_temperature_d`）；带 Butterworth 的 LF（0.05–1.0 Hz）与判别（15–100 Hz）频带；通过包络互相关计算**带符号**表观速度（拒绝 v ≤ 0 的事件）；三态流型判别（`hydraulic` / `thermal` / `inconclusive`）；15 个原始事件的本体特化类、WHT/DHT 仪表与布里渊字段。
@@ -130,7 +131,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 - ✅ **15 种规范签名（M15）** + **FRAC_INTERFERENCE**（CL-09）
 - ✅ **LF-DAS / eXDTS**（M1）—— 高刷新率温度（约 2s 刷新）
 - ✅ **本体（Ontology）**（`alakoro/ontology`）—— RDF/OWL 模型 + 签名桥接 + 葡萄牙语 MSE 领域
-- ✅ **单元测试** —— pytest，**672 个测试通过**（3 个跳过）
+- ✅ **单元测试** —— pytest，**744 个测试通过**（3 个跳过）
 - ✅ **PyPI** —— `pip install alakoro-fibersense`
 - ✅ **CI/CD** —— GitHub Actions：测试、lint、C++ 构建、PyPI 发布与 release
 - ✅ **4 语言文档** —— PT、EN、ES、ZH
@@ -282,7 +283,7 @@ python -m alakoro.gui.fracture_analysis   # JanelaAnaliseFraturamento (应变 / 
 - 🌡️ DTS 热学面板：梯度、地热基线、异常、完整流水线
 - 🌊 **流动分析（`JanelaAnaliseFluxo`）** —— LF-DAS、HF-DAS 与 DTS 同步显示，提供带符号表观速度与三态判别
 - ⚡ **压裂分析（`JanelaAnaliseFraturamento`）** —— 应变与应变速率并排显示、形态学模式列表（CL-09）及上报位置的可视化高亮
-- 🏛️ **MSE 查看器（`JanelaVisualizacaoMSE`）** —— 温度（DTS）、应变（DSS）与声学（DAS）并排显示，支持历史建筑裂缝标记
+- 🏛️ **MSE 查看器（`JanelaVisualizacaoMSE`）** —— 温度（DTS）、应变（DSS）与声学（DAS）并排显示，支持裂缝标记、材料分区（砖石/木材）、融合事件列表以及力学 DSS 切换（去除热/湿成分）
 - 🤖 签名验证、详细报告、异常掩膜与 ML 推理
 - 🎓 模型训练向导（Random Forest/SVM）
 - 🧱 可视化流水线编辑器与 JSON presets
@@ -434,7 +435,7 @@ Alakoro FiberSense v2.11.0
 │   └── ml/                  # 机器学习 (CNN, U-Net, features, regressor, trainer)
 │
 ├── ⚙️ alakoro_core/         # 编译后的 C++20 扩展 Python 包
-├── 🧪 tests/                # pytest 测试套件 (672 passed, 3 skipped)
+├── 🧪 tests/                # pytest 测试套件 (744 passed, 3 skipped)
 ├── 📜 examples/             # Python 示例与 Lua 标定/场景
 ├── 🐳 Dockerfile            # Docker 容器
 ├── ⚙️ .github/workflows/    # CI/CD (测试、Docker、PyPI、发布)

@@ -1386,6 +1386,48 @@ for e in morfologias:
 
 As heurísticas morfológicas são determinísticas e validadas em cenários sintéticos; elas localizam padrões cinemáticos reportados no strain e não constituem inversão ou reconstituição geomecânica, nem validação com dados reais de poço.
 
+### 7.5 Extensão MSE / Heritage: Madeira e Igrejas Coloniais Mistas
+
+**🇧🇷 PT**
+
+O módulo MSE (`alakoro/mse/`, motor `MotorInferenciaMSE`) foi estendido para estruturas de **madeira** e **igrejas coloniais mistas** (alvenaria de pedra/tijolo com cal + nave, tesouras, forros e torres de madeira), com parâmetros da *Wood Handbook* USDA FPL-GTR-282 (Glass & Zelinka, 2021), Chudnoff (1984), Anaf et al. (2020), O'Ceallaigh et al. (2018), Tu et al. (2022), Zhu et al. (2022) e Brincker et al. (2001).
+
+**Decomposição higrotérmica do DSS:**
+
+$$\varepsilon_{DSS}(t, z) = \underbrace{\approx 20\ \mu\varepsilon/^\circ\mathrm{C} \cdot \Delta T_{DTS}}_{\varepsilon_{\text{cabo térmico}}} + \underbrace{\beta_1 \cdot EMC_{ef}(t, z) + \beta_2 \cdot \Delta UR(t, z)}_{\varepsilon_{\text{higroscópico (madeira)}}} + \underbrace{\varepsilon_{mec}(t, z)}_{\varepsilon_{\text{mecânico (fissura/creep)}}}$$
+
+- `MotorInferenciaMSE.inferir(..., ur_pct=None, material=None, orientacao="longitudinal", beta_ue_rh=None, tau_higro_s=None)`: parâmetros aditivos ao final. Sem `ur_pct` e sem trechos de madeira na geometria, executa exatamente o fluxo legado.
+- **Regressão conjunta por canal:** `[1, t, EMC_ef, ΔUR]` remove tanto a resposta higroscópica defasada (semanal/sazonal) quanto a componente diária em quadratura, sem enviesar a taxa linear de creep mecânico (`hygrothermal.py`). `EMC_ef` usa o filtro causal C++20 `mse_hygro_strain_d` (`τ` padrão 12 h).
+- **Recalque e CTE em madeira:** piso `LIMIAR_RECALQUE_MADEIRA_UE_DIA = 10 µε/dia`, rejeição de taxas com `|r(DSS, UR)| > 0,5` e teto de CTE transversal de 60 µε/K (`CTE_MAX_MADEIRA_TRANSV_UE_K`).
+- **DAS em vigas discretas:** `JANELA_ESPACIAL_AE_M` ativa o STA/LTA por janela espacial deslizante (`mse_sta_lta_espacial_d`), evitando que a média global dilua eventos locais; `mse_gauge_sinc_d` aplica H(kx) = sinc(kx·Lg/2) com reflexão simétrica de borda.
+- **Dano modal confiável:** `_analisar_pico_modal_welch` exige SNR ≥ `SNR_MIN_PICO_MODAL_DB` (12 dB), rejeita picos a < 2 bins das bordas de `FAIXA_MODAL_HZ` (ex.: 0,2–35 Hz), exige estabilidade entre sub-janelas em SNR moderado e interpola o pico parabolicamente (retornando FWHM). `DanoModalEvento` aceita `posicao_m`, `snr_pico_db` e `fwhm_hz` e participa da fusão multimodal.
+- **Lua:** `constroi_motor(cenario_ou_calibracao)` aplica `thresholds` do motor via `aplica_calibracao` (`examples/mse_igreja_colonial_mista.lua` e `examples/calibracao_mse_madeira.lua`).
+
+**Exemplo ponta a ponta (igreja colonial mista):**
+
+```python
+from alakoro.mse import (
+    GeradorAssinaturasMSE, aplica_cenario, carrega_cenario_lua,
+    constroi_aquisicao, constroi_geometria, constroi_motor,
+)
+
+cenario = carrega_cenario_lua("examples/mse_igreja_colonial_mista.lua")
+geom = constroi_geometria(cenario["geometria"])
+acq = constroi_aquisicao(cenario["aquisicao"])
+res = aplica_cenario(GeradorAssinaturasMSE(geom, acq, seed=7), cenario)
+motor = constroi_motor(cenario, geometria=geom, acq=acq)
+
+eventos = motor.inferir(
+    dts=res["dts"], dss=res["dss"], das=res["das"],
+    ur_pct=res["parameters"]["ur_pct"],
+)
+for e in eventos:
+    if e.event_type == "CrackPropagation":
+        print(e.posicao_fissura_m, e.abertura_ue, e.correlation_id)
+```
+
+Validado em cenários sintéticos determinísticos; não substitui campanha de instrumentação e validação de campo em estruturas reais.
+
 ---
 
 ## 8. Decisões de design / Design decisions
@@ -1610,18 +1652,24 @@ class TestNewEventInference:
 
 - `alakoro/cpp/include/alakoro/inference_engine.hpp`
 - `alakoro/cpp/include/alakoro/fracture_morphology.hpp` (CL-09)
+- `alakoro/cpp/include/alakoro/mse.hpp` (MSE: alvenaria e madeira)
 - `alakoro/cpp/src/bindings.cpp`
 - `alakoro/ontology/inference_engine.py`
 - `alakoro/processing/fracture_signature_detection.py` (CL-09)
+- `alakoro/mse/inference.py`, `alakoro/mse/hygrothermal.py`, `alakoro/mse/materials.py` (MSE)
 - `tests/test_inference_engine.py`
 - `tests/test_fracture_inference.py` (CL-09)
+- `tests/test_mse_wood_inference.py`, `tests/test_mse_mixed_scenario.py` (MSE)
 
 **🇺🇸 EN**
 
 - `alakoro/cpp/include/alakoro/inference_engine.hpp`
 - `alakoro/cpp/include/alakoro/fracture_morphology.hpp` (CL-09)
+- `alakoro/cpp/include/alakoro/mse.hpp` (SHM: masonry and timber)
 - `alakoro/cpp/src/bindings.cpp`
 - `alakoro/ontology/inference_engine.py`
 - `alakoro/processing/fracture_signature_detection.py` (CL-09)
+- `alakoro/mse/inference.py`, `alakoro/mse/hygrothermal.py`, `alakoro/mse/materials.py` (SHM)
 - `tests/test_inference_engine.py`
 - `tests/test_fracture_inference.py` (CL-09)
+- `tests/test_mse_wood_inference.py`, `tests/test_mse_mixed_scenario.py` (SHM)

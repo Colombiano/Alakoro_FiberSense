@@ -223,6 +223,89 @@ class Abobada(ElementoEstrutural):
             graph.add((self.uri, ALAKORO.hasLuzM, Literal(self.luz_m, datatype=XSD.float)))
 
 
+class Madeira(ElementoEstrutural):
+    """Elemento estrutural de madeira (igrejas coloniais) / Wooden structural element.
+
+    Campos opcionais aditivos:
+      - ``especie``: espécie botânica/comercial (ex.: "ipê", "cedro", "maçaranduba");
+      - ``orientacao_fibra``: direção da fibra em relação ao eixo do sensor
+        ("longitudinal" | "radial" | "tangencial"), padrão "longitudinal";
+      - ``umidade_referencia_pct``: teor de umidade de referência da madeira [%];
+      - ``coef_higroscopico_ue_rh``: coeficiente higroscópico aparente [µε/%UR].
+    """
+
+    _type = ALAKORO.Madeira
+
+    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
+                 description: Optional[str] = None, material: Optional[str] = None,
+                 data_ultima_inspecao: Optional[datetime] = None,
+                 especie: Optional[str] = None,
+                 orientacao_fibra: str = "longitudinal",
+                 umidade_referencia_pct: Optional[float] = None,
+                 coef_higroscopico_ue_rh: Optional[float] = None):
+        super().__init__(identifier=identifier, name=name, description=description,
+                         material=material, data_ultima_inspecao=data_ultima_inspecao)
+        self.especie = especie
+        self.orientacao_fibra = orientacao_fibra  # "longitudinal" | "radial" | "tangencial"
+        self.umidade_referencia_pct = umidade_referencia_pct
+        self.coef_higroscopico_ue_rh = coef_higroscopico_ue_rh
+
+    def _attach(self, graph: Graph):
+        super()._attach(graph)
+        if self.especie:
+            graph.add((self.uri, ALAKORO.hasEspecieMadeira, Literal(self.especie)))
+        if self.orientacao_fibra:
+            graph.add((self.uri, ALAKORO.hasOrientacaoFibra, Literal(self.orientacao_fibra)))
+        if self.umidade_referencia_pct is not None:
+            graph.add((self.uri, ALAKORO.hasUmidadeRelativaPct,
+                       Literal(self.umidade_referencia_pct, datatype=XSD.float)))
+        if self.coef_higroscopico_ue_rh is not None:
+            graph.add((self.uri, ALAKORO.hasCoefHigroscopicoUeRh,
+                       Literal(self.coef_higroscopico_ue_rh, datatype=XSD.float)))
+
+
+class MadeiraConifera(Madeira):
+    """Madeira de conífera (ex.: pinho) / Conifer wood element."""
+
+    _type = ALAKORO.MadeiraConifera
+
+    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
+                 description: Optional[str] = None, material: Optional[str] = None,
+                 data_ultima_inspecao: Optional[datetime] = None,
+                 especie: Optional[str] = None,
+                 orientacao_fibra: str = "longitudinal",
+                 umidade_referencia_pct: Optional[float] = None,
+                 coef_higroscopico_ue_rh: Optional[float] = None):
+        if material is None:
+            material = "madeira_conifera"
+        super().__init__(identifier=identifier, name=name, description=description,
+                         material=material, data_ultima_inspecao=data_ultima_inspecao,
+                         especie=especie, orientacao_fibra=orientacao_fibra,
+                         umidade_referencia_pct=umidade_referencia_pct,
+                         coef_higroscopico_ue_rh=coef_higroscopico_ue_rh)
+
+
+class MadeiraTropicalDensa(Madeira):
+    """Madeira tropical densa (ex.: ipê, maçaranduba) / Dense tropical wood element."""
+
+    _type = ALAKORO.MadeiraTropicalDensa
+
+    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
+                 description: Optional[str] = None, material: Optional[str] = None,
+                 data_ultima_inspecao: Optional[datetime] = None,
+                 especie: Optional[str] = None,
+                 orientacao_fibra: str = "longitudinal",
+                 umidade_referencia_pct: Optional[float] = None,
+                 coef_higroscopico_ue_rh: Optional[float] = None):
+        if material is None:
+            material = "madeira_tropical"
+        super().__init__(identifier=identifier, name=name, description=description,
+                         material=material, data_ultima_inspecao=data_ultima_inspecao,
+                         especie=especie, orientacao_fibra=orientacao_fibra,
+                         umidade_referencia_pct=umidade_referencia_pct,
+                         coef_higroscopico_ue_rh=coef_higroscopico_ue_rh)
+
+
 class Fissura(AlakoroEntity):
     """Fissura em elemento estrutural / Crack in a structural element."""
 

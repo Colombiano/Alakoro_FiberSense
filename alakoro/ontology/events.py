@@ -249,22 +249,33 @@ class AnomaliaTermicaEvento(Event):
 
 
 class DanoModalEvento(Event):
-    """Evento de dano modal em torres de alvenaria / Modal damage event in masonry towers.
+    """Evento de dano modal em estruturas de alvenaria ou madeira / Modal damage event.
 
     O dano estrutural reduz a frequência fundamental f1 (tipicamente 0,5–3%)
     e alarga o espectro (Hubbard 2021); a variação relativa monitorada
     alimenta severidade e confiança.
+
+    Campos opcionais aditivos (``None`` = não informado, nenhuma tripla RDF emitida):
+      - ``posicao_m``: posição do pico/modos ao longo da fibra [m];
+      - ``snr_pico_db``: razão sinal-ruído do pico espectral [dB];
+      - ``fwhm_hz``: largura a meia-altura do pico espectral (alargamento modal) [Hz].
     """
 
     _type = ALAKORO.DanoModalEvento
 
     def __init__(self, frequencia_hz: Optional[float] = None,
-                 variacao_relativa_pct: Optional[float] = None, **kwargs):
+                 variacao_relativa_pct: Optional[float] = None,
+                 posicao_m: Optional[float] = None,
+                 snr_pico_db: Optional[float] = None,
+                 fwhm_hz: Optional[float] = None, **kwargs):
         kwargs.setdefault("event_type", "ModalDamage")
         kwargs.setdefault("name", "Dano Modal")
         super().__init__(**kwargs)
         self.frequencia_hz = frequencia_hz
         self.variacao_relativa_pct = variacao_relativa_pct
+        self.posicao_m = posicao_m
+        self.snr_pico_db = snr_pico_db
+        self.fwhm_hz = fwhm_hz
 
     def _attach(self, graph: Graph):
         super()._attach(graph)
@@ -274,6 +285,12 @@ class DanoModalEvento(Event):
         if self.variacao_relativa_pct is not None:
             graph.add((self.uri, ALAKORO.hasVariacaoRelativaPct,
                        Literal(self.variacao_relativa_pct, datatype=XSD.float)))
+        if self.posicao_m is not None:
+            graph.add((self.uri, ALAKORO.hasPosicaoM, Literal(self.posicao_m, datatype=XSD.float)))
+        if self.snr_pico_db is not None:
+            graph.add((self.uri, ALAKORO.hasSnrPicoDb, Literal(self.snr_pico_db, datatype=XSD.float)))
+        if self.fwhm_hz is not None:
+            graph.add((self.uri, ALAKORO.hasFwhmHz, Literal(self.fwhm_hz, datatype=XSD.float)))
 
 
 class RecalqueEvento(Event):

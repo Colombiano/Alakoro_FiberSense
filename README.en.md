@@ -72,7 +72,7 @@
 **Alakoro FiberSense** is a **full-stack open-source** platform for simulating, processing, validating, and semantically interpreting **distributed fiber-optic sensing (DFOS)** data — **DAS, DTS, and DSS** — across two complementary domains:
 
 1. **Oil & gas wells:** monitoring of completion, production, injection, fracturing, and cementing operations (LF-DAS/eXDTS, DTS, and DAS), powered by a C++20 inference engine and the 15 original canonical signatures.
-2. **Cultural & historical heritage (Heritage / SHM):** **Structural Health Monitoring (SHM)** of historic churches, colonial ruins, and masonry structures (`alakoro/mse`), combining wall thermal diffusion, Brillouin crack opening (DSS), acoustic emission (DAS), and bell-tower modal dynamics.
+2. **Cultural & historical heritage (Heritage / SHM):** **Structural Health Monitoring (SHM)** of historic churches, colonial ruins, **timber structures** (naves, trusses, ceilings, and towers), and **mixed masonry-timber structures** (`alakoro/mse`), combining thermal diffusion, wood hygroscopic swelling, Brillouin crack opening (DSS), acoustic emission (DAS), and modal dynamics.
 
 > 🎸 **Alakoro** is the sacred instrument of **Ogum**, the Orixá of iron, technology, and innovation. This project unites the ancestral strength of the Alakoro with the precision of distributed fiber-optic sensing.
 
@@ -104,6 +104,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 
 ### ✨ Recent Updates (`main` / Unreleased)
 
+- 🌳 **Heritage SHM for Timber & Mixed Colonial Churches (Masonry + Timber)** — literature-grounded extension (USDA *Wood Handbook* Glass & Zelinka 2021; Chudnoff 1984; Anaf et al. 2020; Eurocode 5; Tu et al. 2022; Zhu et al. 2022; Brincker et al. 2001) for Portuguese-colonial Brazilian churches: orthotropic C++20 `MaterialTraits<M>` for `MadeiraConifera` and `MadeiraTropicalDensa`; DSS decomposition into cable-thermal + hygroscopic + mechanical strain (`decompoe_deformacao_dss`, `inferir(..., ur_pct=...)`), removing false positives from humidity swelling and mechano-sorptive creep; **local spatial-window** DAS STA/LTA (`JANELA_ESPACIAL_AE_M`) and gauge-length `sinc` filter (`mse_gauge_sinc_d`); modal damage with **spectral peak validation** (SNR ≥ 12 dB, edge/noise rejection, configurable 0.2–35 Hz band); per-stretch materials in `GeometriaEstrutura`; `cenario_igreja_colonial_mista` + Lua (`examples/mse_igreja_colonial_mista.lua`, `examples/calibracao_mse_madeira.lua`) and `Madeira` ontology.
 - 🏛️ **Heritage / SHM — Structural Health Monitoring** (`alakoro/mse`) — complete module for historic masonry buildings: 1D thermal diffusion simulator (Owczarek 2021), crack thermal bridges, Brillouin crack opening (DSS) with cross-sensitivity correction (≈ 20 µε/°C), differential settlement, acoustic emission (DAS 50–500 Hz) with modal ringing, bell-tower vibration, and urban noise; deterministic `MotorInferenciaMSE` with DSS thermal correction and **multimodal fusion** via `correlation_id`; parallel Portuguese ontology (`alakoro/ontology/estruturas.py`); C++20 core (`mse.hpp`) with material traits and NumPy fallback; Lua scenarios (`examples/mse_cenario.lua`); Qt viewer `JanelaVisualizacaoMSE` and `docs/Alakoro_MSE_Demo.ipynb` notebook.
 - ⚡ **Strain Fracture Morphology (Wave 3 / CL-09)** — header-only C++20 core (`fracture_morphology.hpp`: concepts, `constexpr` `FracturePatternTraits<P>`, fold expressions, `std::span`, move-only `noexcept` result) with `compute_strain_rate` and 6 detectors: `convergence_band`, `heart_shape`, `blue_wings`, `antenna`, `break_line`, and `post_shutin_reversal`; 17th rule `FractureMorphologyRule`; 16th signature `EventSignatureType.FRAC_INTERFERENCE` (`generate_frac_interference`, with `ground_truth`) and additive morphological validation; `FractureMorphologyEvent` in the ontology; Lua calibration (`examples/calibracao_fracture_morphology.lua`) and Qt window `JanelaAnaliseFraturamento`. Deterministic heuristics validated on synthetic scenarios (no geomechanical inversion).
 - 🌊 **Strain-Temperature Decoupling & Signed Flow (Wave 2 / CL-03, CL-04, CL-08, CL-12)** — windowed Theil-Sen in C++20 (`decouple_strain_temperature_d`); LF (0.05–1.0 Hz) and discrimination (15–100 Hz) bands with Butterworth; **signed** apparent velocity via envelope cross-correlation (events with v ≤ 0 rejected); ternary flow discrimination (`hydraulic` / `thermal` / `inconclusive`); specialized ontology classes for the 15 original events, WHT/DHT gauges, and Brillouin fields.
@@ -130,7 +131,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 - ✅ **15 Canonical Signatures** (M15) + **FRAC_INTERFERENCE** (CL-09)
 - ✅ **LF-DAS / eXDTS** (M1) — high-rate temperature (~2s refresh)
 - ✅ **Ontology** (`alakoro/ontology`) — RDF/OWL model + signature bridge + Portuguese SHM domain
-- ✅ **Unit Tests** — pytest with **672 passing tests** (3 skipped)
+- ✅ **Unit Tests** — pytest with **744 passing tests** (3 skipped)
 - ✅ **PyPI** — `pip install alakoro-fibersense`
 - ✅ **CI/CD** — GitHub Actions with tests, lint, C++ build, PyPI, and release
 - ✅ **Documentation in 4 languages** — PT, EN, ES, ZH
@@ -282,7 +283,7 @@ Features:
 - 🌡️ DTS thermal panel: gradient, geothermal baseline, anomalies, complete pipeline
 - 🌊 **Flow Analysis (`JanelaAnaliseFluxo`)** — synchronized LF-DAS, HF-DAS, and DTS with signed apparent velocity and ternary discrimination
 - ⚡ **Fracture Analysis (`JanelaAnaliseFraturamento`)** — side-by-side strain and strain rate, morphological pattern list (CL-09), and visual highlights of reported locations
-- 🏛️ **SHM Viewer (`JanelaVisualizacaoMSE`)** — side-by-side temperature (DTS), strain (DSS), and acoustics (DAS) with crack markers for heritage structures
+- 🏛️ **SHM Viewer (`JanelaVisualizacaoMSE`)** — side-by-side temperature (DTS), strain (DSS), and acoustics (DAS) with crack markers, material bands (masonry/timber), fused event list, and mechanical DSS toggle (thermal/humidity removed)
 - 🤖 Signature validation, detailed report, anomaly mask, and ML inference
 - 🎓 Model training wizard (Random Forest/SVM)
 - 🧱 Visual pipeline editor and JSON presets
@@ -434,7 +435,7 @@ Alakoro FiberSense v2.11.0
 │   └── ml/                  # Machine Learning (CNN, U-Net, features, regressor, trainer)
 │
 ├── ⚙️ alakoro_core/         # Python package of the compiled C++20 extension
-├── 🧪 tests/                # pytest suite (672 passed, 3 skipped)
+├── 🧪 tests/                # pytest suite (744 passed, 3 skipped)
 ├── 📜 examples/             # Python examples and Lua calibration/scenarios
 ├── 🐳 Dockerfile            # Docker container
 ├── ⚙️ .github/workflows/    # CI/CD (tests, Docker, PyPI, release)

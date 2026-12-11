@@ -50,7 +50,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 from scipy.ndimage import median_filter
-from scipy.signal import hilbert, welch
+from scipy.signal import butter, hilbert, sosfiltfilt, welch
 
 _SEGUNDOS_POR_DIA: float = 86400.0
 
@@ -77,6 +77,8 @@ from ..ontology.events import (
     PropagacaoFissuraEvento,
     RecalqueEvento,
 )
+from .hygrothermal import DecomposicaoDSS, decompoe_deformacao_dss
+from .materials import resolver_material
 from .signatures import OMEGA_DIURNO_RAD_S, RAZAO_OMEGA_ANUAL, funcao_nucleo_mse
 from .structures import ConfigAquisicaoMSE, GeometriaEstrutura
 
@@ -87,7 +89,8 @@ class MotorInferenciaMSE:
     Parameters
     ----------
     geometria : GeometriaEstrutura, opcional
-        Geometria usada para converter índices de posição em metros.
+        Geometria usada para converter índices de posição em metros e resolver
+        material/orientação por trecho (alvenaria vs. madeira).
     acq : ConfigAquisicaoMSE, opcional
         Configuração de aquisição (taxas, passo espacial).
     passo_espacial_m : float, opcional
@@ -102,6 +105,15 @@ class MotorInferenciaMSE:
     usa o residual *após* a correção: a inclinação remanescente na faixa
     do CTE (2–12 µε/K) isola a abertura real da fissura do strain
     aparente do cabo.
+
+    Para estruturas de madeira (ou mistas alvenaria+madeira), `inferir` aceita
+    `ur_pct` (umidade relativa) e `material`/`orientacao`: nesse modo,
+    `decompoe_deformacao_dss` remove a higroexpansão da madeira antes das
+    regras de fissura e recalque (Anaf et al., 2020; Glass & Zelinka, 2021).
+    Para DAS, `JANELA_ESPACIAL_AE_M` ativa STA/LTA por janela espacial local
+    (evita diluir eventos em vigas discretas) e a análise modal exige pico
+    espectral confiável (SNR ≥ `SNR_MIN_PICO_MODAL_DB` e estabilidade entre
+    sub-janelas), rejeitando ruído quando a frequência real está fora da banda.
 
     A fusão multimodal final (`_fundir_multimodal`) eleva a confiança de
     eventos de fissura corroborados por modalidades independentes: o
@@ -120,19 +132,29 @@ class MotorInferenciaMSE:
     LIMIAR_STA_LTA: float = 3.0
     LIMIAR_DEGRAU_UE: float = 20.0
     FAIXA_DAS_HZ: Tuple[float, float] = (50.0, 500.0)
+    # AE em vigas discretas de madeira: None = média global legada; float = largura [m]
+    JANELA_ESPACIAL_AE_M: Optional[float] = None
+    FILTRAR_BANDA_DAS: bool = False
     # Recalque diferencial: gradiente sustentado de taxa (µε/dia)
     LIMIAR_RECALQUE_UE_DIA: float = 2.0
     FATOR_MAD_REC: float = 3.0
+    # Piso de recalque em trechos de madeira (creep mecanossorptivo, Eurocode 5)
+    LIMIAR_RECALQUE_MADEIRA_UE_DIA: float = 10.0
+    CORRELACAO_MAX_UR_RECALQUE: float = 0.5
     # Abertura térmica de fissura: inclinação na faixa do CTE da alvenaria
-    # (1 µε/K de piso: ponte térmica local amplifica o swing do DTS e dilui
-    # a inclinação; a discriminação vem da correlação + ordem de grandeza)
     CORRELACAO_TERMICA_MIN: float = 0.6
     CTE_MIN_UE_K: float = 1.0
     CTE_MAX_UE_K: float = 12.0
-    # Dano modal: deriva da frequência fundamental (torres de alvenaria)
+    CTE_MAX_MADEIRA_TRANSV_UE_K: float = 60.0
+    # Decomposição higroscópica (madeira)
+    TAU_HIGRO_PADRAO_S: float = 12.0 * 3600.0
+    BETA_UR_MAX: float = 800.0
+    # Dano modal: deriva da frequência fundamental (torres/naves históricas)
     FAIXA_MODAL_HZ: Tuple[float, float] = (0.5, 10.0)
     LIMIAR_DESVIO_MODAL_PCT: float = 1.0
     JANELA_WELCH_MODAL_S: float = 60.0
+    JANELA_MODAL_M: Optional[Tuple[float, float]] = None
+    SNR_MIN_PICO_MODAL_DB: float = 12.0
     # Fusão multimodal por corroboração espacial
     RAIO_FUSAO_M: float = 2.0
 
@@ -151,9 +173,13 @@ class MotorInferenciaMSE:
 
     def inferir(self, dts: Optional[np.ndarray] = None, dss: Optional[np.ndarray] = None,
                 das: Optional[np.ndarray] = None, fs_das_hz: Optional[float] = None,
-                fs_dss_hz: Optional[float] = None) -> List[Event]:
-        """Executa as regras de inferência sobre as modalidades disponíveis /
-        Runs the inference rules over the available modalities.
+                fs_dss_hz: Optional[float] = None,
+                ur_pct: Optional[np.ndarray] = None,
+                material: Optional[str] = None,
+                orientacao: str = "longitudinal",
+                beta_ue_rh: Optional[float] = None,
+                tau_higro_s: Optional[float] = None) -> List[Event]:
+        """Executa as regras de inferência sobre as modalidades disponíveis.
 
         Parameters
         ----------
@@ -166,22 +192,29 @@ class MotorInferenciaMSE:
         fs_das_hz : float, opcional
             Taxa de amostragem do DAS (Hz). Default: da configuração ou 1000 Hz.
         fs_dss_hz : float, opcional
-            Taxa de amostragem do DSS (Hz) para a conversão das taxas de
-            deformação em µε/dia. Default: da configuração ou 1/60 Hz.
+            Taxa de amostragem do DSS (Hz). Default: da configuração ou 1/60 Hz.
+        ur_pct : np.ndarray, opcional
+            Umidade relativa ambiente [%] 1D `(n_t,)` ou 2D `(n_t, n_z)`. Quando
+            fornecida em estrutura de madeira, ativa a remoção da higroexpansão
+            antes das regras de fissura e recalque.
+        material : str, opcional
+            Material global (ex.: 'madeira_tropical'). Se None, resolve por trecho
+            a partir de `self.geometria` (default 'tijolo').
+        orientacao : str
+            Orientação da fibra em relação aos veios ('longitudinal' padrão).
+        beta_ue_rh : float, opcional
+            Ganho higroscópico fixo [µε/%UR]; None estima por regressão conjunta.
 
         Returns
         -------
         list[Event]
-            Instâncias das classes de evento da ontologia, com posições em
-            metros quando a geometria (ou o passo espacial) é conhecida.
-            Eventos corroborados por modalidades distintas na mesma posição
-            compartilham `correlation_id` e têm confiança elevada.
+            Eventos da ontologia com posições em metros; eventos corroborados
+            por modalidades distintas na mesma posição compartilham `correlation_id`.
 
         Notes
         -----
         Arrays devem ser 2D (n_t, n_z); caso contrário levanta ValueError.
-        Valores Inf são convertidos para NaN e tratados como dados
-        ausentes: canais totalmente inválidos são ignorados silenciosamente.
+        Valores Inf são convertidos para NaN e tratados como dados ausentes.
         """
         eventos: List[Event] = []
         if dss is not None:
@@ -190,10 +223,26 @@ class MotorInferenciaMSE:
             fs_dss = float(fs_dss_hz or (self.acq.fs_dss_hz if self.acq is not None else 1.0 / 60.0))
             dts_dss: Optional[np.ndarray] = None
             if dts is not None:
-                dss, _ = self.corrige_temperatura_dss(dss, dts)
                 dts_dss = self._interpolar_para_eixo(self._sanitizar("dts", dts), dss.shape[0])
-            eventos.extend(self._detectar_fissura_dss(dss, fs_dss, dts=dts_dss, dss_bruto=dss_bruto))
-            eventos.extend(self._detectar_recalque(dss, fs_dss))
+            materiais = self._resolver_materiais(dss.shape[1], material)
+            tem_madeira = any(resolver_material(m, usar_cpp=False).is_ortotropico for m in materiais)
+            if ur_pct is not None or tem_madeira:
+                dec = self.decompoe_dss(
+                    dss, dts=dts_dss, ur_pct=ur_pct, fs_dss_hz=fs_dss,
+                    material=materiais, orientacao=orientacao, beta_ue_rh=beta_ue_rh,
+                    tau_higro_s=tau_higro_s,
+                )
+                eventos.extend(self._detectar_fissura_dss(
+                    dec.mecanico_ue, fs_dss, dts=dts_dss, dss_bruto=dss_bruto, materiais=materiais,
+                ))
+                eventos.extend(self._detectar_recalque(
+                    dec.mecanico_ue, fs_dss, materiais=materiais, ur_bruto=ur_pct,
+                ))
+            else:
+                if dts_dss is not None:
+                    dss, _ = self.corrige_temperatura_dss(dss, dts_dss)
+                eventos.extend(self._detectar_fissura_dss(dss, fs_dss, dts=dts_dss, dss_bruto=dss_bruto))
+                eventos.extend(self._detectar_recalque(dss, fs_dss))
         if das is not None:
             das = self._sanitizar("das", das)
             fs = float(fs_das_hz or (self.acq.fs_das_hz if self.acq is not None else 1000.0))
@@ -204,6 +253,50 @@ class MotorInferenciaMSE:
             eventos.extend(self._detectar_anomalia_termica(dts))
         self._fundir_multimodal(eventos)
         return eventos
+
+    def _resolver_materiais(self, n_z: int, material: Optional[object]) -> List[str]:
+        """Resolve o material por canal a partir do argumento (str ou lista) ou da geometria."""
+        if material is not None:
+            if isinstance(material, str):
+                return [material] * n_z
+            lista = list(material)  # type: ignore[arg-type]
+            if len(lista) != n_z:
+                raise ValueError(f"material por canal deve ter {n_z} elementos; recebido {len(lista)}")
+            return lista
+        if self.geometria is not None:
+            return self.geometria.material_em(self._posicoes(n_z))
+        return ["tijolo"] * n_z
+
+    def decompoe_dss(self, dss: np.ndarray, dts: Optional[np.ndarray] = None,
+                     ur_pct: Optional[np.ndarray] = None, fs_dss_hz: Optional[float] = None,
+                     material: Optional[object] = None, orientacao: str = "longitudinal",
+                     beta_ue_rh: Optional[float] = None,
+                     tau_higro_s: Optional[float] = None) -> DecomposicaoDSS:
+        """Decompõe DSS em ε_cabo_termico + ε_higroscopico + ε_mecanico.
+
+        Usa os materiais/orientações da geometria quando não especificados.
+        `tau_higro_s` sobrescreve `TAU_HIGRO_PADRAO_S` quando informado.
+        Retorna `DecomposicaoDSS` (ver `alakoro.mse.hygrothermal`).
+        """
+        dss = self._sanitizar("dss", dss)
+        n_z = dss.shape[1]
+        fs_dss = float(fs_dss_hz or (self.acq.fs_dss_hz if self.acq is not None else 1.0 / 60.0))
+        materiais = self._resolver_materiais(n_z, material)
+        if material is None and self.geometria is not None and orientacao == "longitudinal":
+            orientacoes = self.geometria.orientacao_em(self._posicoes(n_z))
+        else:
+            orientacoes = [orientacao] * n_z
+        tau = float(tau_higro_s) if tau_higro_s is not None else float(self.TAU_HIGRO_PADRAO_S)
+        dts_dss = None
+        if dts is not None:
+            dts_arr = np.asarray(dts, dtype=float)
+            if dts_arr.ndim == 2 and dts_arr.shape[1] != n_z:
+                raise ValueError("dts e dss devem ter o mesmo número de canais")
+            dts_dss = self._interpolar_para_eixo(self._sanitizar("dts", dts_arr), dss.shape[0])
+        return decompoe_deformacao_dss(
+            dss, dts=dts_dss, ur_pct=ur_pct, material=materiais, orientacao=orientacoes,
+            tau_higro_s=tau, fs_dss_hz=fs_dss, beta_ue_rh=beta_ue_rh, beta_ur_max=self.BETA_UR_MAX,
+        )
 
     def corrige_temperatura_dss(self, dss: np.ndarray, dts: np.ndarray,
                                 coef: float = 20e-6) -> Tuple[np.ndarray, float]:
@@ -237,7 +330,8 @@ class MotorInferenciaMSE:
 
     def _detectar_fissura_dss(self, dss: np.ndarray, fs_dss_hz: float,
                               dts: Optional[np.ndarray] = None,
-                              dss_bruto: Optional[np.ndarray] = None) -> List[Event]:
+                              dss_bruto: Optional[np.ndarray] = None,
+                              materiais: Optional[List[str]] = None) -> List[Event]:
         """Pico de deformação por proeminência espacial sobre baseline robusto /
         Strain peak by spatial prominence over a robust baseline.
 
@@ -274,7 +368,11 @@ class MotorInferenciaMSE:
         escala = float(1.4826 * np.nanmedian(np.abs(energia - fundo)))
         limiar = max(self.LIMIAR_EXCESSO_PICO_UE, self.FATOR_MAD * escala)
         posicoes = self._posicoes(n_z)
-        base_termica = dss_bruto if dss_bruto is not None else dss
+        if materiais is not None:
+            # Em modo madeira/misto, `dss` já teve a higroexpansão removida.
+            base_termica = dss
+        else:
+            base_termica = dss_bruto if dss_bruto is not None else dss
         with _sem_avisos_nan():
             residuo_espacial = base_termica - np.nanmedian(base_termica, axis=1, keepdims=True)
         eventos: List[Event] = []
@@ -291,27 +389,26 @@ class MotorInferenciaMSE:
                 severity="High" if excesso > 2.0 * limiar else "Medium",
             ))
             if dts is not None:
+                cte_max = None
+                if materiais is not None and resolver_material(materiais[i_pk], usar_cpp=False).is_ortotropico:
+                    cte_max = max(self.CTE_MAX_UE_K, self.CTE_MAX_MADEIRA_TRANSV_UE_K)
                 evento_termico = self._abertura_termica(residuo_espacial[:, i_pk], dts[:, i_pk],
-                                                        float(posicoes[i_pk]))
+                                                        float(posicoes[i_pk]), cte_max_ue_k=cte_max)
                 if evento_termico is not None:
                     eventos.append(evento_termico)
         return eventos
 
-    def _detectar_recalque(self, dss: np.ndarray, fs_dss_hz: float) -> List[RecalqueEvento]:
-        """Recalque diferencial: gradiente espacial sustentado da taxa de deformação /
-        Differential settlement: sustained spatial gradient of strain rate.
+    def _detectar_recalque(self, dss: np.ndarray, fs_dss_hz: float,
+                           materiais: Optional[List[str]] = None,
+                           ur_bruto: Optional[np.ndarray] = None) -> List[RecalqueEvento]:
+        """Recalque diferencial: gradiente espacial sustentado da taxa de deformação.
 
         Para cada posição, a taxa temporal (µε/dia) é estimada por ajuste
-        linear com o harmônico diário em conjunto (mediana temporal antes
-        do ajuste, para robustez a impulsos). O padrão de recalque é um
+        linear com o harmônico diário em conjunto. O padrão de recalque é um
         gradiente espacial sustentado — posições cuja taxa se afasta da
-        mediana global por mais que max(2 µε/dia, 3·MAD) são sinalizadas.
-
-        O MAD é computado sobre os desvios da mediana móvel espacial
-        (janela ~n_z/5), não sobre as taxas brutas: um gradiente sustentado
-        e suave — o próprio padrão físico de recalque — inflaria um MAD
-        global e normalizaria a si mesmo; o MAD local só cresce com
-        variações espaciais irregulares (ruído, episódios esparsos).
+        mediana global por mais que max(piso_material, 3·MAD) são sinalizadas.
+        Em trechos de madeira aplica-se `LIMIAR_RECALQUE_MADEIRA_UE_DIA` e,
+        se `ur_bruto` estiver disponível, rejeita-se taxas explicadas pela UR.
         """
         n_z = dss.shape[1]
         if n_z < 5:
@@ -322,7 +419,6 @@ class MotorInferenciaMSE:
             return []
         with _sem_avisos_nan():
             mediana = float(np.nanmedian(taxas))
-            # Eixo espacial completo (NaN interpolados) para a mediana móvel
             eixo = np.arange(n_z, dtype=float)
             preenchido = taxas.copy()
             preenchido[~validas] = np.interp(eixo[~validas], eixo[validas], taxas[validas])
@@ -330,47 +426,95 @@ class MotorInferenciaMSE:
             local = median_filter(preenchido, size=janela, mode="nearest")
             desvios = preenchido - local
             mad = float(1.4826 * np.nanmedian(np.abs(desvios - np.nanmedian(desvios))))
-            # Suavização espacial leve das taxas antes do limiar: o gradiente
-            # de recalque é uma região contínua; ruído de estimativa isolado
-            # não deve fragmentar o padrão em eventos espúrios.
             suavizado = np.convolve(preenchido, np.ones(5) / 5.0, mode="same")
         limiar = max(self.LIMIAR_RECALQUE_UE_DIA, self.FATOR_MAD_REC * mad)
         with np.errstate(invalid="ignore"):
             excesso = np.where(validas, np.abs(suavizado - mediana), 0.0)
+        if materiais is None:
+            limiares_z = np.full(n_z, limiar)
+        else:
+            pisos = np.array([
+                self.LIMIAR_RECALQUE_MADEIRA_UE_DIA if resolver_material(m, usar_cpp=False).is_ortotropico
+                else self.LIMIAR_RECALQUE_UE_DIA
+                for m in materiais
+            ])
+            limiares_z = np.maximum(limiar, np.maximum(pisos, self.FATOR_MAD_REC * mad))
         posicoes = self._posicoes(n_z)
         eventos = []
-        grupos = self._grupos_com_fenda(self._grupos_contiguos(np.where(excesso > limiar)[0]),
+        grupos = self._grupos_com_fenda(self._grupos_contiguos(np.where(excesso > limiares_z)[0]),
                                         fenda_max=3)
+        ur_2d = self._prepara_ur_para_correlacao(ur_bruto, dss.shape) if ur_bruto is not None else None
         for grupo in grupos:
             i_pk = grupo[int(np.argmax(excesso[grupo]))]
+            if ur_2d is not None and self._taxa_explicada_por_ur(dss, ur_2d, i_pk, excesso[i_pk], limiares_z[i_pk]):
+                continue
+            limiar_i = float(limiares_z[i_pk])
             eventos.append(RecalqueEvento(
                 posicao_m=float(posicoes[i_pk]),
                 taxa_ue_dia=float(suavizado[i_pk]),
-                confidence=float(min(0.99, 0.5 + excesso[i_pk] / (2.0 * limiar))),
-                severity="High" if excesso[i_pk] > 2.0 * limiar else "Medium",
+                confidence=float(min(0.99, 0.5 + excesso[i_pk] / (2.0 * limiar_i))),
+                severity="High" if excesso[i_pk] > 2.0 * limiar_i else "Medium",
             ))
         return eventos
 
-    def _detectar_emissao_acustica(self, das: np.ndarray, fs_hz: float) -> List[EventoAcusticoFissura]:
-        """Bursts impulsivos na banda 50–500 Hz via envoltória + STA/LTA /
-        Impulsive bursts in the 50–500 Hz band via envelope + STA/LTA.
+    @staticmethod
+    def _prepara_ur_para_correlacao(ur_bruto: np.ndarray, shape: Tuple[int, int]) -> np.ndarray:
+        """Normaliza UR 1D/2D para `(n_t, n_z)` para checagem de correlação."""
+        ur = np.asarray(ur_bruto, dtype=float)
+        n_t, n_z = shape
+        if ur.ndim == 1:
+            if ur.shape[0] != n_t:
+                ur = np.interp(np.linspace(0, 1, n_t), np.linspace(0, 1, ur.shape[0]), ur)
+            return ur[:, None] * np.ones((1, n_z))
+        return ur
 
-        A confiança é reforçada quando há degrau residual permanente na
-        posição do evento (abertura quase-estática acumulada da fissura).
-        Canais totalmente NaN são preenchidos com zero antes da envoltória
-        de Hilbert para não contaminar a série espacialmente agregada.
+    def _taxa_explicada_por_ur(self, dss_mec: np.ndarray, ur_2d: np.ndarray, i_pk: int,
+                               excesso: float, limiar: float) -> bool:
+        """Verifica se a taxa candidata a recalque ainda correlaciona com a UR ambiente."""
+        if i_pk >= ur_2d.shape[1] or excesso > 2.0 * limiar:
+            return False
+        x = ur_2d[:, i_pk]
+        y = dss_mec[:, i_pk]
+        valido = np.isfinite(x) & np.isfinite(y)
+        if int(valido.sum()) < 16 or float(np.std(x[valido])) < 1e-9:
+            return False
+        with _sem_avisos_nan():
+            r = float(np.corrcoef(x[valido], y[valido])[0, 1])
+        return bool(np.isfinite(r) and abs(r) > self.CORRELACAO_MAX_UR_RECALQUE)
+
+    def _detectar_emissao_acustica(self, das: np.ndarray, fs_hz: float) -> List[EventoAcusticoFissura]:
+        """Bursts impulsivos via envoltória de Hilbert + STA/LTA (global ou por janela espacial).
+
+        Com `JANELA_ESPACIAL_AE_M` definido, calcula o STA/LTA em janelas
+        deslizantes de canais vizinhos (`mse_sta_lta_espacial_d`), evitando que
+        a média sobre dezenas de metros de fibra dilua eventos restritos a uma
+        viga de madeira (Zhu et al., 2022). Sem `JANELA_ESPACIAL_AE_M`, mantém
+        exatamente a agregação global legada.
         """
         n_t, n_z = das.shape
         colunas_nan = ~np.isfinite(das).any(axis=0)
         das_proc = das.copy()
         das_proc[:, colunas_nan] = 0.0
+        f_lo, f_hi = self.FAIXA_DAS_HZ
+        if (self.FILTRAR_BANDA_DAS and 0.0 < f_lo < f_hi < 0.5 * fs_hz
+                and n_t > 12 * int(round(fs_hz / max(f_lo, 1.0)))):
+            sos = butter(4, [f_lo, f_hi], btype="bandpass", fs=fs_hz, output="sos")
+            das_proc = sosfiltfilt(sos, das_proc, axis=0)
         envelope = np.abs(hilbert(das_proc, axis=0))
-        with _sem_avisos_nan():
-            energia_t = np.nanmean(envelope, axis=1)
-        energia_t = np.nan_to_num(energia_t, nan=0.0)
         n_sta = max(2, int(round(self.JANELA_STA_S * fs_hz)))
         n_lta = max(n_sta + 1, int(round(self.JANELA_LTA_S * fs_hz)))
-        razao = self._sta_lta(energia_t, n_sta, n_lta)
+        razao_map: Optional[np.ndarray] = None
+        if self.JANELA_ESPACIAL_AE_M is not None and self.JANELA_ESPACIAL_AE_M > 0.0:
+            dx_m = (self.geometria.comprimento_fibra_m / max(1, n_z - 1)
+                    if self.geometria is not None else self.passo_espacial_m)
+            janela_canais = max(1, int(round(self.JANELA_ESPACIAL_AE_M / max(dx_m, 1e-9))))
+            razao_map = self._sta_lta_espacial(envelope, janela_canais, n_sta, n_lta)
+            razao = np.nanmax(razao_map, axis=1)
+        else:
+            with _sem_avisos_nan():
+                energia_t = np.nanmean(envelope, axis=1)
+            energia_t = np.nan_to_num(energia_t, nan=0.0)
+            razao = self._sta_lta(energia_t, n_sta, n_lta)
         disparos = self._grupos_contiguos(np.where(razao > self.LIMIAR_STA_LTA)[0])
         posicoes = self._posicoes(n_z)
         n_antes = max(2, n_t // 10)
@@ -384,6 +528,10 @@ class MotorInferenciaMSE:
             with _sem_avisos_nan():
                 z_janela = np.nanmean(envelope[i_ini:i_fim, :], axis=0)
             candidatos = np.where(~colunas_nan)[0]
+            if razao_map is not None:
+                i_z_map = int(np.argmax(razao_map[i_trig, :]))
+                raio = max(1, int(np.ceil(janela_canais)))
+                candidatos = np.array([c for c in candidatos if abs(c - i_z_map) <= raio], dtype=int)
             if candidatos.size == 0:
                 continue
             i_z = int(candidatos[int(np.nanargmax(z_janela[candidatos]))])
@@ -404,29 +552,62 @@ class MotorInferenciaMSE:
             ))
         return eventos
 
-    def _detectar_dano_modal(self, das: np.ndarray, fs_hz: float) -> List[DanoModalEvento]:
-        """Dano modal: deriva da frequência fundamental da torre /
-        Modal damage: drift of the tower fundamental frequency.
+    def _sta_lta_espacial(self, envelope: np.ndarray, janela_canais: int,
+                          n_sta: int, n_lta: int) -> np.ndarray:
+        """Mapa STA/LTA por janela espacial via C++20 ou fallback NumPy."""
+        n_t, n_z = envelope.shape
+        if n_t < n_lta + n_sta:
+            return np.zeros((n_t, n_z))
+        fn = funcao_nucleo_mse("mse_sta_lta_espacial_d")
+        if fn is not None:
+            try:
+                return np.asarray(fn(envelope, int(janela_canais), int(n_sta), int(n_lta)), dtype=float)
+            except (TypeError, ValueError):
+                pass
+        razao = np.zeros((n_t, n_z))
+        meia = janela_canais // 2
+        for zc in range(n_z):
+            z0 = max(0, zc - meia)
+            z1 = min(n_z, zc + meia + 1)
+            media = np.nan_to_num(np.mean(envelope[:, z0:z1], axis=1), nan=0.0)
+            razao[:, zc] = self._sta_lta(media, n_sta, n_lta)
+        return razao
 
-        Dano em torres de alvenaria reduz f1 em 0,5–3% e alarga o espectro
-        (Hubbard 2021). Compara a PSD de Welch do primeiro terço da série
-        espacialmente agregada com a do último terço; se o pico dominante
-        na faixa FAIXA_MODAL_HZ migrar mais que LIMIAR_DESVIO_MODAL_PCT,
-        emite `DanoModalEvento`. Requer duração ≥ 3× JANELA_WELCH_MODAL_S;
-        séries curtas retornam [] (sem evento, sem erro).
+    def _detectar_dano_modal(self, das: np.ndarray, fs_hz: float) -> List[DanoModalEvento]:
+        """Dano modal: deriva da frequência fundamental com validação de pico espectral.
+
+        Compara a PSD de Welch do primeiro e do último terço da série (global
+        ou restrita a `JANELA_MODAL_M`). Só emite `DanoModalEvento` se ambos os
+        terços apresentarem um pico modal confiável (SNR ≥ `SNR_MIN_PICO_MODAL_DB`
+        e estabilidade entre sub-janelas), evitando medir ruído quando a
+        frequência real está fora de `FAIXA_MODAL_HZ` (Baraccani et al., 2020;
+        Komarizadehasl et al., 2024).
         """
-        n_t = das.shape[0]
+        n_t, n_z = das.shape
         n_janela = int(round(self.JANELA_WELCH_MODAL_S * fs_hz))
         if n_janela < 16 or n_t < 3 * n_janela:
             return []
-        serie = np.nanmean(das, axis=1)
+        pos_ref: Optional[float] = None
+        bloco = das
+        if self.JANELA_MODAL_M is not None:
+            pos = self._posicoes(n_z)
+            mascara_z = (pos >= self.JANELA_MODAL_M[0]) & (pos <= self.JANELA_MODAL_M[1])
+            if mascara_z.any():
+                bloco = das[:, mascara_z]
+                pos_ref = float(np.median(pos[mascara_z]))
+        serie = np.nanmean(bloco, axis=1)
         if not np.isfinite(serie).any():
             return []
         serie = np.nan_to_num(serie, nan=0.0)
+        n_janela_efetiva = max(n_janela, int(round((8.0 / max(self.FAIXA_MODAL_HZ[0], 0.05)) * fs_hz)))
         terço = n_t // 3
-        f_inicial = self._pico_modal_welch(serie[:terço], fs_hz, n_janela)
-        f_final = self._pico_modal_welch(serie[2 * terço:], fs_hz, n_janela)
-        if f_inicial is None or f_final is None or f_inicial <= 0.0:
+        pico_inicial = self._analisar_pico_modal_welch(serie[:terço], fs_hz, n_janela_efetiva)
+        pico_final = self._analisar_pico_modal_welch(serie[2 * terço:], fs_hz, n_janela_efetiva)
+        if pico_inicial is None or pico_final is None:
+            return []
+        f_inicial, snr_inicial, _ = pico_inicial
+        f_final, snr_final, fwhm_final = pico_final
+        if f_inicial <= 0.0:
             return []
         variacao_pct = 100.0 * (f_final - f_inicial) / f_inicial
         if abs(variacao_pct) <= self.LIMIAR_DESVIO_MODAL_PCT:
@@ -436,6 +617,9 @@ class MotorInferenciaMSE:
             variacao_relativa_pct=float(variacao_pct),
             confidence=float(min(0.99, 0.5 + abs(variacao_pct) / 5.0)),
             severity="High" if abs(variacao_pct) > 2.0 else "Medium",
+            posicao_m=pos_ref,
+            snr_pico_db=float(min(snr_inicial, snr_final)),
+            fwhm_hz=float(fwhm_final),
         )]
 
     def _detectar_anomalia_termica(self, dts: np.ndarray) -> List[AnomaliaTermicaEvento]:
@@ -604,13 +788,13 @@ class MotorInferenciaMSE:
         return float(s), float(b)
 
     def _abertura_termica(self, residual: np.ndarray, dts_coluna: np.ndarray,
-                          posicao_m: float) -> Optional[AberturaFissuraTermicaEvento]:
+                          posicao_m: float,
+                          cte_max_ue_k: Optional[float] = None) -> Optional[AberturaFissuraTermicaEvento]:
         """Regressão do residual da fissura vs ΔT local / Crack residual vs local ΔT regression.
 
-        Inclinação no CTE da alvenaria (CTE_MIN_UE_K..CTE_MAX_UE_K µε/K, com
-        folga sobre a faixa 4–8 µε/K) e correlação de Pearson acima de
-        CORRELACAO_TERMICA_MIN caracterizam abertura térmica real (não o
-        strain aparente do cabo, removido pela correção Brillouin).
+        Inclinação na faixa [CTE_MIN_UE_K, cte_max_ue_k] µε/K (padrão CTE_MAX_UE_K
+        para alvenaria; ampliada para madeira transversal) e correlação de
+        Pearson acima de CORRELACAO_TERMICA_MIN caracterizam abertura térmica real.
         """
         delta_t = dts_coluna - np.nanmedian(dts_coluna)
         valido = np.isfinite(residual) & np.isfinite(delta_t)
@@ -624,7 +808,8 @@ class MotorInferenciaMSE:
             pearson = float(np.corrcoef(x, y)[0, 1])
         if not np.isfinite(pearson):
             return None
-        if pearson > self.CORRELACAO_TERMICA_MIN and self.CTE_MIN_UE_K <= inclinacao <= self.CTE_MAX_UE_K:
+        teto_cte = self.CTE_MAX_UE_K if cte_max_ue_k is None else float(cte_max_ue_k)
+        if pearson > self.CORRELACAO_TERMICA_MIN and self.CTE_MIN_UE_K <= inclinacao <= teto_cte:
             amplitude_t = float((np.nanmax(delta_t) - np.nanmin(delta_t)) / 2.0)
             return AberturaFissuraTermicaEvento(
                 posicao_m=posicao_m,
@@ -636,8 +821,7 @@ class MotorInferenciaMSE:
 
     def _pico_modal_welch(self, segmento: np.ndarray, fs_hz: float,
                           n_janela: int) -> Optional[float]:
-        """Frequência do pico dominante do PSD de Welch na faixa modal /
-        Dominant PSD peak frequency from Welch's method in the modal band."""
+        """Frequência do pico dominante do PSD de Welch na faixa modal (API legada)."""
         nperseg = min(int(n_janela), segmento.shape[0])
         if nperseg < 16:
             return None
@@ -646,6 +830,80 @@ class MotorInferenciaMSE:
         if not faixa.any():
             return None
         return float(freqs[faixa][int(np.argmax(psd[faixa]))])
+
+    def _analisar_pico_modal_welch(self, segmento: np.ndarray, fs_hz: float,
+                                   n_janela: int) -> Optional[Tuple[float, float, float]]:
+        """Pico modal confiável: retorna (f_interp_hz, snr_db, fwhm_hz) ou None.
+
+        Rejeita picos de ruído/ruído tonal exigindo:
+        1. Proeminência espectral SNR >= `SNR_MIN_PICO_MODAL_DB` sobre a mediana
+           local da PSD em [0,5·f_p, 2·f_p] (ruído branco Welch raramente supera
+           ~10–11 dB na média espacial, enquanto modos reais superam 20–40 dB);
+        2. Estabilidade de frequência entre as duas metades do segmento quando
+           o SNR é moderado (< 25 dB);
+        3. Largura de meia-potência (FWHM) >= 1 bin espectral (rejeita espúrios
+           de bin único), com interpolação parabólica em log-PSD.
+        """
+        n = segmento.shape[0]
+        nperseg = min(int(n_janela), n)
+        if nperseg < 16 or n < 32:
+            return None
+        freqs, psd = welch(segmento, fs=fs_hz, nperseg=nperseg, noverlap=nperseg // 2)
+        f_lo, f_hi = float(self.FAIXA_MODAL_HZ[0]), float(self.FAIXA_MODAL_HZ[1])
+        faixa = (freqs >= f_lo) & (freqs <= f_hi)
+        if int(faixa.sum()) < 7:
+            return None
+        df = float(freqs[1] - freqs[0])
+        psd_banda = psd[faixa]
+        indices = np.where(faixa)[0]
+        i_rel = int(np.argmax(psd_banda))
+        # Pico a < 2 bins da borda indica modo fora da banda vazando pelo lóbulo da janela.
+        if i_rel < 2 or i_rel >= psd_banda.size - 2:
+            return None
+        i_pk = int(indices[i_rel])
+        f_pk = float(freqs[i_pk])
+        p_pk = float(psd[i_pk])
+        if p_pk <= 0.0 or f_pk <= 0.0:
+            return None
+
+        viz = ((freqs >= max(f_lo, 0.5 * f_pk)) & (freqs <= min(f_hi, 2.0 * f_pk))
+               & (np.abs(freqs - f_pk) > max(0.15 * f_pk, 2.0 * df)))
+        piso = float(np.median(psd[viz])) if viz.any() else float(np.median(psd[faixa]))
+        snr_db = 10.0 * float(np.log10(p_pk / max(piso, 1e-24)))
+        if snr_db < self.SNR_MIN_PICO_MODAL_DB:
+            return None
+
+        if snr_db < 25.0 and n >= 64:
+            meio = n // 2
+            np_sub = min(nperseg, meio)
+            sub_freqs = []
+            for parte in (segmento[:meio], segmento[meio:]):
+                f_s, p_s = welch(parte, fs=fs_hz, nperseg=np_sub, noverlap=np_sub // 2)
+                m_s = (f_s >= f_lo) & (f_s <= f_hi)
+                if m_s.any():
+                    sub_freqs.append(float(f_s[m_s][int(np.argmax(p_s[m_s]))]))
+            if len(sub_freqs) == 2 and abs(sub_freqs[0] - sub_freqs[1]) > max(2.5 * df, 0.05 * f_pk):
+                return None
+
+        f_interp = f_pk
+        if 0 < i_pk < psd.shape[0] - 1:
+            y0, y1, y2 = np.log(np.maximum(psd[i_pk - 1:i_pk + 2], 1e-30))
+            denom = float(y0 - 2.0 * y1 + y2)
+            if denom < 0.0:
+                desloc = float(np.clip(0.5 * (y0 - y2) / denom, -0.5, 0.5))
+                f_interp = f_pk + desloc * df
+
+        nivel_meia = piso + 0.5 * (p_pk - piso)
+        i_esq = i_pk
+        while i_esq > 0 and psd[i_esq - 1] > nivel_meia:
+            i_esq -= 1
+        i_dir = i_pk
+        while i_dir < psd.shape[0] - 1 and psd[i_dir + 1] > nivel_meia:
+            i_dir += 1
+        fwhm = max(df, float(freqs[i_dir] - freqs[i_esq]))
+        if fwhm < df:
+            return None
+        return float(f_interp), float(snr_db), float(fwhm)
 
     @staticmethod
     def _posicao_evento(ev: Event) -> Optional[float]:

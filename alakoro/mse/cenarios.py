@@ -88,10 +88,20 @@ def carrega_cenario_lua(caminho: Optional[str] = None, lua: Optional[str] = None
 
 
 def constroi_geometria(dados: Dict[str, Any]) -> GeometriaEstrutura:
-    """Monta uma `GeometriaEstrutura` a partir do dict do cenário /
-    Builds a `GeometriaEstrutura` from the scenario dict."""
+    """Monta uma `GeometriaEstrutura` a partir do dict do cenário.
+
+    Cada trecho aceita `inicio_m`, `fim_m`, `exposicao`, `material`
+    (ex.: 'tijolo', 'pedra', 'madeira_conifera', 'madeira_tropical') e
+    `orientacao` ('longitudinal', 'radial', 'tangencial', 'transversal').
+    """
     trechos = [
-        TrechoExposicao(float(t["inicio_m"]), float(t["fim_m"]), float(t.get("exposicao", 1.0)))
+        TrechoExposicao(
+            float(t["inicio_m"]),
+            float(t["fim_m"]),
+            float(t.get("exposicao", 1.0)),
+            material=t.get("material"),
+            orientacao=str(t.get("orientacao", "longitudinal")),
+        )
         for t in dados.get("trechos", [])
     ]
     kwargs: Dict[str, Any] = {"comprimento_fibra_m": float(dados.get("comprimento_fibra_m", 100.0))}
@@ -122,18 +132,6 @@ def aplica_cenario(gerador: GeradorAssinaturasMSE, cenario: Dict[str, Any]) -> D
     repassa os demais campos como argumentos do método correspondente. O
     `material.coef_expansao_termica`, quando presente, alimenta as
     assinaturas de fissura (DSS).
-
-    Parameters
-    ----------
-    gerador : GeradorAssinaturasMSE
-        Gerador já construído (geometria + aquisição do cenário).
-    cenario : dict
-        Dict convertido do script Lua.
-
-    Returns
-    -------
-    dict
-        Dicionário canônico da assinatura gerada.
     """
     material = cenario.get("material") or {}
     gerador_cfg = dict(cenario.get("gerador") or {})
@@ -150,7 +148,51 @@ def aplica_cenario(gerador: GeradorAssinaturasMSE, cenario: Dict[str, Any]) -> D
         "vibracao_modal": gerador.vibracao_modal,
         "ruido_ambiental": gerador.ruido_ambiental,
         "cenario_fissura_multimodal": gerador.cenario_fissura_multimodal,
+        "cenario_igreja_colonial_mista": gerador.cenario_igreja_colonial_mista,
     }
     if tipo not in metodos:
         raise ValueError(f"tipo de cenário desconhecido: {tipo!r}; opções: {sorted(metodos)}")
     return metodos[tipo](**gerador_cfg)
+
+
+_CAMPOS_TUPLA_MOTOR = ("FAIXA_MODAL_HZ", "FAIXA_DAS_HZ", "JANELA_MODAL_M")
+_CAMPOS_OPCIONAIS_MOTOR = ("JANELA_ESPACIAL_AE_M", "JANELA_MODAL_M")
+
+
+def configura_motor(motor: Any, dados: Dict[str, Any]) -> Dict[str, Any]:
+    """Aplica limiares de cenário/calibração Lua em um `MotorInferenciaMSE`.
+
+    Aceita um dict de cenário com chave `motor` (ou `thresholds`), ou um dict
+    de calibração retornado por `carrega_calibracao_lua`. Utiliza
+    `alakoro.processing.calibration.aplica_calibracao` (sem criar dependência
+    obrigatória de Lua no núcleo) e normaliza tuplas e janelas opcionais
+    (`0`/`false` no Lua desativam a janela -> `None`).
+    """
+    from alakoro.processing.calibration import aplica_calibracao
+
+    bloco = dados.get("motor") if isinstance(dados.get("motor"), dict) else dados
+    aplicados = aplica_calibracao(motor, bloco)
+    for nome in _CAMPOS_TUPLA_MOTOR:
+        if nome in aplicados and isinstance(aplicados[nome], (list, tuple)):
+            valor = tuple(float(v) for v in aplicados[nome])
+            setattr(motor, nome, valor)
+            aplicados[nome] = valor
+    for nome in _CAMPOS_OPCIONAIS_MOTOR:
+        if nome in aplicados and (aplicados[nome] is False or aplicados[nome] == 0):
+            setattr(motor, nome, None)
+            aplicados[nome] = None
+    return aplicados
+
+
+def constroi_motor(dados: Dict[str, Any], geometria: Optional[GeometriaEstrutura] = None,
+                   acq: Optional[ConfigAquisicaoMSE] = None) -> Any:
+    """Constrói e calibra um `MotorInferenciaMSE` a partir de um cenário/calibração Lua."""
+    from .inference import MotorInferenciaMSE
+
+    if geometria is None and "geometria" in dados:
+        geometria = constroi_geometria(dados["geometria"])
+    if acq is None and "aquisicao" in dados:
+        acq = constroi_aquisicao(dados["aquisicao"])
+    motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
+    configura_motor(motor, dados)
+    return motor
