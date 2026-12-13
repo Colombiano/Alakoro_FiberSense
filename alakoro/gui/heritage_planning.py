@@ -1,0 +1,966 @@
+"""
+Visualizador e editor Qt (PySide6 + PyQtGraph) do planejamento de instalação
+heritage — etapa 3 (GUI) do pipeline ortofoto → fissuras → criticidade →
+rota de fibra → cenário MSE.
+
+Conteúdo / Contents:
+- ``HeritagePlanningView``: widget de mapa de calor + rota de fibra (heatmap,
+  rota, clique emite célula, legenda em metros);
+- ``JanelaPlanejamentoHeritage``: janela editora do fluxo completo
+  (abertura de ortofoto/térmica, detecção de fissuras, combinação de
+  criticidade, planejamento da rota com cliques de origem/destino, exportação
+  GeoJSON e geração do cenário Lua para o módulo MSE).
+
+Uso offscreen nos testes: QT_QPA_PLATFORM=offscreen.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+try:
+    import pyqtgraph as pg
+    from PySide6.QtCore import QObject, Qt, QThread, Signal
+    from PySide6.QtWidgets import (
+        QCheckBox,
+        QDialog,
+        QDialogButtonBox,
+        QDockWidget,
+        QDoubleSpinBox,
+        QFileDialog,
+        QFormLayout,
+        QGroupBox,
+        QLabel,
+        QMainWindow,
+        QMessageBox,
+        QProgressDialog,
+        QToolBar,
+        QVBoxLayout,
+        QWidget,
+    )
+except ImportError as exc:  # pragma: no cover - depende do ambiente
+    raise ImportError(
+        "O planejamento heritage precisa das dependências de GUI (PySide6/pyqtgraph). "
+        "Instale-as com: pip install alakoro-fibersense[gui]"
+    ) from exc
+
+from ..heritage.criticidade import PesosCriticidade, combina_criticidade
+from ..heritage.deteccao import detecta_fissuras
+from ..heritage.io_ortofoto import carrega_ortofoto
+from ..heritage.mse_integracao import gera_cenario_lua, rota_para_geometria
+from ..heritage.planejamento import (
+    ConfigPlanejamentoHeranca,
+    planejar_instalacao,
+    rota_para_geojson,
+)
+from ..heritage.termografia import carrega_termal, mapa_anomalia_termal
+
+
+class HeritagePlanningView(QWidget):
+    """Widget de mapa de calor + rota de fibra para o heritage planning."""
+
+    # (linha, coluna) do clique esquerdo no mapa (seleção manual de origem/destino)
+    celula_clicada = Signal(int, int)
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        self._criticidade: Optional[np.ndarray] = None
+        self._passo_m: float = 1.0
+        self._rota: List[Tuple[int, int]] = []
+        super().__init__(parent)
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self._canvas = pg.PlotWidget()
+        self._canvas.setAspectLocked(True)
+        self._canvas.invertY(True)  # convenção de imagem: linha 0 no topo
+        self._imagem = pg.ImageItem()
+        self._canvas.addItem(self._imagem)
+        self._curva_rota = self._canvas.plot(
+            pen=pg.mkPen((255, 60, 60), width=3), symbol="o", symbolSize=4,
+            symbolBrush=(255, 60, 60),
+        )
+        self._marcador_origem = self._canvas.plot(
+            pen=None, symbol="s", symbolSize=12, symbolBrush=(60, 220, 60)
+        )
+        self._marcador_destino = self._canvas.plot(
+            pen=None, symbol="t", symbolSize=12, symbolBrush=(60, 120, 255)
+        )
+        proxy = pg.SignalProxy(
+            self._canvas.scene().sigMouseClicked, rateLimit=60, slot=self._ao_clicar
+        )
+        self._proxy_clique = proxy  # mantém referência viva
+        self._legenda = QLabel("Criticidade: — | Rota: —")
+        layout.addWidget(self._canvas, stretch=1)
+        layout.addWidget(self._legenda)
+
+    def _ao_clicar(self, evento) -> None:
+        if self._criticidade is None:
+            return
+        scene = self._canvas.scene()
+        if scene is None:
+            return
+        itens = scene.items(evento[0].scenePos())
+        if self._imagem not in itens:
+            return
+        # MapPyQtGraph → índices de dados da ImageItem.
+        ponto = self._imagem.mapFromScene(evento[0].scenePos())
+        linhas, colunas = self._criticidade.shape
+        linha = int(np.clip(int(ponto.y()), 0, linhas - 1))
+        coluna = int(np.clip(int(ponto.x()), 0, colunas - 1))
+        self.celula_clicada.emit(linha, coluna)
+
+    def definir_criticidade(self, criticidade: np.ndarray, passo_m: float = 1.0) -> None:
+        """Define o mapa de criticidade (H, W) e o passo real [m] por célula."""
+        grade = np.asarray(criticidade, dtype=float)
+        if grade.ndim != 2 or grade.size == 0:
+            raise ValueError("criticidade deve ser um array 2D não vazio")
+        if not np.isfinite(passo_m) or passo_m <= 0:
+            raise ValueError("passo_m deve ser finito e > 0")
+        self._criticidade = grade
+        self._passo_m = float(passo_m)
+        self._imagem.setImage(grade, autoLevels=True)
+        self._imagem.setRect(0, 0, grade.shape[1], grade.shape[0])
+        self._canvas.setRange(
+            xRange=(0, grade.shape[1]), yRange=(0, grade.shape[0]), padding=0.02
+        )
+        self._atualizar_legenda()
+
+    def definir_rota(
+        self,
+        rota: Sequence[Tuple[int, int]],
+        origem: Optional[Tuple[int, int]] = None,
+        destino: Optional[Tuple[int, int]] = None,
+    ) -> None:
+        """Sobrepõe a rota planejada (células) e opcionalmente origem/destino."""
+        self._rota = list(rota)
+        if self._rota:
+            cols = [c + 0.5 for _, c in self._rota]
+            lins = [l + 0.5 for l, _ in self._rota]
+            self._curva_rota.setData(cols, lins)
+        else:
+            self._curva_rota.setData([], [])
+        self._marcador_origem.setData(
+            [origem[1] + 0.5] if origem else [], [origem[0] + 0.5] if origem else []
+        )
+        self._marcador_destino.setData(
+            [destino[1] + 0.5] if destino else [], [destino[0] + 0.5] if destino else []
+        )
+        self._atualizar_legenda()
+
+    def limpar(self) -> None:
+        """Remove rota e mapa (estado inicial)."""
+        self._rota = []
+        self._criticidade = None
+        self._imagem.clear()
+        self._curva_rota.setData([], [])
+        self._marcador_origem.setData([], [])
+        self._marcador_destino.setData([], [])
+        self._atualizar_legenda()
+
+    @property
+    def comprimento_rota_m(self) -> float:
+        """Comprimento da rota sobreposta [m] (polilinha em metros)."""
+        from alakoro_core import comprimento_polilinha
+
+        if len(self._rota) < 2:
+            return 0.0
+        pontos = np.array(
+            [(float(c) * self._passo_m, float(l) * self._passo_m) for (l, c) in self._rota]
+        )
+        return float(comprimento_polilinha(pontos))
+
+    def _atualizar_legenda(self) -> None:
+        if self._criticidade is None:
+            self._legenda.setText("Criticidade: — | Rota: —")
+            return
+        if len(self._rota) >= 2:
+            self._legenda.setText(
+                f"Criticidade: max {float(np.nanmax(self._criticidade)):.2f} | "
+                f"Rota: {len(self._rota) - 1} passos, "
+                f"{self.comprimento_rota_m:.2f} m"
+            )
+        else:
+            self._legenda.setText(
+                f"Criticidade: max {float(np.nanmax(self._criticidade)):.2f} | Rota: —"
+            )
+
+
+class _WorkerHeritage(QObject):
+    """Executa uma tarefa do pipeline heritage fora da thread da UI.
+
+    O contrato de sinais espelha `alakoro.gui.workers.processing_worker`
+    (QObject + Signal movido para QThread — não subclasse QThread).
+    """
+
+    finalizado = Signal(object)  # resultado da tarefa
+    erro = Signal(str)           # mensagem já prefixada (PT)
+
+    def __init__(self, tarefa: Callable[[], Any], titulo_erro: str):
+        super().__init__()
+        self._tarefa = tarefa
+        self._titulo_erro = titulo_erro
+
+    def run(self) -> None:
+        try:
+            self.finalizado.emit(self._tarefa())
+        except Exception as exc:  # noqa: BLE001 - relatado à GUI via sinal
+            self.erro.emit(f"{self._titulo_erro}: {exc}")
+
+
+class JanelaPlanejamentoHeritage(QMainWindow):
+    """Janela editora do planejamento heritage (ortofoto → rota → GeoJSON/Lua).
+
+    Fluxo / Workflow:
+    1. abrir ortofoto (PNG/TIFF/JPG; GeoTIFF georreferenciado resolve GSD/CRS
+       via GDAL quando instalado) e informar o GSD [m/px] se não derivável;
+    2. (opcional) abrir radiometria térmica 16-bit — o overlay e o peso
+       térmico só entram no mapa de criticidade quando carregada
+       (degradação graciosa sem térmica);
+    3. detectar fissuras (blackhat + Otsu + Zhang-Suen, em thread de trabalho);
+    4. clicar no mapa para definir origem (1º clique) e destino (2º clique) —
+       o planejamento é recalculado automaticamente; botão direito ou ação
+       "Limpar rota" reseta origem/destino;
+    5. exportar a rota em GeoJSON ou gerar o cenário Lua do módulo MSE.
+
+    Detecção e planejamento rodam em `QThread` (worker `QObject` + sinais);
+    erros são relatados em `QMessageBox.warning` com mensagem em PT.
+    """
+
+    deteccao_concluida = Signal(object)     # dict de `detecta_fissuras`
+    planejamento_concluido = Signal(object)  # dict de `planejar_instalacao`
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._cinza: Optional[np.ndarray] = None
+        self._gsd: Optional[float] = None
+        self._crs: Optional[str] = None
+        self._anomalia: Optional[np.ndarray] = None
+        self._resultado_deteccao: Optional[Dict[str, Any]] = None
+        self._criticidade: Optional[np.ndarray] = None
+        self._origem: Optional[Tuple[int, int]] = None
+        self._destino: Optional[Tuple[int, int]] = None
+        self._plano: Optional[Dict[str, Any]] = None
+        self._thread: Optional[QThread] = None
+        self._worker: Optional[_WorkerHeritage] = None
+        self._progresso: Optional[QProgressDialog] = None
+        self._ocupado = False
+        self._em_atualizacao = False  # guard contra cascata de spins
+
+        self.setWindowTitle("🏛️ Planejamento Heritage / Heritage Planning")
+        self.resize(1240, 820)
+
+        self._montar_central()
+        self._montar_docks()
+        self._montar_toolbar()
+        self.statusBar().showMessage(
+            "Abra uma ortofoto para iniciar / Open an orthophoto to start"
+        )
+
+    # ── Montagem da UI ──────────────────────────────────────────────────────
+
+    def _montar_central(self) -> None:
+        self._view = HeritagePlanningView()
+        self.setCentralWidget(self._view)
+
+        # Estilo da rota: verde, origem em círculo azul, destino em quadrado
+        # vermelho (convenção do editor; o widget mantém seus defaults).
+        self._view._curva_rota.setPen(pg.mkPen((60, 220, 60), width=3))
+        self._view._curva_rota.setSymbolBrush(pg.mkBrush(60, 220, 60))
+        self._view._marcador_origem.setSymbol("o")
+        self._view._marcador_origem.setBrush(pg.mkBrush(60, 120, 255))
+        self._view._marcador_destino.setSymbol("s")
+        self._view._marcador_destino.setBrush(pg.mkBrush(255, 60, 60))
+        self._view._imagem.setOpacity(0.65)  # heatmap de criticidade translúcido
+
+        # Camadas sobre o canvas do widget (z-order via ZValue de
+        # QGraphicsItem): ortofoto abaixo do heatmap; esqueleto/térmica acima;
+        # rota e marcadores sempre no topo.
+        canvas = self._view._canvas
+        self._item_ortofoto = pg.ImageItem()
+        self._item_ortofoto.setZValue(-10)
+        canvas.addItem(self._item_ortofoto)
+        self._item_esqueleto = pg.ImageItem()
+        self._item_esqueleto.setZValue(10)
+        canvas.addItem(self._item_esqueleto)
+        self._item_termal = pg.ImageItem()
+        self._item_termal.setZValue(11)
+        canvas.addItem(self._item_termal)
+        self._view._curva_rota.setZValue(20)
+        self._view._marcador_origem.setZValue(21)
+        self._view._marcador_destino.setZValue(21)
+
+        self._view.celula_clicada.connect(self._ao_clique_celula)
+        proxy = pg.SignalProxy(
+            canvas.scene().sigMouseClicked, rateLimit=60, slot=self._ao_clique_direito
+        )
+        self._proxy_clique_direito = proxy  # mantém referência viva
+
+    def _montar_docks(self) -> None:
+        # Dock de parâmetros / Parameters dock
+        painel = QWidget()
+        forma = QVBoxLayout(painel)
+        forma.setContentsMargins(8, 8, 8, 8)
+
+        grupo_dados = QGroupBox("🗺️ Ortofoto / Orthophoto")
+        form_dados = QFormLayout(grupo_dados)
+        self._spin_gsd = self._criar_spin(0.01, 0.0001, 10.0, 4, " m/px")
+        self._spin_gsd.setToolTip(
+            "Resolução espacial usada quando o arquivo não a fornece (ex.: PNG "
+            "sem GDAL) / Spatial resolution used when the file does not provide "
+            "it (e.g. PNG without GDAL)"
+        )
+        form_dados.addRow("GSD [m/px]:", self._spin_gsd)
+        self._rotulo_gsd = QLabel("GSD efetivo / Effective: —")
+        form_dados.addRow(self._rotulo_gsd)
+        self._rotulo_crs = QLabel("CRS: —")
+        form_dados.addRow(self._rotulo_crs)
+        forma.addWidget(grupo_dados)
+
+        grupo_det = QGroupBox("🔬 Detecção / Detection")
+        form_det = QVBoxLayout(grupo_det)
+        self._rotulo_detecao = QLabel("Fissuras / Cracks: —")
+        form_det.addWidget(self._rotulo_detecao)
+        forma.addWidget(grupo_det)
+
+        grupo_plano = QGroupBox("🧭 Planejamento / Planning")
+        form_plano = QFormLayout(grupo_plano)
+        self._spin_passo = self._criar_spin(0.01, 0.001, 100.0, 4)
+        self._spin_comprimento_max = self._criar_spin(1000.0, 1.0, 100000.0, 1, " m")
+        self._spin_raio = self._criar_spin(0.35, 0.01, 100.0, 2, " m")
+        self._spin_peso_crit = self._criar_spin(0.8, 0.0, 10.0, 2)
+        self._spin_peso_perp = self._criar_spin(0.5, 0.0, 10.0, 2)
+        form_plano.addRow("passo_m / step [m]:", self._spin_passo)
+        form_plano.addRow("comprimento_max_m / max length [m]:", self._spin_comprimento_max)
+        form_plano.addRow("raio_min_curvatura_m / min bend radius [m]:", self._spin_raio)
+        form_plano.addRow("peso_criticidade / criticality weight:", self._spin_peso_crit)
+        form_plano.addRow("peso_perpendicularidade / perp. weight:", self._spin_peso_perp)
+        forma.addWidget(grupo_plano)
+
+        grupo_pesos = QGroupBox("🎯 Criticidade / Criticality")
+        form_pesos = QFormLayout(grupo_pesos)
+        self._spin_p_fissura = self._criar_spin(0.7, 0.0, 10.0, 2)
+        self._spin_p_termal = self._criar_spin(0.2, 0.0, 10.0, 2)
+        self._spin_p_regiao = self._criar_spin(0.2, 0.0, 10.0, 2)
+        self._spin_fator_diag = self._criar_spin(1.5, 1.0, 10.0, 2)
+        form_pesos.addRow("peso_fissura / crack weight:", self._spin_p_fissura)
+        form_pesos.addRow("peso_termal / thermal weight:", self._spin_p_termal)
+        form_pesos.addRow("peso_regiao / region weight:", self._spin_p_regiao)
+        form_pesos.addRow("fator_diagonal / diagonal factor:", self._spin_fator_diag)
+        forma.addWidget(grupo_pesos)
+        forma.addStretch(1)
+
+        self._dock_params = QDockWidget("⚙️ Parâmetros / Parameters", self)
+        self._dock_params.setWidget(painel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._dock_params)
+
+        for spin in (
+            self._spin_p_fissura, self._spin_p_termal, self._spin_p_regiao,
+            self._spin_fator_diag,
+        ):
+            spin.valueChanged.connect(self._ao_mudar_pesos)
+        for spin in (
+            self._spin_passo, self._spin_comprimento_max, self._spin_raio,
+            self._spin_peso_crit, self._spin_peso_perp,
+        ):
+            spin.valueChanged.connect(self._ao_mudar_plano)
+
+        # Dock de camadas / Layers dock
+        painel_camadas = QWidget()
+        forma_camadas = QVBoxLayout(painel_camadas)
+        forma_camadas.setContentsMargins(8, 8, 8, 8)
+        self._check_ortofoto = QCheckBox("🖼️ Ortofoto / Orthophoto")
+        self._check_ortofoto.setChecked(True)
+        self._check_crit = QCheckBox("🗺️ Criticidade / Criticality map")
+        self._check_crit.setChecked(True)
+        self._check_crit.setEnabled(False)
+        self._check_mascara = QCheckBox("🔍 Esqueleto de fissuras / Crack skeleton")
+        self._check_mascara.setChecked(True)
+        self._check_mascara.setEnabled(False)
+        self._check_termal = QCheckBox("🌡️ Anomalia térmica / Thermal anomaly")
+        self._check_termal.setEnabled(False)
+        for check in (
+            self._check_ortofoto, self._check_crit,
+            self._check_mascara, self._check_termal,
+        ):
+            check.toggled.connect(self._atualizar_overlays)
+            forma_camadas.addWidget(check)
+        forma_camadas.addSpacing(8)
+        self._rotulo_rota = QLabel("Rota / Route: —")
+        forma_camadas.addWidget(self._rotulo_rota)
+        forma_camadas.addStretch(1)
+
+        self._dock_camadas = QDockWidget("👁️ Camadas / Layers", self)
+        self._dock_camadas.setWidget(painel_camadas)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._dock_camadas)
+        self.tabifyDockWidget(self._dock_params, self._dock_camadas)
+        self._dock_params.raise_()
+
+    def _montar_toolbar(self) -> None:
+        toolbar = QToolBar("Heritage", self)
+        self.addToolBar(toolbar)
+
+        acao_ortofoto = toolbar.addAction("📂 Abrir ortofoto / Open orthophoto...")
+        acao_ortofoto.triggered.connect(lambda: self._abrir_ortofoto_dialogo())
+        acao_termal = toolbar.addAction("🌡️ Abrir térmica / Open thermal...")
+        acao_termal.triggered.connect(lambda: self._abrir_termal_dialogo())
+
+        toolbar.addSeparator()
+
+        self._botao_detectar = toolbar.addAction("🔍 Detectar fissuras / Detect cracks")
+        self._botao_detectar.setEnabled(False)
+        self._botao_detectar.triggered.connect(lambda: self._detectar())
+        self._botao_planejar = toolbar.addAction("🧭 Planejar rota / Plan route")
+        self._botao_planejar.setEnabled(False)
+        self._botao_planejar.triggered.connect(lambda: self._planejar())
+
+        toolbar.addSeparator()
+
+        acao_exportar = toolbar.addAction("🗺️ Exportar GeoJSON / Export GeoJSON...")
+        acao_exportar.triggered.connect(lambda: self._exportar_geojson())
+        acao_lua = toolbar.addAction("🌙 Gerar cenário MSE (Lua) / Generate MSE scenario (Lua)...")
+        acao_lua.triggered.connect(lambda: self._gerar_cenario_lua())
+        acao_limpar = toolbar.addAction("🧹 Limpar rota / Clear route")
+        acao_limpar.triggered.connect(self._limpar_rota)
+
+    @staticmethod
+    def _criar_spin(
+        valor: float, minimo: float, maximo: float, decimais: int, sufixo: str = ""
+    ) -> QDoubleSpinBox:
+        spin = QDoubleSpinBox()
+        spin.setRange(minimo, maximo)
+        spin.setDecimals(decimais)
+        spin.setValue(valor)
+        if sufixo:
+            spin.setSuffix(sufixo)
+        return spin
+
+    # ── Configurações atuais (spins → dataclasses) ──────────────────────────
+
+    def _config_planejamento(self) -> ConfigPlanejamentoHeranca:
+        return ConfigPlanejamentoHeranca(
+            passo_m=self._spin_passo.value(),
+            comprimento_max_m=self._spin_comprimento_max.value(),
+            raio_minimo_curvatura_m=self._spin_raio.value(),
+            peso_criticidade=self._spin_peso_crit.value(),
+            peso_perpendicularidade=self._spin_peso_perp.value(),
+        )
+
+    def _pesos_criticidade(self) -> PesosCriticidade:
+        return PesosCriticidade(
+            peso_fissura=self._spin_p_fissura.value(),
+            peso_termal=self._spin_p_termal.value(),
+            peso_regiao=self._spin_p_regiao.value(),
+            fator_diagonal=self._spin_fator_diag.value(),
+        )
+
+    # ── Carregamento de dados ───────────────────────────────────────────────
+
+    def _carregar_ortofoto(
+        self, caminho: str, gsd_m_px: Optional[float] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Carrega a ortofoto e prepara a visualização base.
+
+        Tenta primeiro sem GSD explícito (GeoTIFF georreferenciado resolve via
+        GDAL quando instalado); se não for derivável, usa o valor do campo GSD
+        do painel. Exibe o GSD efetivo e o CRS (quando houver).
+        """
+        try:
+            info = carrega_ortofoto(caminho, gsd_m_px=gsd_m_px)
+        except ValueError:
+            if gsd_m_px is not None:
+                QMessageBox.warning(
+                    self, "Erro / Error",
+                    f"Falha ao carregar ortofoto: GSD inválido ({gsd_m_px})",
+                )
+                return None
+            try:
+                info = carrega_ortofoto(caminho, gsd_m_px=self._spin_gsd.value())
+            except (ValueError, OSError) as exc:
+                QMessageBox.warning(
+                    self, "Erro / Error", f"Falha ao carregar ortofoto: {exc}"
+                )
+                return None
+        except OSError as exc:
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao carregar ortofoto: {exc}")
+            return None
+        self._aplicar_ortofoto(info, str(caminho))
+        return info
+
+    def _aplicar_ortofoto(self, info: Dict[str, Any], caminho: str) -> None:
+        self._cinza = np.asarray(info["imagem"], dtype=float)
+        self._gsd = float(info["gsd_m_px"])
+        self._crs = info.get("crs")
+        # Nova cena: descarta térmica, detecção e rota anteriores (shapes e
+        # escalas podem não corresponder).
+        self._anomalia = None
+        self._resultado_deteccao = None
+        self._criticidade = None
+        self._plano = None
+        self._origem = None
+        self._destino = None
+
+        self._em_atualizacao = True
+        self._spin_gsd.setValue(self._gsd)
+        self._spin_passo.setValue(self._gsd)  # passo da grade = resolução da ortofoto
+        self._em_atualizacao = False
+
+        self._rotulo_gsd.setText(f"GSD efetivo / Effective: {self._gsd:.4f} m/px")
+        self._rotulo_crs.setText(f"CRS: {self._crs or '—'}")
+        self._rotulo_detecao.setText("Fissuras / Cracks: —")
+        self._rotulo_rota.setText("Rota / Route: —")
+
+        self._item_ortofoto.setImage(self._cinza, levels=(0.0, 1.0))
+        linhas, colunas = self._cinza.shape
+        self._view.limpar()
+        self._view._canvas.setRange(
+            xRange=(0, colunas), yRange=(0, linhas), padding=0.02
+        )
+
+        self._check_mascara.setEnabled(False)
+        self._check_termal.setEnabled(False)
+        self._check_termal.setChecked(False)
+        self._check_crit.setEnabled(False)
+        self._botao_detectar.setEnabled(True)
+        self._botao_planejar.setEnabled(False)
+        self._atualizar_overlays()
+        self.statusBar().showMessage(
+            f"Ortofoto carregada / Orthophoto loaded: {Path(caminho).name} "
+            f"({colunas}×{linhas}, GSD {self._gsd:.4f} m/px"
+            f"{f', CRS {self._crs}' if self._crs else ''})"
+        )
+
+    def _carregar_termal(
+        self,
+        caminho: str,
+        escala_c_por_dn: float = 0.01,
+        offset_c: float = 0.0,
+    ) -> Optional[np.ndarray]:
+        """Carrega radiometria térmica 16-bit e derivaa anomalia [0,1].
+
+        Sem térmica a GUI segue funcional: o overlay e o peso térmico só são
+        habilitados após o carregamento bem-sucedido.
+        """
+        try:
+            temperatura = carrega_termal(caminho, escala_c_por_dn, offset_c)
+            self._anomalia = mapa_anomalia_termal(temperatura)
+        except (ValueError, OSError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao carregar térmica: {exc}"
+            )
+            return None
+        self._anomalia_para_item()
+        self._check_termal.setEnabled(True)
+        self._atualizar_criticidade()  # recombina incluindo a anomalia
+        self._atualizar_overlays()
+        self.statusBar().showMessage(
+            f"Térmica carregada / Thermal loaded: {Path(caminho).name} "
+            f"({escala_c_por_dn} °C/DN, offset {offset_c} °C)"
+        )
+        return self._anomalia
+
+    def _anomalia_para_item(self) -> None:
+        if self._anomalia is None:
+            return
+        dados = np.nan_to_num(np.asarray(self._anomalia, dtype=float), nan=0.0)
+        self._item_termal.setImage(dados, levels=(0.0, 1.0))
+        self._item_termal.setColorMap(pg.colormap.get("plasma"))
+
+    def _abrir_ortofoto_dialogo(self) -> None:
+        caminho, _ = QFileDialog.getOpenFileName(
+            self,
+            "Abrir ortofoto / Open orthophoto",
+            "",
+            "Imagens / Images (*.png *.tif *.tiff *.jpg *.jpeg);;Todos / All (*)",
+        )
+        if caminho:
+            self._carregar_ortofoto(caminho)
+
+    def _abrir_termal_dialogo(self) -> None:
+        caminho, _ = QFileDialog.getOpenFileName(
+            self,
+            "Abrir térmica / Open thermal",
+            "",
+            "Radiometria 16-bit / Radiometry 16-bit (*.png *.tif *.tiff);;Todos / All (*)",
+        )
+        if not caminho:
+            return
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle("🌡️ Conversão térmica / Thermal conversion (DN → °C)")
+        forma = QFormLayout(dialogo)
+        spin_escala = self._criar_spin(0.01, 0.0001, 10.0, 4, " °C/DN")
+        spin_offset = self._criar_spin(0.0, -10000.0, 10000.0, 2, " °C")
+        spin_escala.setToolTip(
+            "Escala de conversão T = DN·escala + offset. Padrão FLIR-type: "
+            "0.01 °C/DN (use offset −273.15 se os DN estiverem em kelvin×100) / "
+            "Conversion scale T = DN·scale + offset. FLIR-type default: 0.01 "
+            "°C/DN (use offset −273.15 if DNs are in kelvin×100)"
+        )
+        forma.addRow("Escala / Scale:", spin_escala)
+        forma.addRow("Offset:", spin_offset)
+        botoes = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        botoes.accepted.connect(dialogo.accept)
+        botoes.rejected.connect(dialogo.reject)
+        forma.addRow(botoes)
+        if dialogo.exec() == QDialog.DialogCode.Accepted:
+            self._carregar_termal(caminho, spin_escala.value(), spin_offset.value())
+
+    # ── Overlays ────────────────────────────────────────────────────────────
+
+    def _atualizar_overlays(self) -> None:
+        self._item_ortofoto.setVisible(
+            self._check_ortofoto.isChecked() and self._cinza is not None
+        )
+        self._view._imagem.setVisible(
+            self._check_crit.isChecked() and self._criticidade is not None
+        )
+        self._item_esqueleto.setVisible(
+            self._check_mascara.isChecked() and self._resultado_deteccao is not None
+        )
+        self._item_termal.setVisible(
+            self._check_termal.isChecked() and self._anomalia is not None
+        )
+
+    def _atualizar_criticidade(self) -> None:
+        """Recombina o mapa de criticidade com os pesos atuais do painel."""
+        if self._resultado_deteccao is None or self._gsd is None:
+            return
+        kwargs: Dict[str, Any] = {
+            "densidade": self._resultado_deteccao["densidade"],
+            "orientacao_rad": self._resultado_deteccao["orientacao_rad"],
+        }
+        if self._anomalia is not None:
+            kwargs["anomalia_termal"] = self._anomalia
+        self._criticidade = combina_criticidade(pesos=self._pesos_criticidade(), **kwargs)
+        self._view.definir_criticidade(self._criticidade, passo_m=self._gsd)
+
+    def _atualizar_metricas_deteccao(self) -> None:
+        if self._resultado_deteccao is None:
+            self._rotulo_detecao.setText("Fissuras / Cracks: —")
+            return
+        resultado = self._resultado_deteccao
+        largura = float(resultado["largura_media_m"])
+        texto_largura = f"{largura:.3f} m" if np.isfinite(largura) else "—"
+        self._rotulo_detecao.setText(
+            f"Fissuras / Cracks: {float(resultado['comprimento_total_m']):.2f} m | "
+            f"largura média / mean width: {texto_largura}"
+        )
+
+    # ── Interação (origem/destino por clique) ───────────────────────────────
+
+    def _ao_clique_celula(self, linha: int, coluna: int) -> None:
+        if self._criticidade is None:
+            self.statusBar().showMessage(
+                "Detecte as fissuras antes de definir a rota / "
+                "Detect cracks before setting the route"
+            )
+            return
+        if self._origem is None or self._destino is not None:
+            # Primeiro clique (ou novo ciclo após rota completa): define origem.
+            self._origem = (linha, coluna)
+            self._destino = None
+            self._plano = None
+            self._view.definir_rota([], origem=self._origem, destino=None)
+            self._rotulo_rota.setText("Rota / Route: —")
+            self.statusBar().showMessage(
+                f"Origem / Origin: ({linha}, {coluna}) — "
+                f"clique no destino / click the destination"
+            )
+            return
+        # Segundo clique: define destino e replaneja automaticamente.
+        self._destino = (linha, coluna)
+        self.statusBar().showMessage(f"Destino / Destination: ({linha}, {coluna})")
+        self._planejar(mostrar_progresso=False)
+
+    def _ao_clique_direito(self, evento) -> None:
+        if evento[0].button() == Qt.MouseButton.RightButton:
+            self._limpar_rota()
+
+    def _limpar_rota(self) -> None:
+        self._origem = None
+        self._destino = None
+        self._plano = None
+        self._view.definir_rota([], origem=None, destino=None)
+        self._rotulo_rota.setText("Rota / Route: —")
+        self.statusBar().showMessage("Rota limpa / Route cleared")
+
+    # ── Detecção e planejamento (thread de trabalho) ────────────────────────
+
+    def _detectar(self, mostrar_progresso: bool = True) -> Optional[QThread]:
+        """Roda `detecta_fissuras` em thread de trabalho (não trava a UI)."""
+        if self._cinza is None or self._gsd is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto antes de detectar fissuras / "
+                "Open an orthophoto before detecting cracks",
+            )
+            return None
+        cinza = self._cinza
+        gsd = self._gsd
+        return self._iniciar_worker(
+            tarefa=lambda: detecta_fissuras(cinza, gsd),
+            ao_finalizar=self._ao_deteccao_concluida,
+            titulo_progresso="Detectando fissuras / Detecting cracks...",
+            titulo_erro="Falha na detecção de fissuras",
+            mostrar_progresso=mostrar_progresso,
+        )
+
+    def _ao_deteccao_concluida(self, resultado: Dict[str, Any]) -> None:
+        self._resultado_deteccao = resultado
+        esqueleto = np.asarray(resultado["esqueleto"], dtype=bool)
+        rgba = np.zeros(esqueleto.shape + (4,), dtype=np.uint8)
+        rgba[esqueleto] = (255, 80, 80, 255)
+        self._item_esqueleto.setImage(rgba)
+        self._check_mascara.setEnabled(True)
+        self._check_crit.setEnabled(True)
+        self._botao_planejar.setEnabled(True)
+        self._atualizar_criticidade()
+        self._atualizar_overlays()
+        self._atualizar_metricas_deteccao()
+        self.statusBar().showMessage(
+            f"Detecção concluída / Detection done: "
+            f"{float(resultado['comprimento_total_m']):.2f} m de fissuras / of cracks"
+        )
+        self.deteccao_concluida.emit(resultado)
+
+    def _planejar(self, mostrar_progresso: bool = True) -> Optional[QThread]:
+        """Roda `combina_criticidade` + `planejar_instalacao` em thread."""
+        if self._criticidade is None or self._origem is None:
+            self.statusBar().showMessage(
+                "Defina a origem (clique) após a detecção / "
+                "Set the origin (click) after detection"
+            )
+            return None
+        criticidade = self._criticidade
+        origem = self._origem
+        destino = self._destino
+        resultado_deteccao = self._resultado_deteccao or {}
+        # O contrato da detecção usa NaN fora do esqueleto; o roteador C++
+        # exige orientação finita em toda a grade (o bônus de
+        # perpendicularidade é ponderado pela densidade, ~0 longe da fissura).
+        orientacao = resultado_deteccao.get("orientacao_rad")
+        if orientacao is not None:
+            orientacao = np.nan_to_num(np.asarray(orientacao, dtype=float), nan=0.0)
+
+        def tarefa() -> Tuple[ConfigPlanejamentoHeranca, Dict[str, Any]]:
+            cfg = self._config_planejamento()
+            res = planejar_instalacao(
+                criticidade, origem, destino, cfg,
+                orientacao_fissuras=orientacao,
+                densidade_fissuras=resultado_deteccao.get("densidade"),
+            )
+            return cfg, res
+
+        return self._iniciar_worker(
+            tarefa=tarefa,
+            ao_finalizar=self._ao_plano_concluido,
+            titulo_progresso="Planejando rota / Planning route...",
+            titulo_erro="Falha no planejamento da rota",
+            mostrar_progresso=mostrar_progresso,
+        )
+
+    def _ao_plano_concluido(self, payload: Tuple[ConfigPlanejamentoHeranca, Dict[str, Any]]) -> None:
+        _cfg, res = payload
+        rota = list(res["rota"])
+        if len(rota) < 2:
+            # O roteador pode devolver só a origem (ex.: sem caminho válido
+            # até o destino nas restrições atuais) — trata como falha suave.
+            self._plano = None
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "O roteador não encontrou um caminho válido até o destino / "
+                "The router found no valid path to the destination.\n"
+                "Ajuste os parâmetros do planejamento ou escolha outro "
+                "destino. / Adjust the planning parameters or pick another "
+                "destination.",
+            )
+            self.statusBar().showMessage(
+                "Planejamento sem rota válida / Planning returned no valid route"
+            )
+            self.planejamento_concluido.emit(res)
+            return
+        self._plano = res
+        self._view.definir_rota(rota, origem=self._origem, destino=self._destino)
+        self._rotulo_rota.setText(
+            f"Rota / Route: {float(res['comprimento_m']):.2f} m • "
+            f"{int(res['n_passos'])} trechos / segments"
+        )
+        modo = (
+            "origem → destino / origin → destination"
+            if self._destino is not None
+            else "máxima cobertura / max coverage"
+        )
+        self.statusBar().showMessage(
+            f"Rota planejada / Planned route: {float(res['comprimento_m']):.2f} m, "
+            f"{int(res['n_passos'])} trechos ({modo})"
+        )
+        self.planejamento_concluido.emit(res)
+
+    # ── Workers / threads ───────────────────────────────────────────────────
+
+    def _criar_progresso(self, titulo: str) -> QProgressDialog:
+        progresso = QProgressDialog(titulo, "", 0, 0, self)
+        progresso.setCancelButton(None)  # MVP: sem cancelamento
+        progresso.setWindowModality(Qt.WindowModality.ApplicationModal)
+        progresso.setMinimumDuration(0)
+        progresso.setValue(0)
+        progresso.show()
+        return progresso
+
+    def _iniciar_worker(
+        self,
+        tarefa: Callable[[], Any],
+        ao_finalizar: Callable[[Any], None],
+        titulo_progresso: str,
+        titulo_erro: str,
+        mostrar_progresso: bool,
+    ) -> Optional[QThread]:
+        if self._ocupado:
+            QMessageBox.warning(
+                self, "Ocupado / Busy",
+                "Aguarde o processamento atual terminar / "
+                "Wait for the current processing to finish",
+            )
+            return None
+        self._ocupado = True
+        if mostrar_progresso:
+            self._progresso = self._criar_progresso(titulo_progresso)
+
+        self._thread = QThread(self)
+        self._worker = _WorkerHeritage(tarefa, titulo_erro)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.finalizado.connect(self._thread.quit)
+        self._worker.erro.connect(self._thread.quit)
+        # Libera o estado "ocupado" ANTES do slot de conclusão do usuário, para
+        # que um replanejamento encadeado (spin/parâmetro) não seja barrado.
+        self._worker.finalizado.connect(self._encerrar_worker)
+        self._worker.erro.connect(self._encerrar_worker)
+        self._worker.finalizado.connect(ao_finalizar)
+        self._worker.erro.connect(self._ao_erro_worker)
+        self._thread.start()
+        return self._thread
+
+    def _encerrar_worker(self, *_args) -> None:
+        self._ocupado = False
+        if self._progresso is not None:
+            self._progresso.close()
+            self._progresso = None
+
+    def _ao_erro_worker(self, mensagem: str) -> None:
+        QMessageBox.warning(self, "Erro / Error", mensagem)
+        self.statusBar().showMessage("Erro no processamento / Processing error")
+
+    def closeEvent(self, event) -> None:
+        if self._thread is not None and self._thread.isRunning():
+            self._thread.quit()
+            self._thread.wait(5000)
+        super().closeEvent(event)
+
+    # ── Resposta a mudanças de parâmetro (replanejar) ───────────────────────
+
+    def _ao_mudar_pesos(self, *_args) -> None:
+        if self._em_atualizacao:
+            return
+        self._atualizar_criticidade()
+        if self._origem is not None:
+            self._planejar(mostrar_progresso=False)
+
+    def _ao_mudar_plano(self, *_args) -> None:
+        if self._em_atualizacao:
+            return
+        if self._origem is not None:
+            self._planejar(mostrar_progresso=False)
+
+    # ── Exportação ──────────────────────────────────────────────────────────
+
+    def _exportar_geojson(self, caminho: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Exporta a rota planejada como GeoJSON (LineString em metros)."""
+        if self._plano is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Planeje a rota antes de exportar / Plan the route before exporting"
+            )
+            return None
+        if caminho is None:
+            caminho, _ = QFileDialog.getSaveFileName(
+                self,
+                "Exportar GeoJSON / Export GeoJSON",
+                "rota_fibra.geojson",
+                "GeoJSON (*.geojson *.json)",
+            )
+            if not caminho:
+                return None
+        dados = rota_para_geojson(
+            self._plano["pontos_m"], sistema_referencia=self._crs or "local"
+        )
+        dados["features"][0]["properties"]["comprimento_m"] = float(
+            self._plano["comprimento_m"]
+        )
+        Path(caminho).write_text(
+            json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        self.statusBar().showMessage(f"GeoJSON exportado / Exported: {caminho}")
+        return dados
+
+    def _gerar_cenario_lua(self, caminho: Optional[str] = None) -> Optional[str]:
+        """Converte a rota em `GeometriaEstrutura` MSE e salva o cenário Lua.
+
+        Quando `alakoro.mse.cenarios` (e `lupa`) estão disponíveis, o código é
+        validado com `carrega_cenario_lua` antes de salvar.
+        """
+        if self._plano is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Planeje a rota antes de gerar o cenário / "
+                "Plan the route before generating the scenario"
+            )
+            return None
+        if caminho is None:
+            caminho, _ = QFileDialog.getSaveFileName(
+                self,
+                "Gerar cenário MSE (Lua) / Generate MSE scenario (Lua)",
+                "cenario_heritage.lua",
+                "Lua (*.lua)",
+            )
+            if not caminho:
+                return None
+        try:
+            cfg = self._config_planejamento()
+            geometria = rota_para_geometria(
+                self._plano["pontos_m"],
+                gsd_m_px=float(self._gsd),
+                passo_m=cfg.passo_m,
+                mapa_criticidade=self._criticidade,
+            )
+            codigo = gera_cenario_lua(geometria)
+            try:
+                from alakoro.mse.cenarios import carrega_cenario_lua
+
+                carrega_cenario_lua(lua=codigo)
+            except ImportError:
+                pass  # lupa indisponível: salva sem validação
+            Path(caminho).write_text(codigo, encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001 - relatado à GUI
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao gerar cenário Lua: {exc}"
+            )
+            return None
+        QMessageBox.information(
+            self, "Cenário MSE / MSE scenario",
+            f"Cenário salvo / Scenario saved: {caminho}\n"
+            f"Comprimento da fibra / Fiber length: "
+            f"{float(geometria.comprimento_fibra_m):.2f} m",
+        )
+        self.statusBar().showMessage(f"Cenário MSE salvo / MSE scenario saved: {caminho}")
+        return codigo
+
+
+__all__ = ["HeritagePlanningView", "JanelaPlanejamentoHeritage"]

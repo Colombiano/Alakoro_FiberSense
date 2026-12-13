@@ -18,6 +18,7 @@
 #include "alakoro/fk_filter.hpp"
 #include "alakoro/fft.hpp"
 #include "alakoro/fracture_morphology.hpp"
+#include "alakoro/heritage_survey.hpp"
 #include "alakoro/inference_engine.hpp"
 #include "alakoro/mse.hpp"
 #include "alakoro/processors.hpp"
@@ -1436,6 +1437,82 @@ PYBIND11_MODULE(_alakoro_core, m) {
           "Damped modal ringing x(t) = A * exp(-zeta*wn*t) * cos(wd*t), "
           "wd = wn*sqrt(1 - zeta^2). Typical 1-5 Hz masonry tower modes.");
 
+    // ─── Heritage planning (roteamento de fibra em patrimônio por ortofoto) ───
+    using CContigArrayHeritageD = py::array_t<double, py::array::c_style | py::array::forcecast>;
+    m.def("planeja_rota_heranca",
+          [](CContigArrayHeritageD criticidade,
+             std::pair<std::size_t, std::size_t> origem,
+             std::optional<std::pair<std::size_t, std::size_t>> destino,
+             double passo_m, double comprimento_max_m, double raio_minimo_curvatura_m,
+             double peso_criticidade, double peso_perpendicularidade,
+             std::size_t max_iteracoes,
+             std::optional<CContigArrayHeritageD> orientacao_fissuras,
+             std::optional<CContigArrayHeritageD> densidade_fissuras) {
+              auto buf = criticidade.request();
+              if (buf.ndim != 2 || buf.shape[0] == 0 || buf.shape[1] == 0) {
+                  throw std::invalid_argument(
+                      "planeja_rota_heranca: criticidade deve ser um array 2D não vazio "
+                      "(linhas, colunas)");
+              }
+              const auto linhas = static_cast<std::size_t>(buf.shape[0]);
+              const auto colunas = static_cast<std::size_t>(buf.shape[1]);
+              auto span_mapa = [&](const std::optional<CContigArrayHeritageD>& arr,
+                                   const char* nome) -> std::span<const double> {
+                  if (!arr.has_value()) {
+                      return {};
+                  }
+                  auto b = arr->request();
+                  if (b.ndim != 2 || static_cast<std::size_t>(b.shape[0]) != linhas
+                      || static_cast<std::size_t>(b.shape[1]) != colunas) {
+                      throw std::invalid_argument(
+                          std::string("planeja_rota_heranca: ") + nome
+                          + " deve ter a mesma shape (linhas, colunas) da criticidade");
+                  }
+                  return std::span<const double>(static_cast<const double*>(b.ptr),
+                                                 linhas * colunas);
+              };
+              alakoro::heritage::ParametrosPlanejamentoHeranca params;
+              params.passo_m = passo_m;
+              params.comprimento_max_m = comprimento_max_m;
+              params.raio_minimo_curvatura_m = raio_minimo_curvatura_m;
+              params.peso_criticidade = peso_criticidade;
+              params.peso_perpendicularidade = peso_perpendicularidade;
+              params.max_iteracoes = max_iteracoes;
+              return alakoro::heritage::planeja_rota_heranca(
+                  std::span<const double>(static_cast<const double*>(buf.ptr), linhas * colunas),
+                  linhas, colunas, origem, destino, params,
+                  span_mapa(orientacao_fissuras, "orientacao_fissuras"),
+                  span_mapa(densidade_fissuras, "densidade_fissuras"));
+          },
+          py::arg("criticidade"), py::arg("origem"), py::arg("destino") = py::none(),
+          py::arg("passo_m") = 1.0, py::arg("comprimento_max_m") = 1000.0,
+          py::arg("raio_minimo_curvatura_m") = 0.35, py::arg("peso_criticidade") = 0.8,
+          py::arg("peso_perpendicularidade") = 0.5, py::arg("max_iteracoes") = 2000000,
+          py::arg("orientacao_fissuras") = py::none(), py::arg("densidade_fissuras") = py::none(),
+          "Planeja rota de fibra em grade de criticidade (Dijkstra 8-conectivo com estado de "
+          "rumo, raio mínimo de curvatura dx/R e bônus de perpendicularidade às fissuras). "
+          "Retorna lista de células (linha, coluna). destino=None ⇒ máxima cobertura.");
+
+    m.def("comprimento_polilinha",
+          [](CContigArrayHeritageD pontos) {
+              auto buf = pontos.request();
+              if (buf.ndim != 2 || buf.shape[0] == 0 || buf.shape[1] != 2) {
+                  throw std::invalid_argument(
+                      "comprimento_polilinha: pontos deve ter shape (N, 2) em metros");
+              }
+              const auto n = static_cast<std::size_t>(buf.shape[0]);
+              const auto* ptr = static_cast<const double*>(buf.ptr);
+              std::vector<std::pair<double, double>> vertices;
+              vertices.reserve(n);
+              for (std::size_t i = 0; i < n; ++i) {
+                  vertices.emplace_back(ptr[2 * i], ptr[2 * i + 1]);
+              }
+              return alakoro::heritage::comprimento_polilinha(
+                  std::span<const std::pair<double, double>>(vertices));
+          },
+          py::arg("pontos"),
+          "Comprimento [m] de polilinha plana (soma das distâncias euclidianas entre vértices).");
+
     // Re-exporta os nomes MSE e da Onda 2 como atributos do pacote
     // `alakoro_core`. O __init__.py do pacote mantém uma lista fixa de
     // importações (fora do escopo deste módulo C++); sem isso,
@@ -1471,7 +1548,9 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "das_reduction_d_das",
                                  "das_reduction_d_dts",
                                  "decimate_d_das",
-                                 "decimate_d_dts"}) {
+                                 "decimate_d_dts",
+                                 "planeja_rota_heranca",
+                                 "comprimento_polilinha"}) {
             pacote.attr(nome) = m.attr(nome);
         }
     } else {

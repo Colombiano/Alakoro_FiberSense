@@ -74,6 +74,10 @@ mse = [
 calibration = [
     "lupa>=2.0",
 ]
+heritage = [
+    "opencv-python-headless>=4.8.0",
+    "onnxruntime>=1.16.0",
+]
 dev = [
     "pytest-cov>=4.0.0",
     "flake8>=6.0.0",

@@ -101,6 +101,8 @@ from ._alakoro_core import (
     geothermal_baseline_correction_d,
     thermal_anomaly_detection_d,
     spatial_median_filter_d,
+    planeja_rota_heranca,
+    comprimento_polilinha,
     serialize_avro,
     serialize_protobuf,
 )
@@ -272,6 +274,8 @@ __all__ = [
     "geothermal_baseline_correction_d",
     "thermal_anomaly_detection_d",
     "spatial_median_filter_d",
+    "planeja_rota_heranca",
+    "comprimento_polilinha",
     "serialize_avro",
     "serialize_protobuf",
 ]

@@ -104,6 +104,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 
 ### ✨ 近期更新（`main` / Unreleased）
 
+- 🗺️ **遗产建筑光纤布设规划（Heritage Planning）**（`alakoro/heritage`）—— MVP：基于正射影像（无人机/相机）与可选热红外影像（隐藏损伤），在**施工前**决定**光纤安装位置**，遵循最小干预原则（ICOMOS）：经典裂缝检测（blackhat + Otsu + Zhang-Suen + 结构张量，纯 NumPy/SciPy）→ SHM 关键度图（走向脆弱性 + 热 ΔT + 重点区域）→ C++20 布线（`heritage_survey.hpp`：带最小弯曲半径与垂直度奖励 = 标距的网格 Dijkstra）→ `GeometriaEstrutura` + 施工前 Lua 场景与 GeoJSON 导出；Qt 编辑器 `JanelaPlanejamentoHeritage`（工具菜单）；可选 ODM/COLMAP 摄影测量；ONNX/OpenCV 走 `heritage` extra；121 项测试。详见 [docs/planejamento_heritage_ortofotos.md](docs/planejamento_heritage_ortofotos.md)。
 - 🌳 **木材与殖民时期混合结构教堂（砖石 + 木材）遗产监测** —— 基于科学文献（USDA《木材手册》Glass & Zelinka 2021；Chudnoff 1984；Anaf et al. 2020；欧洲规范 5；Tu et al. 2022；Zhu et al. 2022；Brincker et al. 2001），面向葡式殖民巴西教堂：针对 `MadeiraConifera` 与 `MadeiraTropicalDensa` 的正交各向异性 C++20 `MaterialTraits<M>`；将 DSS 分解为光缆热应变 + 吸湿应变 + 力学应变（`decompoe_deformacao_dss`、`inferir(..., ur_pct=...)`），消除吸湿膨胀与机械吸湿蠕变引起的误报；**局部空间窗口** DAS STA/LTA（`JANELA_ESPACIAL_AE_M`）与标距 `sinc` 滤波器（`mse_gauge_sinc_d`）；具备**频谱峰值验证**的模态损伤识别（SNR ≥ 12 dB、边界/噪声抑制、可配置 0.2–35 Hz 频带）；`GeometriaEstrutura` 分段材料；`cenario_igreja_colonial_mista` + Lua（`examples/mse_igreja_colonial_mista.lua`、`examples/calibracao_mse_madeira.lua`）与 `Madeira` 本体。
 - 🏛️ **遗产 / MSE —— 结构健康监测**（`alakoro/mse`）—— 面向历史砌体建筑的完整模块：基于 1D 热扩散（Owczarek 2021）的物理仿真器、裂缝热桥、布里渊裂缝张开（DSS）及交叉敏感校正（≈ 20 µε/°C）、差异沉降、声发射（DAS 50–500 Hz）与模态振铃、钟楼振动与城市噪声；确定性 `MotorInferenciaMSE` 支持 DSS 热校正与基于 `correlation_id` 的**多模态融合**；葡萄牙语平行本体（`alakoro/ontology/estruturas.py`）；带材料 traits 与 NumPy 回退的 C++20 核心（`mse.hpp`）；Lua 场景（`examples/mse_cenario.lua`）；Qt 查看器 `JanelaVisualizacaoMSE` 与 `docs/Alakoro_MSE_Demo.ipynb` 笔记本。
 - ⚡ **应变压裂形态学（第 3 波 / CL-09）** —— header-only C++20 核心（`fracture_morphology.hpp`：concepts、`constexpr` `FracturePatternTraits<P>`、fold expressions、`std::span`、move-only `noexcept` 结果），提供 `compute_strain_rate` 与 6 种检测器：`convergence_band`、`heart_shape`、`blue_wings`、`antenna`、`break_line` 和 `post_shutin_reversal`；第 17 条规则 `FractureMorphologyRule`；第 16 种签名 `EventSignatureType.FRAC_INTERFERENCE`（`generate_frac_interference`，含 `ground_truth`）与增量形态学验证；本体中的 `FractureMorphologyEvent`；Lua 标定（`examples/calibracao_fracture_morphology.lua`）与 Qt 窗口 `JanelaAnaliseFraturamento`。确定性启发式算法已在合成场景中验证（不含地质力学反演）。
@@ -189,6 +190,46 @@ acusticos = [e for e in eventos if isinstance(e, EventoAcusticoFissura)]
 print(f"DSS 裂缝: {len(fissuras)} | DAS 声发射事件: {len(acusticos)}")
 # 经 DSS+DAS+DTS 交叉印证的事件共享 correlation_id，置信度 >= 0.9
 ```
+
+#### 🗺️ 遗产建筑光纤布设规划（Heritage Planning）
+
+MSE 在光纤安装**之后**监测结构；本模块回答前置问题：**施工前把光纤装在哪里**。输入为立面/构件的正射影像（无人机或相机，GSD 单位 m/px），可选叠加热红外影像以揭示灰皮下方的潮湿与隐藏损伤。所生成的布线方案以**最小干预**原则（ICOMOS）最大化结构信息量：输出为供工程师校核的**初步方案**；在受保护建筑上安装须经遗产主管部门（IPHAN/当地机构）批准。
+
+1. 📷 **正射影像 + 真实比例** —— `carrega_ortofoto` 读取 PNG/TIFF/GeoTIFF（装有 GDAL 时自动获取 GSD/CRS，可选），16 位热红外数据生成稳健的 ΔT 异常图；
+2. 🔍 **裂缝检测** —— 形态学 blackhat + Otsu + Zhang-Suen 骨架化 + 结构张量 → 掩膜、切线方向 [rad] 与密度（纯 NumPy/SciPy）；
+3. 🌡️ **SHM 关键度图 [0,1]** —— 按走向脆弱性加权的密度（斜裂缝权重高于水平灰缝）+ 热异常 + 重点区域（塔基、过梁、拱）；
+4. 🧭 **C++20 布线**（`heritage_survey.hpp`）—— 带**最小弯曲半径**（物理转弯预算）与**裂缝垂直度奖励**（DAS/DSS 标距）的 8 邻接网格 Dijkstra：固定终点或在线轴最大长度内实现最大覆盖；
+5. 🧱 **施工前仿真** —— 路线转换为 `TrechoExposicao`/`GeometriaEstrutura` 及 MSE 的 **Lua 场景**（`alakoro.mse.cenarios.carrega_cenario_lua`），并导出 GeoJSON；`ConfigPlanejamentoHeranca` 支持 Lua 标定（`examples/calibracao_heritage_planning.lua`）。
+
+```bash
+# GUI：主窗口 → 工具菜单 → "🏛️ Planejamento Heritage / Heritage Planning..."
+pip install alakoro-fibersense[gui]
+alakoro-gui
+```
+
+```python
+import numpy as np
+from alakoro.heritage import (
+    carrega_ortofoto, detecta_fissuras, combina_criticidade, ConfigPlanejamentoHeranca,
+    planejar_instalacao, rota_para_geometria, gera_cenario_lua,
+)
+
+orto = carrega_ortofoto("ortofoto_fachada.tif", gsd_m_px=0.02)  # 2 cm/px 无人机正射影像
+fissuras = detecta_fissuras(orto["imagem"], orto["gsd_m_px"])
+criticidade = combina_criticidade(densidade=fissuras["densidade"],
+                                  orientacao_rad=fissuras["orientacao_rad"])
+config = ConfigPlanejamentoHeranca(passo_m=0.1,                  # 网格 GSD 的倍数
+                                   raio_minimo_curvatura_m=0.35,
+                                   comprimento_max_m=100.0)      # 支持 Lua 标定
+plano = planejar_instalacao(criticidade, origem=(10, 10), destino=(190, 290), config=config,
+                            orientacao_fissuras=np.nan_to_num(fissuras["orientacao_rad"], nan=0.0),
+                            densidade_fissuras=fissuras["densidade"])
+geometria = rota_para_geometria(plano["pontos_m"], gsd_m_px=orto["gsd_m_px"],
+                                passo_m=config.passo_m, mapa_criticidade=criticidade)
+cenario_lua = gera_cenario_lua(geometria)   # 在施工前仿真拟议的安装方案
+```
+
+> 可选 extras：`heritage`（U-Net/YOLO ONNX + OpenCV）、GDAL（原生 GeoTIFF）以及 docker/COLMAP/OpenMVS（由照片生成正射影像）。完整经典流程仅靠 NumPy/SciPy/Pillow 即可运行。原理与局限见 [docs/planejamento_heritage_ortofotos.md](docs/planejamento_heritage_ortofotos.md)。
 
 #### ⚡ 应变压裂形态学（CL-09）
 

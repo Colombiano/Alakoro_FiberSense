@@ -104,6 +104,7 @@ pip install alakoro-fibersense[gui,ml,streaming,calibration]
 
 ### ✨ Novidades Recentes (`main` / Unreleased)
 
+- 🗺️ **Planejamento de Instrumentação em Patrimônio / Heritage Planning** (`alakoro/heritage`) — MVP: onde instalar a fibra **antes da obra**, por ortofotos (drone/câmera) + imagem térmica opcional (dano oculto), com mínima intervenção (ICOMOS): detecção clássica de fissuras (blackhat + Otsu + Zhang-Suen + tensor de estrutura, NumPy/SciPy puros) → criticidade SHM (orientação vulnerável + ΔT térmico + regiões prioritárias) → roteamento C++20 (`heritage_survey.hpp`: Dijkstra em grade com raio mínimo de curvatura e bônus de perpendicularidade = gauge length) → `GeometriaEstrutura` + cenário Lua de simulação pré-obra e export GeoJSON; editor Qt `JanelaPlanejamentoHeritage` (menu Ferramentas); fotogrametria ODM/COLMAP opcional; extra `heritage` para ONNX/OpenCV; 121 testes. Detalhes em [docs/planejamento_heritage_ortofotos.md](docs/planejamento_heritage_ortofotos.md).
 - 🌳 **Heritage MSE em Madeira e Igrejas Coloniais Mistas (Alvenaria + Madeira)** — extensão fundamentada em literatura (USDA *Wood Handbook* Glass & Zelinka 2021; Chudnoff 1984; Anaf et al. 2020; Eurocode 5; Tu et al. 2022; Zhu et al. 2022; Brincker et al. 2001) para igrejas coloniais luso-brasileiras: `MaterialTraits<M>` C++20 ortotrópicos para `MadeiraConifera` e `MadeiraTropicalDensa`; decomposição DSS em ε_cabo_térmico + ε_higroscópico + ε_mecânico (`decompoe_deformacao_dss`, `inferir(..., ur_pct=...)`), eliminando falsos positivos de inchamento por umidade e creep mecanossorptivo; STA/LTA acústico por **janela espacial local** (`JANELA_ESPACIAL_AE_M`) e filtro `sinc` de gauge length (`mse_gauge_sinc_d`); dano modal com **validação de pico espectral** (SNR ≥ 12 dB, rejeição de borda/ruído, faixa configurável 0,2–35 Hz); trechos de material em `GeometriaEstrutura`; cenário `cenario_igreja_colonial_mista` + Lua (`examples/mse_igreja_colonial_mista.lua`, `examples/calibracao_mse_madeira.lua`) e ontologia `Madeira`.
 - 🏛️ **Heritage / MSE — Monitoramento da Saúde Estrutural** (`alakoro/mse`) — módulo completo para edifícios antigos de alvenaria: simulador físico com difusão térmica 1D (Owczarek 2021), pontes térmicas de fissuras, abertura de fissuras em Brillouin (DSS) com correção de cross-sensibilidade (≈ 20 µε/°C), recalque diferencial, emissão acústica (DAS 50–500 Hz) com *ringing* modal, vibração de torres e ruído urbano; `MotorInferenciaMSE` determinístico com correção térmica do DSS e **fusão multimodal** por `correlation_id`; ontologia paralela em português (`alakoro/ontology/estruturas.py`); núcleo C++20 (`mse.hpp`) com traits de material e fallback NumPy; cenários em Lua (`examples/mse_cenario.lua`); visualizador Qt `JanelaVisualizacaoMSE` e notebook `docs/Alakoro_MSE_Demo.ipynb`.
 - ⚡ **Morfologia de Fraturamento em Strain (Onda 3 / CL-09)** — núcleo C++20 header-only (`fracture_morphology.hpp`: concepts, `FracturePatternTraits<P>` constexpr, fold expressions, `std::span`, resultado move-only `noexcept`) com `compute_strain_rate` e 6 detectores: `convergence_band`, `heart_shape`, `blue_wings`, `antenna`, `break_line` e `post_shutin_reversal`; 17ª regra `FractureMorphologyRule`; 16ª assinatura `EventSignatureType.FRAC_INTERFERENCE` (`generate_frac_interference`, com `ground_truth`) e validação morfológica aditiva; `FractureMorphologyEvent` na ontologia; calibração Lua (`examples/calibracao_fracture_morphology.lua`) e janela Qt `JanelaAnaliseFraturamento`. Heurísticas determinísticas validadas em cenários sintéticos (sem inversão geomecânica).
@@ -189,6 +190,46 @@ acusticos = [e for e in eventos if isinstance(e, EventoAcusticoFissura)]
 print(f"Fissuras DSS: {len(fissuras)} | Eventos acústicos DAS: {len(acusticos)}")
 # Eventos corroborados em DSS+DAS+DTS compartilham correlation_id e confiança >= 0.9
 ```
+
+#### 🗺️ Planejamento de Instrumentação em Patrimônio (Heritage Planning)
+
+O MSE monitora a estrutura **depois** que a fibra está instalada — este módulo responde a pergunta anterior: **onde instalar a fibra antes da obra**, a partir de uma ortofoto da fachada/parte (drone ou câmera fotográfica, com GSD em m/px) somada, opcionalmente, a uma imagem térmica que revela umidade e dano oculto sob o reboco. A rota traçada maximiza a informação estrutural com **mínima intervenção** no patrimônio (princípio ICOMOS): a saída é um **projeto preliminar** para validação de engenheiro, e instalação em imóvel tombado exige autorização do IPHAN/órgão local.
+
+1. 📷 **Ortofoto + escala real** — `carrega_ortofoto` lê PNG/TIFF/GeoTIFF (GSD/CRS automáticos com GDAL, opcional) e o overlay térmico 16-bit vira mapa de anomalia ΔT robusto;
+2. 🔍 **Detecção de fissuras** — blackhat morfológico + Otsu + esqueletização Zhang-Suen + tensor de estrutura → máscara, tangente [rad] e densidade (NumPy/SciPy puros);
+3. 🌡️ **Criticidade SHM [0,1]** — densidade ponderada pela vulnerabilidade de orientação (diagonal pesa mais que junta horizontal de argamassa) + anomalia térmica + regiões prioritárias (base de torre, vergas, arcos);
+4. 🧭 **Roteamento C++20** (`heritage_survey.hpp`) — Dijkstra em grade 8-conectiva com **raio mínimo de curvatura** (orçamento físico de curvas) e **bônus de perpendicularidade às fissuras** (gauge length do DAS/DSS): destino fixo ou máxima cobertura dentro do comprimento máximo do carretel;
+5. 🧱 **Simulação pré-obra** — a rota vira `TrechoExposicao`/`GeometriaEstrutura` e um **cenário Lua** para o MSE (`alakoro.mse.cenarios.carrega_cenario_lua`), além de exportação GeoJSON; `ConfigPlanejamentoHeranca` é calibrável por Lua (`examples/calibracao_heritage_planning.lua`).
+
+```bash
+# GUI: janela principal → menu Ferramentas → "🏛️ Planejamento Heritage / Heritage Planning..."
+pip install alakoro-fibersense[gui]
+alakoro-gui
+```
+
+```python
+import numpy as np
+from alakoro.heritage import (
+    carrega_ortofoto, detecta_fissuras, combina_criticidade, ConfigPlanejamentoHeranca,
+    planejar_instalacao, rota_para_geometria, gera_cenario_lua,
+)
+
+orto = carrega_ortofoto("ortofoto_fachada.tif", gsd_m_px=0.02)  # ortofoto 2 cm/px (drone)
+fissuras = detecta_fissuras(orto["imagem"], orto["gsd_m_px"])
+criticidade = combina_criticidade(densidade=fissuras["densidade"],
+                                  orientacao_rad=fissuras["orientacao_rad"])
+config = ConfigPlanejamentoHeranca(passo_m=0.1,                  # múltiplo do GSD da grade
+                                   raio_minimo_curvatura_m=0.35,
+                                   comprimento_max_m=100.0)      # calibrável via Lua
+plano = planejar_instalacao(criticidade, origem=(10, 10), destino=(190, 290), config=config,
+                            orientacao_fissuras=np.nan_to_num(fissuras["orientacao_rad"], nan=0.0),
+                            densidade_fissuras=fissuras["densidade"])
+geometria = rota_para_geometria(plano["pontos_m"], gsd_m_px=orto["gsd_m_px"],
+                                passo_m=config.passo_m, mapa_criticidade=criticidade)
+cenario_lua = gera_cenario_lua(geometria)   # simula a instalação proposta antes da obra
+```
+
+> Extras opcionais: `heritage` (U-Net/YOLO ONNX + OpenCV), GDAL (GeoTIFF nativo) e docker/COLMAP/OpenMVS (gerar a ortofoto a partir das fotos). O pipeline clássico inteiro roda só com NumPy/SciPy/Pillow. Fundamentação e limitações em [docs/planejamento_heritage_ortofotos.md](docs/planejamento_heritage_ortofotos.md).
 
 #### ⚡ Morfologia de Fraturamento em Strain (CL-09)
 

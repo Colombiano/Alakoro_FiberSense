@@ -76,6 +76,9 @@ class AlakoroMainWindow(QMainWindow):
         # Último resultado de redução edge (cubo de energia, quicklook, eventos)
         self._last_reduction: dict | None = None
 
+        # Janela do planejamento heritage (ortofoto -> rota de fibra)
+        self._heritage_window: Optional[QMainWindow] = None
+
         # Persistência de arquivos recentes
         self._settings = QSettings("Alakoro", "FiberSense")
         self._recent_files: list[str] = []
@@ -165,6 +168,9 @@ class AlakoroMainWindow(QMainWindow):
         tools_menu = menubar.addMenu("Ferramentas / Tools")
         serialize_action = tools_menu.addAction("🔌 Serializacao & Streaming")
         serialize_action.triggered.connect(self._focus_serialization_panel)
+
+        heritage_action = tools_menu.addAction("🏛️ Planejamento Heritage / Heritage Planning...")
+        heritage_action.triggered.connect(self._open_heritage_planning)
 
         # Menu Ajuda / Help
         help_menu = menubar.addMenu("Ajuda / Help")
@@ -257,6 +263,16 @@ class AlakoroMainWindow(QMainWindow):
         idx = self.processor_tabs.indexOf(self.serialization_panel)
         if idx >= 0:
             self.processor_tabs.setCurrentIndex(idx)
+
+    def _open_heritage_planning(self):
+        """Abre a janela do planejamento heritage (ortofoto → rota de fibra)."""
+        from .heritage_planning import JanelaPlanejamentoHeritage
+
+        if self._heritage_window is None:
+            self._heritage_window = JanelaPlanejamentoHeritage(self)
+        self._heritage_window.show()
+        self._heritage_window.raise_()
+        self._heritage_window.activateWindow()
 
     def _open_batch_dialog(self):
         dialog = BatchDialog(self)

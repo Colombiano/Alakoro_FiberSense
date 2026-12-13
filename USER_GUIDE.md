@@ -120,5 +120,6 @@ docker run -it --rm -v $(pwd)/dados:/app/dados alakoro-fibersense
 - [README.md](README.md) — Visão geral / Overview
 - [INSTALL.md](INSTALL.md) — Guia de instalação / Installation guide
 - [CHANGELOG.md](CHANGELOG.md) — Histórico de versões / Version history
+- [docs/planejamento_heritage_ortofotos.md](docs/planejamento_heritage_ortofotos.md) — Planejamento de instrumentação em patrimônio por ortofotos (`alakoro.heritage`; GUI: menu Ferramentas → "Planejamento Heritage") / Heritage instrumentation planning from orthophotos (GUI: Tools menu)
 - SPE-219546: eXDTS (Expro)
 - SPE-228489: LF-DAS for dynamic well diagnosis
