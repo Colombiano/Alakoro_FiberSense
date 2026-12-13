@@ -1,7 +1,7 @@
 # Módulo de Planejamento de Instrumentação Heritage por Ortofotos (MSE / SHM)
 
 **Data de registro:** 2026-12-11
-**Última atualização:** 2026-12-13 — MVP implementado: pipeline completo **ortofoto/térmica → detecção de fissuras → criticidade SHM → roteamento C++20 → `GeometriaEstrutura` + cenário Lua → editor Qt**, com imagem térmica no escopo e 121 testes novos (suíte completa 1075 passed / 5 skipped).
+**Última atualização:** 2026-12-13 (2ª revisão) — geração de ortofoto a partir das fotos agora **executável** (`valida_fotos` ≥ 3 fotos, `escolhe_metodo`, `gera_ortofoto` com progresso/log/GSD via GDAL e assimetria COLMAP documentada), integrada à GUI (`JanelaPlanejamentoHeritage`, ação na toolbar); 23 testes novos com subprocess mockado (suíte completa 1100 passed / 5 skipped).
 **Status:** **MVP implementado (2026-12-13).** Disponível em `alakoro/heritage/` (Python), `alakoro/cpp/include/alakoro/heritage_survey.hpp` (núcleo C++20 header-only) e `alakoro/gui/heritage_planning.py` (editor Qt, menu Ferramentas da janela principal).
 **Contexto:** registrado *ipsi litteris* a partir da avaliação técnica e científica sobre a viabilidade de processar ortofotos de igrejas e ruínas históricas para gerar automaticamente mapas com os pontos e percursos recomendados de instalação da fibra óptica distribuída (DTS/DSS/DAS) em Monitoramento da Saúde Estrutural (SHM).
 
@@ -85,12 +85,23 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
    [rad] e densidade [0,1] da detecção clássica — contrato idêntico ao roteador.
    Ambos entram como extra opcional `heritage` (`opencv-python-headless>=4.8.0`,
    `onnxruntime>=1.16.0`), sem tocar o build do núcleo C++.
-5. **Fotogrametria (`alakoro/heritage/fotogrametria.py`) — IMPLEMENTADA:** gerar a
-   própria ortofoto quando o usuário fornece apenas fotos de drone/fachada —
+5. **Fotogrametria (`alakoro/heritage/fotogrametria.py`) — IMPLEMENTADA e EXECUTÁVEL:**
+   gerar a própria ortofoto quando o usuário fornece apenas fotos de drone/fachada —
    **OpenDroneMap (ODM)** via Docker (ortofoto + DSM diretamente) ou **COLMAP +
-   OpenMVS** (nuvem de pontos densa/malha — base da extensão 3D). Construtores de
-   comando puros e testáveis; a execução valida dependências com mensagens em
-   português (docker/colmap/openmvs precisam estar instalados no sistema).
+   OpenMVS** (nuvem de pontos densa/malha — base da extensão 3D). API de geração:
+   `valida_fotos` (≥ 3 imagens `.jpg/.jpeg/.tif/.tiff/.png` — mínimo fotogramétrico
+   para SfM estável — e orientação sobre `gcp_list.txt` quando há CRS),
+   `escolhe_metodo` ("auto" → ODM se Docker, senão COLMAP; preferência explícita
+   validada contra as dependências, com erro PT dizendo exatamente o que instalar)
+   e `gera_ortofoto(cfg, metodo, progresso)` — executa as etapas sequencialmente
+   com progresso `(fração 0..1, mensagem PT)`; em falha, o `RuntimeError` inclui o
+   comando, o código de retorno e as últimas ~20 linhas de stderr/stdout. Após o
+   ODM, valida `odm_orthophoto.tif`/`.png` e deriva GSD/CRS via GDAL quando
+   instalado. **Assimetria documentada:** COLMAP+OpenMVS não gera ortofoto — o
+   método "colmap" conclui a nuvem densa em `<saida>/mvs/scene_dense.ply` e encerra
+   com `RuntimeError` orientado (ortofoto exige ODM/Docker ou exportação externa da
+   malha texturizada). Construtores de comando (`comandos_odm`/`comandos_colmap`)
+   seguem puros e testáveis; wrappers legados mantidos como aliases deprecados.
 6. **Criticidade (`alakoro/heritage/criticidade.py`) — IMPLEMENTADA:** `PesosCriticidade`
    + `combina_criticidade` — modelo aditivo com regra multiplicativa de orientação
    (`fator_diagonal` ≥ 1: fissuras a ~45° pesam mais que juntas horizontais/verticais
@@ -121,7 +132,10 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
     `JanelaPlanejamentoHeritage` (menu Ferramentas da janela principal) com
     `HeritagePlanningView` (PySide6 + PyQtGraph): abre ortofoto (qualquer origem:
     drone ou câmera fotográfica) + GSD m/px, overlay de câmera térmica opcional,
-    detecção e planejamento em thread, cliques definem origem/destino, overlays de
+    **geração de ortofoto a partir das fotos** (ação na toolbar: diálogo de opções
+    GSD/qualidade/GPU/método, execução em thread com progresso por sinal, GSD
+    solicitado ao usuário quando não derivável do GeoTIFF), detecção e
+    planejamento em thread, cliques definem origem/destino, overlays de
     fissuras/criticidade/térmica, export GeoJSON e geração de cenário Lua MSE.
 11. **Calibração Lua:** `examples/calibracao_heritage_planning.lua` — mesma mecânica
     dos demais calibráveis da plataforma (`aplica_calibracao` sobre
@@ -131,8 +145,9 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
     contador em 64 passos retos); destino inalcançável sob o orçamento de curvatura
     lança exceção em vez de rota degenerada; `orientacao_fissuras` exige valores
     finitos (use `np.nan_to_num(..., nan=0.0)` fora do esqueleto, como na GUI).
-13. **Testes:** 121 novos (39 survey C++, 40 detecção/térmica, 13 fotogrametria,
-    20 integração MSE, 9 GUI Qt) — suíte completa 1075 passed / 5 skipped.
+13. **Testes:** 144 novos (39 survey C++, 40 detecção/térmica, 13 fotogrametria,
+    23 geração executável/GUI — subprocess e `gera_ortofoto` mockados,
+    20 integração MSE, 9 GUI Qt) — suíte completa 1100 passed / 5 skipped.
 
 ## 7. Etapas futuras (fora do MVP)
 
@@ -147,7 +162,9 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
   automáticos) já funciona com GDAL opcional; falta a escrita nativa de
   GeoTIFF/GeoPackage em SIRGAS 2000 (a exportação GeoJSON atual usa coordenadas
   locais em metros);
-- **Extensão 3D com nuvem de pontos** (PDAL/PDM) para fachadas não planares e
+- **Extensão 3D consumindo a nuvem de pontos** (PDAL/PDM) — a nuvem densa já é
+  produzida localmente por `gera_ortofoto(metodo="colmap")`
+  (`<saida>/mvs/scene_dense.ply`); falta o consumo para fachadas não planares e a
   **análise modal FEA simplificada** com métricas formais de OSP (MAC, Effective
   Independence — Chaves et al., 2025), hoje apenas fundamentada na revisão;
 - **Validação de campo** em igreja piloto (sempre com autorização do IPHAN/órgão

@@ -1,20 +1,35 @@
 """
 Alakoro FiberSense — Fotogrametria para ortofotos de patrimônio (ODM/COLMAP).
+Photogrammetry for heritage orthophotos (ODM/COLMAP).
 
-Orquestração de ferramentas externas open source para gerar a ortofoto (e a
-nuvem de pontos 3D, etapa futura de fachadas não planares) a partir de fotos
-de drone ou de fachada:
+Orquestração EXECUTÁVEL de ferramentas externas open source para gerar a
+ortofoto (e a nuvem de pontos 3D, etapa futura de fachadas não planares) a
+partir de fotos de drone ou de fachada:
 
 - **OpenDroneMap (ODM)**: pipeline completo (SfM + MVS + geração de
   ortofoto/DSM). Executado via Docker (`opendronemap/odm`), a forma oficial
   de distribuição — é o caminho que produz a ortofoto diretamente;
 - **COLMAP + OpenMVS**: reconstrução densa (nuvem de pontos + malha texturizada).
-  Não gera ortofoto sozinho; é a base da extensão 3D do planejamento (ver
+  **Assimetria documentada:** COLMAP+OpenMVS NÃO gera ortofoto sozinho —
+  `gera_ortofoto(metodo="colmap")` executa a reconstrução densa e encerra com
+  `RuntimeError` orientado (a ortofoto exige ODM/Docker ou exportação externa
+  da malha texturizada). A nuvem densa (`<saida>/mvs/scene_dense.ply`) é a
+  base da extensão 3D do planejamento (ver
   `docs/planejamento_heritage_ortofotos.md`).
 
-Os construtores de comando (`comandos_odm` / `comandos_colmap`) são puros e
-testáveis sem as ferramentas instaladas; a execução valida as dependências e
-falha com mensagem em português indicando como instalá-las.
+Fluxo da geração (`gera_ortofoto`): valida as fotos (`valida_fotos`, mínimo
+fotogramétrico de 3 imagens), escolhe o método (`escolhe_metodo`, respeitando
+Docker/COLMAP/OpenMVS instalados), executa as etapas sequencialmente via
+`subprocess.run` capturando o log (em falha, o `RuntimeError` inclui o
+comando, o código de retorno e as últimas ~20 linhas de stderr/stdout) e
+reporta o progresso por callback `(fração 0..1, mensagem PT)`. Ao final,
+deriva GSD/CRS do GeoTIFF via GDAL quando instalado (reuse de
+`alakoro.heritage.io_ortofoto`).
+
+Os construtores de comando (`comandos_odm` / `comandos_colmap`) continuam
+puros e testáveis sem as ferramentas instaladas; a execução valida as
+dependências e falha com mensagem em português indicando exatamente o que
+instalar.
 """
 
 from __future__ import annotations
@@ -23,7 +38,9 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
+
+from .io_ortofoto import HAS_GDAL, _gdal_deriva_georreferencia
 
 _MENSAGEM_DOCKER = (
     "OpenDroneMap não encontrado. Instale o Docker e use a imagem "
@@ -39,6 +56,11 @@ _MENSAGEM_OPENMVS = (
     "https://github.com/cdcseacave/openMVS (necessário para a reconstrução "
     "densa a partir do COLMAP)."
 )
+
+# Extensões de imagem aceitas (case-insensitive) na validação fotogramétrica.
+_EXTENSOES_FOTOS = (".jpg", ".jpeg", ".tif", ".tiff", ".png")
+# Nº mínimo de fotos para SfM confiável (2 imagens não produzem geometria estável).
+_MINIMO_FOTOS = 3
 
 
 @dataclass
@@ -142,28 +164,242 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
     ]
 
 
-def _executar(cmds: List[List[str]], executar: bool) -> None:
-    for cmd in cmds:
-        if executar:
-            subprocess.run(cmd, check=True)
-        else:
-            print(" ".join(cmd))
+def valida_fotos(
+    dir_fotos: str | Path, sistema_referencia: Optional[str] = None
+) -> List[Path]:
+    """Valida o diretório de fotos para a fotogrametria.
+
+    Verifica a existência do diretório e a presença de pelo menos 3 imagens
+    (``.jpg``/``.jpeg``/``.tif``/``.tiff``/``.png``, case-insensitive). O
+    mínimo fotogramétrico é 3 fotos: 2 imagens com *warning* não produzem
+    geometria SfM estável (triangulação degenerada).
+
+    Parameters
+    ----------
+    dir_fotos : str | Path
+        Diretório com as fotos do drone/fachada.
+    sistema_referencia : str, opcional
+        CRS de saída (ex.: "EPSG:31983"). Quando informado, a mensagem de
+        erro orienta sobre o arquivo de pontos de controle ``gcp_list.txt``.
+
+    Returns
+    -------
+    list of Path
+        Fotos válidas, ordenadas por nome.
+
+    Raises
+    ------
+    ValueError
+        Se o diretório não existir ou houver menos de 3 imagens válidas.
+    """
+    pasta = Path(dir_fotos)
+    if not pasta.is_dir():
+        raise ValueError(f"diretório de fotos não encontrado: {pasta}")
+    fotos = sorted(
+        p for p in pasta.iterdir()
+        if p.is_file() and p.suffix.lower() in _EXTENSOES_FOTOS
+    )
+    if len(fotos) < _MINIMO_FOTOS:
+        dica_gcp = ""
+        if sistema_referencia:
+            dica_gcp = (
+                f" Como sistema_referencia='{sistema_referencia}' foi informado, nomeie o "
+                "arquivo de pontos de controle como gcp_list.txt na raiz do diretório "
+                "de fotos (formato ODM: easting northing height lat lon alt img_name)."
+            )
+        raise ValueError(
+            f"são necessárias pelo menos {_MINIMO_FOTOS} fotos "
+            f"({'/'.join(_EXTENSOES_FOTOS)}) para uma reconstrução fotogramétrica "
+            f"confiável (SfM); encontradas {len(fotos)} em '{pasta}'. Duas imagens "
+            f"não produzem geometria SfM estável.{dica_gcp}"
+        )
+    return fotos
 
 
-def gerar_ortofoto_odm(cfg: ConfigFotogrametria, executar: bool = True) -> Path:
-    """Gera a ortofoto via OpenDroneMap (Docker).
+def escolhe_metodo(preferencia: str = "auto") -> str:
+    """Escolhe o método de geração conforme as dependências instaladas.
+
+    Parameters
+    ----------
+    preferencia : str
+        "auto" (padrão) → "odm" quando o Docker está disponível, senão
+        "colmap"; "odm"/"colmap" exigem as respectivas dependências.
+
+    Returns
+    -------
+    str
+        "odm" ou "colmap".
+
+    Raises
+    ------
+    ValueError
+        Se a preferência for desconhecida.
+    RuntimeError
+        Se a preferência exigir ferramentas ausentes — a mensagem diz
+        exatamente o que instalar (Docker/ODM ou COLMAP/OpenMVS).
+    """
+    if preferencia not in ("auto", "odm", "colmap"):
+        raise ValueError("preferencia deve ser 'auto', 'odm' ou 'colmap'")
+    deps = dependencias_disponiveis()
+    if preferencia == "auto":
+        return "odm" if deps["docker"] else "colmap"
+    if preferencia == "odm":
+        if not deps["docker"]:
+            raise RuntimeError(_MENSAGEM_DOCKER)
+        return "odm"
+    faltantes = [nome for nome, ok in (("colmap", deps["colmap"]), ("openmvs", deps["openmvs"])) if not ok]
+    if faltantes:
+        mensagens = {
+            "colmap": _MENSAGEM_COLMAP,
+            "openmvs": _MENSAGEM_OPENMVS,
+        }
+        raise RuntimeError(
+            "método 'colmap' indisponível (faltando: "
+            + ", ".join(faltantes)
+            + "). "
+            + " ".join(mensagens[n] for n in faltantes)
+        )
+    return "colmap"
+
+
+def _ultimas_linhas_log(exc: subprocess.CalledProcessError, n_linhas: int = 20) -> str:
+    """Extrai as últimas `n_linhas` de stderr (ou stdout) para o relatório de falha."""
+    saida = (exc.stderr or "").strip() or (exc.stdout or "").strip()
+    if not saida:
+        return "(sem saída capturada)"
+    linhas = saida.splitlines()[-n_linhas:]
+    trecho = "\n".join(linhas)
+    return trecho[-1500:]
+
+
+def _executar_etapas(
+    cmds: List[List[str]],
+    progresso: Optional[Callable[[float, str], None]],
+    descricao: str,
+) -> None:
+    """Executa as etapas sequencialmente, reportando progresso e falhas com log.
+
+    Raises
+    ------
+    RuntimeError
+        Em `subprocess.CalledProcessError`, incluindo o comando, o código de
+        retorno e as últimas ~20 linhas de stderr/stdout (truncadas).
+    """
+    total = len(cmds)
+    for i, cmd in enumerate(cmds):
+        if progresso is not None:
+            progresso(i / total, f"{descricao} — etapa {i + 1}/{total}: {' '.join(cmd[:3])}")
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+        except subprocess.CalledProcessError as exc:
+            comando = " ".join(cmd)
+            raise RuntimeError(
+                f"falha ao executar '{comando}' (código de retorno {exc.returncode}). "
+                f"Últimas linhas do log:\n{_ultimas_linhas_log(exc)}"
+            ) from exc
+
+
+def gera_ortofoto(
+    cfg: ConfigFotogrametria,
+    metodo: str = "auto",
+    progresso: Optional[Callable[[float, str], None]] = None,
+) -> Dict[str, Any]:
+    """Gera a ortofoto a partir das fotos (ODM via Docker), ou a reconstrução
+    densa (COLMAP + OpenMVS) quando só este estiver disponível.
 
     Parameters
     ----------
     cfg : ConfigFotogrametria
-        Fotos, saída, GSD alvo e CRS.
+        Diretórios de fotos/saída, GSD alvo [m/px], CRS, qualidade e GPU.
+    metodo : str
+        "auto" (padrão), "odm" ou "colmap" (ver `escolhe_metodo`).
+    progresso : callable, opcional
+        ``progresso(fracao, mensagem)`` com ``fracao`` em [0, 1] — chamado
+        antes de cada etapa e ao final (mensagens em português).
+
+    Returns
+    -------
+    dict
+        ``caminho_ortofoto`` (Path), ``gsd_m_px`` (float [m/px] derivado do
+        GeoTIFF via GDAL, ou None), ``crs`` (str tipo "EPSG:31983", ou None),
+        ``metodo`` ("odm") e ``n_fotos`` (int).
+
+    Raises
+    ------
+    ValueError
+        Diretório de fotos inválido ou com menos de 3 imagens.
+    RuntimeError
+        Dependências ausentes (mensagem orientando a instalação), falha em
+        alguma etapa (com comando, código de retorno e log) — ou, no método
+        "colmap", conclusão da reconstrução densa SEM ortofoto (assimetria
+        documentada: a ortofoto exige ODM/Docker ou exportação externa).
+
+    Notes
+    -----
+    Sem GDAL instalado, ``gsd_m_px`` e ``crs`` vêm como None e o chamador
+    deve solicitar o GSD ao usuário (é o que a GUI faz).
+    """
+    fotos = valida_fotos(cfg.dir_fotos, cfg.sistema_referencia)
+    metodo_efetivo = escolhe_metodo(metodo)
+    cfg.dir_saida.mkdir(parents=True, exist_ok=True)
+    if progresso is not None:
+        progresso(0.0, f"{len(fotos)} fotos válidas — método {metodo_efetivo.upper()}")
+
+    if metodo_efetivo == "odm":
+        _executar_etapas(comandos_odm(cfg), progresso, "OpenDroneMap")
+        candidatos = [
+            cfg.dir_saida / "odm_orthophoto" / "odm_orthophoto.tif",
+            cfg.dir_saida / "odm_orthophoto" / "odm_orthophoto.png",
+        ]
+        ortofoto = next((c for c in candidatos if c.exists()), None)
+        if ortofoto is None:
+            raise RuntimeError(
+                "ODM concluiu sem gerar a ortofoto esperada; verifique o log acima. "
+                f"Caminhos conferidos: {'; '.join(str(c) for c in candidatos)}"
+            )
+        gsd, crs = (None, None)
+        if HAS_GDAL:
+            gsd, crs = _gdal_deriva_georreferencia(ortofoto)
+        if progresso is not None:
+            progresso(1.0, f"Ortofoto pronta: {ortofoto.name}")
+        return {
+            "caminho_ortofoto": ortofoto,
+            "gsd_m_px": gsd,
+            "crs": crs,
+            "metodo": "odm",
+            "n_fotos": len(fotos),
+        }
+
+    # COLMAP + OpenMVS: reconstrução densa (nuvem de pontos + malha texturizada).
+    # Não gera ortofoto — a execução é útil para a futura extensão 3D/PDAL.
+    _executar_etapas(comandos_colmap(cfg), progresso, "COLMAP + OpenMVS")
+    nuvem = cfg.dir_saida / "mvs" / "scene_dense.ply"
+    raise RuntimeError(
+        f"reconstrução densa concluída em '{nuvem}', mas COLMAP+OpenMVS não gera "
+        "ortofoto. Para obter a ortofoto diretamente, instale o Docker e use o "
+        "método 'odm' (ODM/OpenDroneMap), ou exporte a malha texturizada "
+        "(scene_dense_mesh) em software externo. A nuvem densa será consumida "
+        "pela futura extensão 3D/PDAL do planejamento."
+    )
+
+
+def gerar_ortofoto_odm(cfg: ConfigFotogrametria, executar: bool = True) -> Path:
+    """[DEPRECADO] Use :func:`gera_ortofoto` com ``metodo="odm"``.
+
+    Mantido para compatibilidade com versões anteriores do módulo.
+
+    Parameters
+    ----------
+    cfg : ConfigFotogrametria
+        Fotos, saída, GSD alvo [m/px] e CRS.
     executar : bool
-        Se False, apenas imprime o comando (dry-run para inspeção).
+        Se False, apenas valida as dependências (dry-run; a impressão do
+        comando agora é feita diretamente com :func:`comandos_odm`).
 
     Returns
     -------
     Path
-        ``<dir_saida>/odm_orthophoto/odm_orthophoto.tif``.
+        ``<dir_saida>/odm_orthophoto/odm_orthophoto.tif`` (ou ``.png``).
 
     Raises
     ------
@@ -172,13 +408,26 @@ def gerar_ortofoto_odm(cfg: ConfigFotogrametria, executar: bool = True) -> Path:
     """
     if executar and not dependencias_disponiveis()["docker"]:
         raise RuntimeError(_MENSAGEM_DOCKER)
-    cfg.dir_saida.mkdir(parents=True, exist_ok=True)
-    _executar(comandos_odm(cfg), executar)
-    return cfg.dir_saida / "odm_orthophoto" / "odm_orthophoto.tif"
+    if not executar:
+        cfg.dir_saida.mkdir(parents=True, exist_ok=True)
+        for cmd in comandos_odm(cfg):
+            print(" ".join(cmd))
+        return cfg.dir_saida / "odm_orthophoto" / "odm_orthophoto.tif"
+    return gera_ortofoto(cfg, metodo="odm")["caminho_ortofoto"]
 
 
 def gerar_reconstrucao_colmap(cfg: ConfigFotogrametria, executar: bool = True) -> Path:
-    """Gera a nuvem de pontos densa (COLMAP + OpenMVS) — base da extensão 3D.
+    """[DEPRECADO] Geração executável orientada em :func:`gera_ortofoto`.
+
+    Mantido para compatibilidade: executa a reconstrução densa COLMAP+OpenMVS
+    (sem ortofoto — ver a assimetria documentada no docstring do módulo).
+
+    Parameters
+    ----------
+    cfg : ConfigFotogrametria
+        Fotos e diretórios de saída.
+    executar : bool
+        Se False, apenas valida as dependências e imprime os comandos.
 
     Returns
     -------
@@ -196,16 +445,23 @@ def gerar_reconstrucao_colmap(cfg: ConfigFotogrametria, executar: bool = True) -
             raise RuntimeError(_MENSAGEM_COLMAP)
         if not deps["openmvs"]:
             raise RuntimeError(_MENSAGEM_OPENMVS)
+        cfg.dir_saida.mkdir(parents=True, exist_ok=True)
+        (cfg.dir_saida / "colmap").mkdir(parents=True, exist_ok=True)
+        (cfg.dir_saida / "mvs").mkdir(parents=True, exist_ok=True)
+        _executar_etapas(comandos_colmap(cfg), None, "COLMAP + OpenMVS")
+        return cfg.dir_saida / "mvs" / "scene_dense.ply"
     cfg.dir_saida.mkdir(parents=True, exist_ok=True)
-    (cfg.dir_saida / "colmap").mkdir(parents=True, exist_ok=True)
-    (cfg.dir_saida / "mvs").mkdir(parents=True, exist_ok=True)
-    _executar(comandos_colmap(cfg), executar)
+    for cmd in comandos_colmap(cfg):
+        print(" ".join(cmd))
     return cfg.dir_saida / "mvs" / "scene_dense.ply"
 
 
 __all__ = [
     "ConfigFotogrametria",
     "dependencias_disponiveis",
+    "valida_fotos",
+    "escolhe_metodo",
+    "gera_ortofoto",
     "comandos_odm",
     "comandos_colmap",
     "gerar_ortofoto_odm",

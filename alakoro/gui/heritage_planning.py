@@ -27,6 +27,7 @@ try:
     from PySide6.QtCore import QObject, Qt, QThread, Signal
     from PySide6.QtWidgets import (
         QCheckBox,
+        QComboBox,
         QDialog,
         QDialogButtonBox,
         QDockWidget,
@@ -34,6 +35,7 @@ try:
         QFileDialog,
         QFormLayout,
         QGroupBox,
+        QInputDialog,
         QLabel,
         QMainWindow,
         QMessageBox,
@@ -50,6 +52,7 @@ except ImportError as exc:  # pragma: no cover - depende do ambiente
 
 from ..heritage.criticidade import PesosCriticidade, combina_criticidade
 from ..heritage.deteccao import detecta_fissuras
+from ..heritage.fotogrametria import ConfigFotogrametria, gera_ortofoto
 from ..heritage.io_ortofoto import carrega_ortofoto
 from ..heritage.mse_integracao import gera_cenario_lua, rota_para_geometria
 from ..heritage.planejamento import (
@@ -234,6 +237,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
     deteccao_concluida = Signal(object)     # dict de `detecta_fissuras`
     planejamento_concluido = Signal(object)  # dict de `planejar_instalacao`
+    # Geração de ortofoto a partir de fotos (fotogrametria ODM/COLMAP):
+    geracao_ortofoto_progresso = Signal(float, str)  # (fração 0..1, mensagem PT)
+    geracao_ortofoto_concluida = Signal(object)      # dict de `gera_ortofoto`
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -249,6 +255,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._thread: Optional[QThread] = None
         self._worker: Optional[_WorkerHeritage] = None
         self._progresso: Optional[QProgressDialog] = None
+        self._progresso_geracao: Optional[QProgressDialog] = None
         self._ocupado = False
         self._em_atualizacao = False  # guard contra cascata de spins
 
@@ -258,6 +265,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._montar_central()
         self._montar_docks()
         self._montar_toolbar()
+        self.geracao_ortofoto_progresso.connect(self._ao_progresso_geracao)
         self.statusBar().showMessage(
             "Abra uma ortofoto para iniciar / Open an orthophoto to start"
         )
@@ -409,6 +417,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         acao_ortofoto.triggered.connect(lambda: self._abrir_ortofoto_dialogo())
         acao_termal = toolbar.addAction("🌡️ Abrir térmica / Open thermal...")
         acao_termal.triggered.connect(lambda: self._abrir_termal_dialogo())
+
+        acao_gerar = toolbar.addAction(
+            "📷 Gerar ortofoto das fotos / Generate orthophoto from photos..."
+        )
+        acao_gerar.triggered.connect(lambda: self._abrir_dialogo_geracao_ortofoto())
 
         toolbar.addSeparator()
 
@@ -611,6 +624,187 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         forma.addRow(botoes)
         if dialogo.exec() == QDialog.DialogCode.Accepted:
             self._carregar_termal(caminho, spin_escala.value(), spin_offset.value())
+
+    # ── Geração de ortofoto a partir de fotos (fotogrametria) ────────────────
+
+    def _abrir_dialogo_geracao_ortofoto(self) -> None:
+        """Pede o diretório de fotos e as opções, e inicia a geração."""
+        diretorio = QFileDialog.getExistingDirectory(
+            self, "Diretório com as fotos / Photos directory", ""
+        )
+        if not diretorio:
+            return
+        opcoes = self._dialogo_opcoes_geracao(diretorio)
+        if opcoes is None:
+            return
+        self._gerar_ortofoto_das_fotos(diretorio, opcoes)
+
+    def _dialogo_opcoes_geracao(self, dir_fotos: str) -> Optional[Dict[str, Any]]:
+        """Diálogo simples de opções fotogramétricas (GSD alvo, qualidade, GPU, método).
+
+        Returns
+        -------
+        dict | None
+            Kwargs para :meth:`_gerar_ortofoto_das_fotos` (``gsd_alvo_m_px``
+            None quando 0 = automático), ou None se cancelado.
+        """
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle("📷 Geração de ortofoto / Orthophoto generation")
+        forma = QFormLayout(dialogo)
+        rotulo_dir = QLabel(f"Fotos / Photos: {dir_fotos}")
+        rotulo_dir.setWordWrap(True)
+        forma.addRow(rotulo_dir)
+
+        spin_gsd = self._criar_spin(0.0, 0.0, 10.0, 4, " m/px")
+        spin_gsd.setToolTip(
+            "0 = deixar o ODM decidir a resolução / 0 = let ODM pick the resolution"
+        )
+        forma.addRow("GSD alvo [m/px] (0 = automático):", spin_gsd)
+
+        combo_qualidade = QComboBox()
+        combo_qualidade.addItems(["high", "medium", "low"])
+        combo_qualidade.setCurrentText("medium")
+        forma.addRow("Qualidade / Quality:", combo_qualidade)
+
+        check_gpu = QCheckBox("Usar GPU (CUDA) / Use GPU (CUDA)")
+        forma.addRow(check_gpu)
+
+        combo_metodo = QComboBox()
+        combo_metodo.addItems(["auto", "odm", "colmap"])
+        combo_metodo.setToolTip(
+            "auto = ODM (Docker) quando disponível, senão COLMAP+OpenMVS "
+            "(reconstrução densa, sem ortofoto — ver mensagem orientada)"
+        )
+        forma.addRow("Método / Method:", combo_metodo)
+
+        botoes = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        botoes.accepted.connect(dialogo.accept)
+        botoes.rejected.connect(dialogo.reject)
+        forma.addRow(botoes)
+
+        if dialogo.exec() != QDialog.DialogCode.Accepted:
+            return None
+        gsd = spin_gsd.value()
+        return {
+            "gsd_alvo_m_px": gsd if gsd > 0 else None,
+            "qualidade": combo_qualidade.currentText(),
+            "usar_gpu": check_gpu.isChecked(),
+            "metodo": combo_metodo.currentText(),
+        }
+
+    def _gerar_ortofoto_das_fotos(
+        self, dir_fotos: str, cfg_kwargs: Dict[str, Any]
+    ) -> Optional[QThread]:
+        """Gera a ortofoto a partir de um diretório de fotos (worker em thread).
+
+        Roda :func:`alakoro.heritage.fotogrametria.gera_ortofoto` fora da
+        thread da UI, com progresso reportado por sinal (thread-safe) e erros
+        exibidos em ``QMessageBox.warning`` (padrão `_ao_erro_worker`).
+
+        Parameters
+        ----------
+        dir_fotos : str | Path
+            Diretório com pelo menos 3 fotos (.jpg/.jpeg/.tif/.tiff/.png).
+        cfg_kwargs : dict
+            Argumentos opcionais de ``ConfigFotogrametria``
+            (``gsd_alvo_m_px``, ``qualidade``, ``usar_gpu``,
+            ``sistema_referencia``, ``dir_saida``) mais ``metodo``
+            ("auto"/"odm"/"colmap"; padrão "auto").
+
+        Returns
+        -------
+        QThread | None
+            Thread do worker, ou None se não foi possível iniciar.
+        """
+        dir_fotos = Path(dir_fotos)
+        kwargs = dict(cfg_kwargs)
+        metodo = kwargs.pop("metodo", "auto")
+        saida = Path(kwargs.pop("dir_saida", dir_fotos.parent / f"{dir_fotos.name}_alakoro"))
+        try:
+            cfg = ConfigFotogrametria(dir_fotos=dir_fotos, dir_saida=saida, **kwargs)
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error", f"Opções de geração inválidas: {exc}"
+            )
+            return None
+
+        self._progresso_geracao = QProgressDialog(
+            "Gerando ortofoto a partir das fotos / Generating orthophoto from photos...",
+            "", 0, 100, self,
+        )
+        self._progresso_geracao.setCancelButton(None)  # MVP: sem cancelamento
+        self._progresso_geracao.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self._progresso_geracao.setMinimumDuration(0)
+        self._progresso_geracao.setValue(0)
+        self._progresso_geracao.show()
+
+        def tarefa() -> Dict[str, Any]:
+            return gera_ortofoto(
+                cfg, metodo=metodo, progresso=self._emite_progresso_geracao
+            )
+
+        thread = self._iniciar_worker(
+            tarefa=tarefa,
+            ao_finalizar=self._ao_geracao_concluida,
+            titulo_progresso="Gerando ortofoto / Generating orthophoto...",
+            titulo_erro="Falha na geração da ortofoto",
+            mostrar_progresso=False,
+        )
+        if thread is None:
+            self._fechar_progresso_geracao()
+            return None
+        # Garante o fechamento do progresso dedicado também no caminho de erro.
+        self._worker.erro.connect(self._fechar_progresso_geracao)
+        return thread
+
+    def _emite_progresso_geracao(self, fracao: float, mensagem: str) -> None:
+        """Callback de progresso chamado na thread do worker (emite sinal)."""
+        self.geracao_ortofoto_progresso.emit(fracao, mensagem)
+
+    def _ao_progresso_geracao(self, fracao: float, mensagem: str) -> None:
+        progresso = self._progresso_geracao  # referência local: blinda contra
+        if progresso is None:                # eventos pós-fechamento/destruição
+            return
+        fracao = max(0.0, min(1.0, float(fracao)))
+        progresso.setValue(int(fracao * 100))
+        progresso.setLabelText(mensagem)
+
+    def _fechar_progresso_geracao(self, *_args) -> None:
+        if self._progresso_geracao is not None:
+            self._progresso_geracao.close()
+            self._progresso_geracao = None
+
+    def _ao_geracao_concluida(self, resultado: Dict[str, Any]) -> None:
+        """Carrega a ortofoto gerada (pede o GSD se não derivável) e avisa."""
+        self._fechar_progresso_geracao()
+        gsd = resultado.get("gsd_m_px")
+        if gsd is None:
+            gsd, ok = QInputDialog.getDouble(
+                self,
+                "GSD da ortofoto gerada / Generated orthophoto GSD",
+                "Resolução espacial [m/px]:",
+                0.01, 0.0001, 1000.0, 4,
+            )
+            if not ok or gsd <= 0:
+                self.statusBar().showMessage(
+                    "GSD não informado — ortofoto gerada mas não carregada / "
+                    "GSD missing — orthophoto generated but not loaded"
+                )
+                self.geracao_ortofoto_concluida.emit(resultado)
+                return
+        info = self._carregar_ortofoto(
+            str(resultado["caminho_ortofoto"]), gsd_m_px=float(gsd)
+        )
+        if info is not None:
+            QMessageBox.information(
+                self, "Ortofoto gerada / Orthophoto generated",
+                f"Método / Method: {resultado['metodo'].upper()}\n"
+                f"Fotos / Photos: {resultado['n_fotos']}\n"
+                f"GSD: {float(gsd):.4f} m/px",
+            )
+        self.geracao_ortofoto_concluida.emit(resultado)
 
     # ── Overlays ────────────────────────────────────────────────────────────
 
