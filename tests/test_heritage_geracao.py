@@ -231,7 +231,7 @@ class TestGeraOrtofoto:
         assert "scene_dense.ply" in mensagem
         assert "ODM" in mensagem
         assert chamadas and chamadas[0][:2] == ["colmap", "feature_extractor"]
-        assert len(chamadas) == 7  # pipeline COLMAP + OpenMVS completo
+        assert len(chamadas) == 7  # pipeline COLMAP + InterfaceCOLMAP + OpenMVS (sem TextureMesh)
 
     def test_fotos_insuficientes_antes_de_executar(self, tmp_path, monkeypatch):
         diretorio = tmp_path / "fotos"

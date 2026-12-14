@@ -1,7 +1,7 @@
 # Módulo de Planejamento de Instrumentação Heritage por Ortofotos (MSE / SHM)
 
 **Data de registro:** 2026-12-11
-**Última atualização:** 2026-12-13 (2ª revisão) — geração de ortofoto a partir das fotos agora **executável** (`valida_fotos` ≥ 3 fotos, `escolhe_metodo`, `gera_ortofoto` com progresso/log/GSD via GDAL e assimetria COLMAP documentada), integrada à GUI (`JanelaPlanejamentoHeritage`, ação na toolbar); 23 testes novos com subprocess mockado (suíte completa 1100 passed / 5 skipped).
+**Última atualização:** 2026-12-13 (3ª revisão) — **extensão 3D implementada**: planejamento de fibra em fachadas não planares a partir da nuvem de pontos densa (PLY → projeção no plano PCA → planejamento 2D → rota "colada" na superfície → GeoJSON Z + cenário Lua 3D com `profundidade_posicoes`; vista OpenGL opcional via extra `heritage3d`); 26 testes novos com nuvem sintética (suíte completa 1126 passed / 5 skipped).
 **Status:** **MVP implementado (2026-12-13).** Disponível em `alakoro/heritage/` (Python), `alakoro/cpp/include/alakoro/heritage_survey.hpp` (núcleo C++20 header-only) e `alakoro/gui/heritage_planning.py` (editor Qt, menu Ferramentas da janela principal).
 **Contexto:** registrado *ipsi litteris* a partir da avaliação técnica e científica sobre a viabilidade de processar ortofotos de igrejas e ruínas históricas para gerar automaticamente mapas com os pontos e percursos recomendados de instalação da fibra óptica distribuída (DTS/DSS/DAS) em Monitoramento da Saúde Estrutural (SHM).
 
@@ -102,6 +102,14 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
    com `RuntimeError` orientado (ortofoto exige ODM/Docker ou exportação externa da
    malha texturizada). Construtores de comando (`comandos_odm`/`comandos_colmap`)
    seguem puros e testáveis; wrappers legados mantidos como aliases deprecados.
+   **Validada em execução real** (Debian 13: COLMAP 3.10 + OpenMVS 2.4.0 + Docker
+   26.1.5 com `opendronemap/odm`): 8 fotos sintéticas → nuvem densa de 139.012
+   pontos em 29 s. Quatro *quirks* reais endereçados no pipeline: `colmap mapper`
+   (≥ 3.9) exige `--output_path` pré-existente; o OpenMVS exige a conversão
+   `InterfaceCOLMAP` (não lê o formato COLMAP); os utilitários OpenMVS precisam de
+   `--working-folder` explícito; e o binário Linux v2.4.0 **não grava o projeto
+   `scene_dense_mesh.mvs`** (só o PLY) — por isso o `TextureMesh` é etapa opcional
+   (`texturizar=False` default) e a nuvem densa é o entregável do método COLMAP.
 6. **Criticidade (`alakoro/heritage/criticidade.py`) — IMPLEMENTADA:** `PesosCriticidade`
    + `combina_criticidade` — modelo aditivo com regra multiplicativa de orientação
    (`fator_diagonal` ≥ 1: fissuras a ~45° pesam mais que juntas horizontais/verticais
@@ -148,6 +156,26 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
 13. **Testes:** 144 novos (39 survey C++, 40 detecção/térmica, 13 fotogrametria,
     23 geração executável/GUI — subprocess e `gera_ortofoto` mockados,
     20 integração MSE, 9 GUI Qt) — suíte completa 1100 passed / 5 skipped.
+14. **Extensão 3D (`alakoro/heritage/nuvem.py` + `alakoro/heritage/rota3d.py`) —
+    IMPLEMENTADA:** planejamento em **fachadas não planares** (torres, absides,
+    cantos) na estratégia "achatar para planejar, reerguer para instalar":
+    parser PLY limitado e documentado (`carrega_ply`: ascii + binary_little_endian,
+    só `vertex` com x/y/z + rgb/normais opcionais; big-endian/faces recusados
+    com PT; < 100 pontos recusados), `voxeliza` (downsampling por voxel),
+    `ajusta_plano` (PCA com convenções de sinal e `explica_variancia` — nuvem
+    volumétrica demais, > 30% fora do plano, é rejeitada com erro orientado
+    de recorte), `imagem_de_profundidade` (raster [m/px] com preenchimento por
+    vizinho mais próximo e máscara `valida`), `cola_na_superficie` (rota 2D →
+    polilinha 3D "colada" no relevo real) e `planeja_fibra_3d` (criticidade
+    geométrica — proxy honesto: gradiente de profundidade alto = ressalto/
+    descontinuidade, não trinca; roteador C++20 reutilizado sem mudanças;
+    métricas: comprimento 3D real, desnível máximo, nº de fixações
+    `ceil(comprimento/distancia_fixacao_m)`), GeoJSON Z (`rota_para_geojson_3d`)
+    e cenário Lua com `profundidade_posicoes` = afastamento constante de
+    fixação (`geometria_3d_para_lua`). GUI: "🧊 Abrir nuvem de pontos (PLY)"
+    projeta como "ortofoto" (GSD = resolução), "⤴️ Reerguer para 3D" cola a
+    rota na superfície e habilita GeoJSON-Z/Lua 3D; vista OpenGL opcional
+    (extra `heritage3d` = PyOpenGL — sem ele tudo funciona sem o painel 3D).
 
 ## 7. Etapas futuras (fora do MVP)
 
@@ -162,10 +190,12 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
   automáticos) já funciona com GDAL opcional; falta a escrita nativa de
   GeoTIFF/GeoPackage em SIRGAS 2000 (a exportação GeoJSON atual usa coordenadas
   locais em metros);
-- **Extensão 3D consumindo a nuvem de pontos** (PDAL/PDM) — a nuvem densa já é
-  produzida localmente por `gera_ortofoto(metodo="colmap")`
-  (`<saida>/mvs/scene_dense.ply`); falta o consumo para fachadas não planares e a
-  **análise modal FEA simplificada** com métricas formais de OSP (MAC, Effective
-  Independence — Chaves et al., 2025), hoje apenas fundamentada na revisão;
+- **Análise modal FEA simplificada** com métricas formais de OSP (MAC, Effective
+  Independence — Chaves et al., 2025), hoje apenas fundamentada na revisão — a
+  geometria 3D da rota já sai pronta (GeoJSON Z + `GeometriaEstrutura`), faltando
+  o acoplamento com o modelo de elementos finitos;
+- **PDAL para formatos de nuvem além de PLY** (LAS/LAZ, E57) — o parser atual é
+  propositalmente limitado ao elemento `vertex` ascii/binary_little_endian; nuves
+  laser em formatos fechados passam pela integração futura com PDAL;
 - **Validação de campo** em igreja piloto (sempre com autorização do IPHAN/órgão
   local e validação de engenheiro — a saída do módulo é projeto preliminar).

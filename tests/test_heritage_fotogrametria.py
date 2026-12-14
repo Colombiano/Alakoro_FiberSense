@@ -60,16 +60,23 @@ class TestFotogrametria:
     def test_comandos_colmap_tem_etapas_sfm_e_openmvs(self, tmp_path):
         cfg = _cfg(tmp_path)
         cmds = comandos_colmap(cfg)
-        assert len(cmds) == 7
+        assert len(cmds) == 7  # sem TextureMesh por padrão (texturizar=False)
         assert cmds[0][:2] == ["colmap", "feature_extractor"]
         assert cmds[1][:2] == ["colmap", "exhaustive_matcher"]
         assert cmds[2][:2] == ["colmap", "mapper"]
         assert cmds[3][:2] == ["colmap", "image_undistorter"]
-        assert cmds[4][0] == "DensifyPointCloud"
-        assert cmds[5][0] == "ReconstructMesh"
-        assert cmds[6][0] == "TextureMesh"
+        assert cmds[4][0] == "InterfaceCOLMAP"  # COLMAP -> scene.mvs do OpenMVS
+        assert cmds[5][0] == "DensifyPointCloud"
+        assert cmds[6][0] == "ReconstructMesh"
         banco = str(cfg.dir_saida.resolve() / "colmap" / "database.db")
         assert banco in cmds[0]
+
+    def test_comandos_colmap_texturizar_acrescenta_texture_mesh(self, tmp_path):
+        cfg = _cfg(tmp_path, texturizar=True)
+        cmds = comandos_colmap(cfg)
+        assert len(cmds) == 8
+        assert cmds[7][0] == "TextureMesh"
+        assert str(cfg.dir_saida.resolve() / "mvs" / "scene_dense_mesh.mvs") in cmds[7]
 
     def test_qualidade_invalida_rejeitada(self, tmp_path):
         with pytest.raises(ValueError, match="qualidade"):

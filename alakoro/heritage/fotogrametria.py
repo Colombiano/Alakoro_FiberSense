@@ -82,6 +82,14 @@ class ConfigFotogrametria:
         Perfil ODM: "high" | "medium" | "low".
     usar_gpu : bool
         Habilita o uso de GPU no ODM/COLMAP (CUDA).
+    texturizar : bool
+        Roda também o ``TextureMesh`` (malha texturizada). Por padrão False:
+        o objetivo do pipeline COLMAP no Alakoro é a **nuvem densa**
+        (``scene_dense.ply``), entrada da extensão 3D. A texturização depende
+        do ``ReconstructMesh`` gravar o projeto ``scene_dense_mesh.mvs`` —
+        comportamento que varia entre builds do OpenMVS (o binário Linux
+        v2.4.0 oficial só grava o PLY da malha); quando o projeto não
+        aparece, a etapa é ignorada com aviso e a nuvem densa é entregue.
     """
 
     dir_fotos: Path
@@ -90,6 +98,7 @@ class ConfigFotogrametria:
     sistema_referencia: Optional[str] = None
     qualidade: str = "medium"
     usar_gpu: bool = False
+    texturizar: bool = False
 
     def __post_init__(self) -> None:
         self.dir_fotos = Path(self.dir_fotos)
@@ -133,15 +142,23 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
     """Constrói os comandos COLMAP + OpenMVS da reconstrução densa.
 
     Etapas: extração de features → pareamento exaustivo → mapeamento (SfM) →
-    undistort → MVS denso (OpenMVS). A saída fica em ``<dir_saida>/colmap/``
-    (nuvem esparsa) e ``<dir_saida>/mvs/`` (nuvem densa/malha).
+    undistort → conversão COLMAP→OpenMVS (InterfaceCOLMAP) → MVS denso
+    (OpenMVS). A saída fica em ``<dir_saida>/colmap/`` (nuvem esparsa) e
+    ``<dir_saida>/mvs/`` (nuvem densa/malha).
+
+    O ``colmap mapper`` exige que ``--output_path`` já exista como diretório
+    (a partir do COLMAP 3.9), e o OpenMVS não lê diretamente o formato COLMAP
+    — daí a etapa ``InterfaceCOLMAP`` que gera o ``scene.mvs``. Por padrão o
+    pipeline termina no ``ReconstructMesh`` (nuvem densa + malha PLY); o
+    ``TextureMesh`` só entra com ``cfg.texturizar=True`` e depende do build
+    do OpenMVS gravar o projeto ``scene_dense_mesh.mvs``.
     """
     fotos = cfg.dir_fotos.resolve()
     saida = cfg.dir_saida.resolve()
     esparsa = saida / "colmap"
     densa = saida / "mvs"
     gpu = "1" if cfg.usar_gpu else "0"
-    return [
+    cmds = [
         ["colmap", "feature_extractor",
          "--database_path", str(esparsa / "database.db"),
          "--image_path", str(fotos),
@@ -158,10 +175,19 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
          "--input_path", str(esparsa / "sparse" / "0"),
          "--output_path", str(densa),
          "--output_type", "COLMAP", "--max_image_size", "2000"],
-        ["DensifyPointCloud", str(densa / "scene.mvs")],
-        ["ReconstructMesh", str(densa / "scene_dense.mvs")],
-        ["TextureMesh", str(densa / "scene_dense_mesh.mvs")],
+        ["InterfaceCOLMAP",
+         "--working-folder", str(densa),
+         "--input-file", str(densa),
+         "--output-file", str(densa / "scene.mvs"),
+         "--image-folder", str(densa / "images")],
+        ["DensifyPointCloud", "--working-folder", str(densa), str(densa / "scene.mvs")],
+        ["ReconstructMesh", "--working-folder", str(densa), str(densa / "scene_dense.mvs")],
     ]
+    if cfg.texturizar:
+        cmds.append(
+            ["TextureMesh", "--working-folder", str(densa), str(densa / "scene_dense_mesh.mvs")]
+        )
+    return cmds
 
 
 def valida_fotos(
@@ -447,9 +473,30 @@ def gerar_reconstrucao_colmap(cfg: ConfigFotogrametria, executar: bool = True) -
             raise RuntimeError(_MENSAGEM_OPENMVS)
         cfg.dir_saida.mkdir(parents=True, exist_ok=True)
         (cfg.dir_saida / "colmap").mkdir(parents=True, exist_ok=True)
+        # O `colmap mapper` exige que o --output_path já exista (COLMAP ≥ 3.9).
+        (cfg.dir_saida / "colmap" / "sparse").mkdir(parents=True, exist_ok=True)
         (cfg.dir_saida / "mvs").mkdir(parents=True, exist_ok=True)
         _executar_etapas(comandos_colmap(cfg), None, "COLMAP + OpenMVS")
-        return cfg.dir_saida / "mvs" / "scene_dense.ply"
+        nuvem = cfg.dir_saida / "mvs" / "scene_dense.ply"
+        if not nuvem.is_file():
+            raise RuntimeError(
+                f"reconstrução densa concluída, mas a nuvem não foi encontrada em "
+                f"{nuvem} — verifique o log do DensifyPointCloud acima."
+            )
+        if cfg.texturizar and not (
+            cfg.dir_saida / "mvs" / "scene_dense_mesh.mvs"
+        ).is_file():
+            # Alguns builds do OpenMVS (ex.: binário Linux v2.4.0) não gravam o
+            # projeto .mvs da malha — a texturização fica indisponível, mas a
+            # nuvem densa (entrada da extensão 3D) já está entregue.
+            import warnings
+
+            warnings.warn(
+                "OpenMVS não gravou o projeto scene_dense_mesh.mvs (depende do "
+                "build); texturização ignorada. Nuvem densa entregue normalmente.",
+                stacklevel=2,
+            )
+        return nuvem
     cfg.dir_saida.mkdir(parents=True, exist_ok=True)
     for cmd in comandos_colmap(cfg):
         print(" ".join(cmd))

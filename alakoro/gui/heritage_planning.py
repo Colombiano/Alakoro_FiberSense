@@ -55,12 +55,43 @@ from ..heritage.deteccao import detecta_fissuras
 from ..heritage.fotogrametria import ConfigFotogrametria, gera_ortofoto
 from ..heritage.io_ortofoto import carrega_ortofoto
 from ..heritage.mse_integracao import gera_cenario_lua, rota_para_geometria
+from ..heritage.nuvem import (
+    ajusta_plano,
+    carrega_ply,
+    cola_na_superficie,
+    imagem_de_profundidade,
+    projeta_para_plano,
+)
 from ..heritage.planejamento import (
     ConfigPlanejamentoHeranca,
     planejar_instalacao,
     rota_para_geojson,
 )
+from ..heritage.rota3d import (
+    ConfigRota3D,
+    geometria_3d_para_lua,
+    rota_para_geojson_3d,
+)
 from ..heritage.termografia import carrega_termal, mapa_anomalia_termal
+
+try:  # extra heritage3d (PyOpenGL) — opcional, degradação graciosa
+    from pyqtgraph.opengl import (
+        GLLinePlotItem,
+        GLScatterPlotItem,
+        GLViewWidget,
+    )
+
+    HAS_GL = True
+    _MENSAGEM_GL = ""
+except ImportError:  # pragma: sem cobertura (depende do ambiente)
+    GLLinePlotItem = GLScatterPlotItem = GLViewWidget = None
+    HAS_GL = False
+    _MENSAGEM_GL = (
+        "Vista 3D (OpenGL) indisponível: instale o extra heritage3d "
+        "(pip install 'alakoro-fibersense[heritage3d]' ou pip install PyOpenGL). "
+        "O restante do fluxo (projeção, planejamento 2D, rota 3D, exportações) "
+        "funciona sem a vista 3D."
+    )
 
 
 class HeritagePlanningView(QWidget):
@@ -256,6 +287,13 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._worker: Optional[_WorkerHeritage] = None
         self._progresso: Optional[QProgressDialog] = None
         self._progresso_geracao: Optional[QProgressDialog] = None
+        # Extensão 3D (nuvem de pontos → projeção → rota 3D):
+        self._nuvem: Optional[np.ndarray] = None
+        self._uv_nuvem: Optional[np.ndarray] = None
+        self._plano_nuvem: Optional[Dict[str, Any]] = None
+        self._imagem_nuvem: Optional[Dict[str, Any]] = None
+        self._rota_3d: Optional[np.ndarray] = None
+        self._view_3d: Optional["GLViewWidget"] = None
         self._ocupado = False
         self._em_atualizacao = False  # guard contra cascata de spins
 
@@ -409,6 +447,23 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self.tabifyDockWidget(self._dock_params, self._dock_camadas)
         self._dock_params.raise_()
 
+        # Vista 3D (extra heritage3d/PyOpenGL) — ausente: degradação graciosa.
+        self._dock_3d: Optional[QDockWidget] = None
+        if HAS_GL:
+            try:
+                self._view_3d = GLViewWidget()
+                self._nuvem_gl = GLScatterPlotItem()
+                self._rota_gl = GLLinePlotItem()
+                self._view_3d.addItem(self._nuvem_gl)
+                self._view_3d.addItem(self._rota_gl)
+                dock_3d = QDockWidget("🧊 Vista 3D / 3D view", self)
+                dock_3d.setWidget(self._view_3d)
+                dock_3d.hide()
+                self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, dock_3d)
+                self._dock_3d = dock_3d
+            except Exception:  # GL não inicializou (driver/offscreen)
+                self._view_3d = None
+
     def _montar_toolbar(self) -> None:
         toolbar = QToolBar("Heritage", self)
         self.addToolBar(toolbar)
@@ -422,6 +477,28 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             "📷 Gerar ortofoto das fotos / Generate orthophoto from photos..."
         )
         acao_gerar.triggered.connect(lambda: self._abrir_dialogo_geracao_ortofoto())
+
+        toolbar.addSeparator()
+
+        acao_nuvem = toolbar.addAction(
+            "🧊 Abrir nuvem de pontos / Open point cloud (PLY)..."
+        )
+        acao_nuvem.triggered.connect(lambda: self._abrir_nuvem_dialogo())
+        self._acao_reerguer_3d = toolbar.addAction(
+            "⤴️ Reerguer para 3D / Lift route to 3D"
+        )
+        self._acao_reerguer_3d.setEnabled(False)
+        self._acao_reerguer_3d.triggered.connect(self._reerguer_para_3d)
+        self._acao_exportar_3d = toolbar.addAction(
+            "🗺️ Exportar GeoJSON 3D / Export GeoJSON-Z..."
+        )
+        self._acao_exportar_3d.setEnabled(False)
+        self._acao_exportar_3d.triggered.connect(lambda: self._exportar_geojson_3d())
+        self._acao_lua_3d = toolbar.addAction(
+            "🌙 Gerar cenário MSE 3D (Lua) / Generate MSE 3D scenario (Lua)..."
+        )
+        self._acao_lua_3d.setEnabled(False)
+        self._acao_lua_3d.triggered.connect(lambda: self._gerar_cenario_lua_3d())
 
         toolbar.addSeparator()
 
@@ -805,6 +882,224 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 f"GSD: {float(gsd):.4f} m/px",
             )
         self.geracao_ortofoto_concluida.emit(resultado)
+
+    # ── Extensão 3D: nuvem de pontos → projeção → rota 3D ──────────────────
+
+    def _abrir_nuvem_dialogo(self) -> None:
+        caminho, _ = QFileDialog.getOpenFileName(
+            self,
+            "Abrir nuvem de pontos / Open point cloud",
+            "",
+            "PLY (*.ply);;Todos / All (*)",
+        )
+        if caminho:
+            self._abrir_nuvem(caminho)
+
+    def _abrir_nuvem(
+        self, caminho: str, resolucao_m_px: Optional[float] = None
+    ) -> bool:
+        """Carrega um PLY, projeta no plano da fachada e abre como "ortofoto".
+
+        A imagem de profundidade normalizada [0,1] vira a ortofoto da janela
+        (GSD = resolução da projeção [m/px]), permitindo planejar com o fluxo
+        2D existente e depois "reerguer" a rota para 3D. Nuvem volumétrica
+        demais (variância fora do plano > 30%) é recusada com aviso orientado.
+
+        Parameters
+        ----------
+        caminho : str
+            Arquivo ``.ply`` (ver limitações do parser em
+            `alakoro.heritage.nuvem`).
+        resolucao_m_px : float, opcional
+            Resolução da projeção [m/pixel]; padrão `ConfigRota3D`.
+
+        Returns
+        -------
+        bool
+            True se a nuvem foi carregada e projetada.
+        """
+        cfg3d = ConfigRota3D()
+        resolucao = float(resolucao_m_px) if resolucao_m_px else cfg3d.resolucao_m_px
+        try:
+            nuvem = carrega_ply(caminho)
+            pontos = nuvem["pontos"]
+            plano = ajusta_plano(pontos)
+            fora = float(plano["explica_variancia"]["fora_do_plano"])
+            if fora > cfg3d.max_variancia_fora_plano:
+                QMessageBox.warning(
+                    self, "Aviso / Warning",
+                    f"Nuvem volumétrica demais para o MVP 3D (variância fora do "
+                    f"plano {fora:.1%} > {cfg3d.max_variancia_fora_plano:.0%}). "
+                    f"Recorte a fachada (torre/abside) na nuvem e tente novamente. / "
+                    f"Crop the façade region and try again.",
+                )
+                return False
+            uv, profundidade = projeta_para_plano(pontos, plano)
+            imagem = imagem_de_profundidade(uv, profundidade, resolucao)
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao abrir nuvem de pontos: {exc}"
+            )
+            return False
+
+        self._nuvem = pontos
+        self._uv_nuvem = uv
+        self._plano_nuvem = plano
+        self._imagem_nuvem = imagem
+        self._rota_3d = None
+
+        profundidade_img = imagem["profundidade"]
+        pmin = float(np.nanmin(profundidade_img))
+        pmax = float(np.nanmax(profundidade_img))
+        cinza = (profundidade_img - pmin) / max(pmax - pmin, 1.0e-12)
+        info = {"imagem": cinza, "gsd_m_px": resolucao, "crs": None}
+        self._aplicar_ortofoto(info, str(caminho))
+        if self._dock_3d is not None:
+            self._dock_3d.show()
+        self._acao_reerguer_3d.setEnabled(True)
+        self._atualizar_vista_3d()
+        self.statusBar().showMessage(
+            f"Nuvem 3D carregada / Point cloud loaded: {len(pontos)} pontos, "
+            f"projeção {imagem['profundidade'].shape[1]}×{imagem['profundidade'].shape[0]} "
+            f"@ {resolucao:.3f} m/px"
+        )
+        return True
+
+    def _celulas_para_uv_m(self, rota) -> np.ndarray:
+        """Converte células (linha, coluna) da grade projetada em uv [m]."""
+        transformacao = self._imagem_nuvem["transformacao"]
+        umin = float(transformacao["umin"])
+        vmin = float(transformacao["vmin"])
+        res = float(transformacao["resolucao_m_px"])
+        uv = np.empty((len(rota), 2), dtype=float)
+        for i, (linha, coluna) in enumerate(rota):
+            uv[i, 0] = umin + (float(coluna) + 0.5) * res
+            uv[i, 1] = vmin + (float(linha) + 0.5) * res
+        return uv
+
+    def _reerguer_para_3d(self) -> bool:
+        """Retro-projeta a rota 2D planejada colando-a na superfície 3D.
+
+        Requer uma nuvem aberta e uma rota 2D válida (`self._plano`). Gera
+        `self._rota_3d` ((N, 3) [m]) e habilita as exportações 3D.
+        """
+        if self._nuvem is None or self._imagem_nuvem is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma nuvem de pontos (PLY) antes de reerguer / "
+                "Open a point cloud (PLY) before lifting",
+            )
+            return False
+        rota_2d = (self._plano or {}).get("rota", [])
+        if len(rota_2d) < 2:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Planeje uma rota 2D na projeção antes de reerguer para 3D / "
+                "Plan a 2D route on the projection before lifting to 3D",
+            )
+            return False
+        uv_rota = self._celulas_para_uv_m(rota_2d)
+        pontos_3d = cola_na_superficie(uv_rota, self._nuvem, self._uv_nuvem)
+        self._rota_3d = pontos_3d
+        diferencas = np.diff(pontos_3d, axis=0)
+        comprimento = float(np.sum(np.linalg.norm(diferencas, axis=1)))
+        self._rotulo_rota.setText(
+            f"Rota 3D / 3D route: {comprimento:.2f} m • {len(pontos_3d)} vértices"
+        )
+        self._acao_exportar_3d.setEnabled(True)
+        self._acao_lua_3d.setEnabled(True)
+        self._atualizar_vista_3d()
+        self.statusBar().showMessage(f"Rota reerguida para 3D / Lifted to 3D: {comprimento:.2f} m")
+        return True
+
+    def _exportar_geojson_3d(self, caminho: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Exporta a rota 3D como GeoJSON (LineString Z, metros)."""
+        if self._rota_3d is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Reerguer a rota para 3D antes de exportar / Lift the route to 3D first"
+            )
+            return None
+        if caminho is None:
+            caminho, _ = QFileDialog.getSaveFileName(
+                self, "Exportar GeoJSON 3D / Export GeoJSON-Z",
+                "rota_fibra_3d.geojson", "GeoJSON (*.geojson *.json)",
+            )
+            if not caminho:
+                return None
+        dados = rota_para_geojson_3d(
+            self._rota_3d, sistema_referencia=self._crs or "local"
+        )
+        Path(caminho).write_text(
+            json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        self.statusBar().showMessage(f"GeoJSON 3D exportado / Exported: {caminho}")
+        return dados
+
+    def _gerar_cenario_lua_3d(self, caminho: Optional[str] = None) -> Optional[str]:
+        """Gera o cenário Lua MSE 3D (rota colada na superfície + fixação)."""
+        if self._rota_3d is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Reerguer a rota para 3D antes de gerar o cenário / Lift the route first"
+            )
+            return None
+        if caminho is None:
+            caminho, _ = QFileDialog.getSaveFileName(
+                self, "Gerar cenário MSE 3D (Lua) / Generate MSE 3D scenario (Lua)",
+                "cenario_heritage_3d.lua", "Lua (*.lua)",
+            )
+            if not caminho:
+                return None
+        try:
+            transformacao = (self._imagem_nuvem or {}).get("transformacao") or {}
+            cfg3d = ConfigRota3D(
+                resolucao_m_px=float(transformacao.get("resolucao_m_px", 0.02))
+            )
+            codigo = geometria_3d_para_lua(
+                self._rota_3d,
+                config=cfg3d,
+                mapa_criticidade=self._criticidade,
+            )
+            try:
+                from alakoro.mse.cenarios import carrega_cenario_lua
+
+                carrega_cenario_lua(lua=codigo)
+            except ImportError:
+                pass  # lupa indisponível: salva sem validação
+            Path(caminho).write_text(codigo, encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001 - relatado à GUI
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao gerar cenário Lua 3D: {exc}"
+            )
+            return None
+        QMessageBox.information(
+            self, "Cenário MSE 3D / MSE 3D scenario",
+            f"Cenário salvo / Scenario saved: {caminho}",
+        )
+        self.statusBar().showMessage(f"Cenário MSE 3D salvo / MSE 3D scenario saved: {caminho}")
+        return codigo
+
+    def _atualizar_vista_3d(self) -> None:
+        """Atualiza a vista OpenGL (nuvem subamostrada + rota 3D), se houver GL."""
+        if self._view_3d is None:
+            return
+        try:
+            if self._nuvem is not None:
+                pontos = self._nuvem
+                max_pontos = 50_000
+                if len(pontos) > max_pontos:
+                    indices = np.linspace(0, len(pontos) - 1, max_pontos).astype(int)
+                    pontos = pontos[indices]
+                self._nuvem_gl.setData(
+                    pos=pontos, size=2, color=(0.7, 0.7, 0.75, 0.5), pxMode=True
+                )
+            if self._rota_3d is not None:
+                self._rota_gl.setData(
+                    pos=self._rota_3d, color=(1.0, 0.25, 0.25, 1.0), width=3
+                )
+        except Exception:
+            pass  # falha de renderização (offscreen/driver): degradação silenciosa
 
     # ── Overlays ────────────────────────────────────────────────────────────
 
