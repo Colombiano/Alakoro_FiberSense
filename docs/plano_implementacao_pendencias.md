@@ -32,12 +32,17 @@ Fase 10 (ML híbrido físico-guidado) ............ item 10          [M/G]
 Fase 11 (Notebooks de benchmark de campo) ...... item 11          [M]
 Fase 12 (CI/CD com build C++) .................. item 12          [P/M]
 Fase 13 (Validação de campo) ................... item 13          [não-código, contínuo]
+Fase 14 (Interrogador próprio — open hardware) . opcional         [G, análise → protótipo]
+Fase 15 (Empacotar PDAL para Debian 13) ........ opcional         [M/G]
+Fase 16 (Publicar o Alakoro no PyPI) ........... opcional         [M]
 ```
 
 As fases 1–6 são independentes entre si (podem ser feitas em qualquer ordem ou
 em paralelo com subagentes); 7–10 compõem o eixo "física de poços" e têm
 dependências internas (8 beneficia de 7; 10 casa com 9); 13 é contínua e
-depende de 1 (GUI) e de dados reais.
+depende de 1 (GUI) e de dados reais. As fases **14–16 são opcionais** e
+independentes do eixo principal — 16 casa naturalmente com a Fase 12 (CI/CD);
+14 e 15 são autônomas.
 
 ---
 
@@ -256,6 +261,128 @@ build C++ é só local — a suíte roda com o `.so` do venv editável.
 2. **Poços:** dados reais de um poço parceiro para os notebooks da Fase 11.
 3. Registrar resultados e limitações reais nos docs (semântica honesta é
    requisito do projeto, não opcional).
+
+---
+
+## Fase 14 (OPCIONAL) — Interrogador/interrogator DFOS próprio (open hardware) (G)
+
+**Pergunta a responder:** o Alakoro (hoje 100% software de aquisição
+processada) pode ter um **interrogador próprio de baixo custo**, em hardware
+aberto — quebrando a dependência dos interrogadores comerciais (Silixa, Luna,
+AP Sensing, Bandweaver — dezenas de milhares de USD) para piloto de campo
+(Fase 13) e para o lado patrimônio (fibras curtas, orçamento de laboratório).
+
+**Contexto técnico (por ordem de dificuldade crescente):**
+- **DTS (Raman OTDR)** — o mais acessível: laser pulsado + fotodiodo APD +
+  TDC/ADC de velocidade modesta + processamento Stokes/Anti-Stokes. Já existe
+  hardware COTS barato (lasers pulsados de fibra, SOTAs USB).
+- **DSS/BOTDA** — exige RF intensa (~GHz) e bomba/sinal contínuos — complexo.
+- **DAS (φ-OTDR coerente)** — o mais difícil: laser de linha estreita
+  (kHz), modulador AOM/EOM, circulador, detector balanceado, ADC de alta
+  taxa (≥ 100 MSPS) e FPGA/SoC para cross-correlação em tempo real.
+
+**Passos (fase de ANÁLISE primeiro, decisão de protótipo depois):**
+1. Levantamento bibliográfico/projetos abertos: interrogadores DAS/DTS de
+   baixo custo descritos em literatura e projetos open hardware existentes
+   (ex.: φ-OTDR didáticos, sistemas Raman COTS); licenças e reuso.
+2. Documento de viabilidade `docs/interrogador_open_hardware.md`:
+   - arquitetura de referência por modalidade (blocos: fonte óptica,
+     modulação/acoplamento, fotodetecção, digitalização, firmware);
+   - BOM estimado por modalidade (faixa de custo) e fornecedores;
+   - firmware (FPGA/SoC — correlação cruzada para DAS; curvas Raman para
+     DTS) e software embarcado;
+   - **segurança e regulamentação**: laser classe 1M/3R, normas (IEC 60825),
+     aterramento em campo;
+   - formato de saída → integração nativa com o Alakoro (`AlakoroPatch`,
+     `AcquisitionMetadata`, `alakoro_core` bindings) — o software de leitura
+     já existe (ProdML/WITSML/DASCore/xdas).
+3. Decisão go/no-go e, se go, protótipo em nível DTS primeiro (risco menor),
+   com meta de captura real em bancada (fibra em carretel) alimentando o
+   pipeline do Alakoro de ponta a ponta.
+
+**Critério de pronto da análise:** documento de viabilidade com BOM, riscos
+(técnicos/regulatórios) e recomendação fundamentada; nenhum compromisso de
+hardware antes desse documento ser revisado.
+
+**Riscos:** custo real de um DAS decente (FPGA + ADC rápidos) pode inviabilizar
+"baixo custo"; segurança laser em campo; calibração vs. interrogador
+comercial de referência. Tratar como pesquisa, não como produto.
+
+## Fase 15 (OPCIONAL) — Empacotar o PDAL para o Debian 13 (M/G)
+
+**Pergunta a responder:** o PDAL (https://pdal.io) pode ser empacotado
+(instalação gerenciada) no Debian 13 (trixie), dado que **não há pacote apt**
+(avaliado em 2026-12-28: `apt search pdal` vazio) e o wheel do PyPI falha no
+build por ausência do `libPDAL`?
+
+**Caminhos, em ordem de custo:**
+1. **Build local + .deb próprio** (recomendado): em container/VM limpa de
+   trixie, compilar o PDAL do source com drivers mínimos (LAS/LAZ via LASzip,
+   XYZ readers.text, E57) sobre as deps já empacotadas do Debian (GDAL, GEOS,
+   libxml2, curl, jsoncpp, libgeotiff) e empacotar com `debhelper`/`checkinstall`
+   → `.deb` instalável na máquina do usuário (e reproduzível por terceiros).
+2. **RFP/ITP no Debian** (contribuição upstream): abrir bug "Request For
+   Package"/"Intent To Package" — processo longo, exige compromisso de
+   manutenção; documentar como etapa posterior, não como bloqueio.
+3. **Ponte temporária:** conda-forge (`conda install -c conda-forge pdal
+   python-pdal`) já funciona hoje — mencionar no doc de avaliação.
+
+**Passos:**
+1. Inventariar deps do PDAL x. disponíveis no trixie (`apt-cache policy`);
+2. Build em `podman/docker debian:trixie` com CMake, drivers mínimos
+   (`-DBUILD_PLUGIN_E57=ON` se viável, LASzip interno);
+3. Gerar `.deb` (`cpack -G DEB` do próprio CMake do PDAL, ou debhelper);
+4. Instalar na máquina do usuário, `pip install pdal`, e **reativar os testes
+   pulados** de `tests/test_heritage_modal.py::TestPdlaOpcional` (remover o
+   skip quando `HAS_PDAL` ficar True);
+5. Documentar em `docs/estado_sessao_*.md` (como o `.deb` foi gerado e como
+   reproduzir) e, se desejado, publicar o `.deb` nas Releases do GitHub.
+
+**Critério de pronto:** `carrega_nuvem_pdal` funcionando com um `.las/.laz`
+real (ou um `.xyz` quando não houver dados) e suíte verde com
+`HAS_PDAL=True` no ambiente do usuário.
+
+## Fase 16 (OPCIONAL) — Publicar o Alakoro no PyPI (M)
+
+**Pergunta a responder:** o que falta para `pip install alakoro-fibersense`
+vir de PyPI oficial, em vez do venv editável local?
+
+**Inventário inicial (conferir antes de começar):**
+- `pyproject.toml` já tem: `name = alakoro-fibersense`, versão 2.11.0,
+  license MIT, build via scikit-build-core (compila o C++ no install —
+  exige compilador no ambiente do usuário, o que é barreira real);
+- extras opcionais já existem (`gui`, `heritage`, `heritage3d`, `mse`, …) —
+  verificar se estão todos declarados e consistentes com os guards `HAS_*`;
+- pendências típicas: limpar artefatos do repo (o `dist/` versionado e
+  quaisquer binários — o `.so` copiado já foi removido em 2026-12-28);
+  `readme` renderizando no PyPI; classifiers/project URLs/authors.
+
+**Passos:**
+1. **Higiene do pacote:** remover `dist/` do git (adicionar ao `.gitignore`);
+   garantir que o sdist inclui as fontes C++ (`alakoro/cpp/`) e que o wheel
+   não carrega artefatos de build; `twine check` no sdist/wheel.
+2. **manylinux:** build de wheel pré-compilada em container manylinux
+   (alatriedade: GCC + auditwheel para `manylinux_2_28_x86_64`) — sem isso,
+   o install exige toolchain no cliente (inviável para a maioria). macOS
+   (universal2) e Windows como etapa posterior (o C++ é portável em
+   princípio — validar).
+3. **Metadados PyPI:** classifiers, `project.urls` (repo, docs, changelog),
+  `authors` com e-mail, descrição longa (= README), `license-files`.
+4. **Automação de release (casa com a Fase 12):** GitHub Actions com
+   **Trusted Publishing** (OIDC, sem token no repositório): tag `v*` →
+   build manylinux → upload para PyPI (e TestPyPI no push para main).
+5. **Validação em ambiente limpo:** venv fresco → `pip install
+   alakoro-fibersense[gui,heritage,heritage3d]` do **TestPyPI** → importar e
+   rodar um smoke test (bindings C++, GUI offscreen, heritage 3D com a nuvem
+   sintética do exemplo) → só então promover ao PyPI de produção.
+6. **Pós-publicação:** badge no README, pin da versão no `CHANGELOG.md`
+   (`[2.12.0]` em vez de `[Unreleased]`), instrução de install no README
+   atualizada (hoje orienta o checkout local).
+
+**Critério de pronto:** `pip install alakoro-fibersense` em máquina sem
+compilador instala wheel manylinux e roda o smoke test; release automatizada
+por tag; estado de sessão atualizado (o venv editável local continua sendo o
+fluxo de desenvolvimento).
 
 ---
 
