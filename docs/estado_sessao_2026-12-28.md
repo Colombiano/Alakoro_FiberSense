@@ -87,6 +87,13 @@ falhas.
   basta `pip install -e . --no-deps` de novo (nada de `cp` manual).
   Sintoma que isto causava antes: scripts de fora da raiz importavam código velho
   (faltou `_abrir_nuvem`, faltou o fix do `sparse/`).
+- **✅ AMBIENTE FULL (2026-12-28, noite):** `pip install -e ".[gui,ml,streaming,
+  mse,calibration,heritage,heritage3d,dev,docs]"` + `libgdal-dev` (apt) +
+  `GDAL==3.10.3` no venv → todos os extras ativos (`HAS_GDAL=True`,
+  `HAS_GL=True`, torch CPU 2.13, lupa 2.8, cv2 5.1, onnxruntime 1.32,
+  fastavro, kafka-python, PyOpenGL). Suíte com GDAL ativo: 1175 passed /
+  10 skipped (o skip extra é o cenário "sem GDAL" que agora pula por design).
+  **Faltam só:** PDAL (Fase 15 — libPDAL não empacotado no Debian 13).
 - Artefatos de validação de hoje em `/var/tmp/alakoro_3d_test/` (nuvem
   `saida/mvs/scene_dense.ply`, fotos, screenshots, script e2e) — `/var/tmp`
   sobrevive reboot, mas regenerável via exemplo do repo.
