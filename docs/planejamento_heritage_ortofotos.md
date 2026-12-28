@@ -1,7 +1,7 @@
 # Módulo de Planejamento de Instrumentação Heritage por Ortofotos (MSE / SHM)
 
 **Data de registro:** 2026-12-11
-**Última atualização:** 2026-12-28 (5ª revisão, noite) — **ortofoto da malha texturizada sem Docker** (`alakoro/heritage/ortofoto.py` + `gera_ortofoto_da_malha` em `fotogrametria.py`; flag `--orthographic-image-resolution` descartada — top-down e segfaulta em fachadas; 3 quirks do OpenMVS v2.4.0 corrigidos: `--archive-type 2`, `-p` explícito, seam leveling desligado) + 15 testes. (4ª revisão) — **interação 3D na vista OpenGL**: picking com o mouse (clique na nuvem define origem/destino em 3D), câmera auto-enquadrada e marcadores 3D; E2E validado em desktop real com nuvem de 213.603 pontos + 11 testes.
+**Última atualização:** 2026-12-28 (6ª revisão, noite) — **análise modal FEA simplificada para OSP (MAC/EffI)** em `alakoro/heritage/modal.py` (placa de Kirchhoff validada contra a solução de Navier ≤ 2,3%, EffI de Kammer, detectabilidade com o filtro `mse_gauge_sinc_d`) + PDAL avaliado e entregue como extra opcional `HAS_PDAL` (sem pacote no Debian 13; wheel exige libPDAL) + 20 testes. (5ª) — **ortofoto da malha texturizada sem Docker** (`ortofoto.py` + `gera_ortofoto_da_malha`; flag `--orthographic-image-resolution` descartada — top-down e segfaulta em fachadas; 3 quirks do OpenMVS v2.4.0 corrigidos) + 15 testes. (4ª) — **interação 3D na vista OpenGL**: picking com o mouse, câmera auto-enquadrada, marcadores 3D; E2E com nuvem de 213.603 pontos + 11 testes.
 **Status:** **MVP implementado (2026-12-13).** Disponível em `alakoro/heritage/` (Python), `alakoro/cpp/include/alakoro/heritage_survey.hpp` (núcleo C++20 header-only) e `alakoro/gui/heritage_planning.py` (editor Qt, menu Ferramentas da janela principal).
 **Contexto:** registrado *ipsi litteris* a partir da avaliação técnica e científica sobre a viabilidade de processar ortofotos de igrejas e ruínas históricas para gerar automaticamente mapas com os pontos e percursos recomendados de instalação da fibra óptica distribuída (DTS/DSS/DAS) em Monitoramento da Saúde Estrutural (SHM).
 
@@ -205,12 +205,18 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
   automáticos) já funciona com GDAL opcional; falta a escrita nativa de
   GeoTIFF/GeoPackage em SIRGAS 2000 (a exportação GeoJSON atual usa coordenadas
   locais em metros);
-- **Análise modal FEA simplificada** com métricas formais de OSP (MAC, Effective
-  Independence — Chaves et al., 2025), hoje apenas fundamentada na revisão — a
-  geometria 3D da rota já sai pronta (GeoJSON Z + `GeometriaEstrutura`), faltando
-  o acoplamento com o modelo de elementos finitos;
-- **PDAL para formatos de nuvem além de PLY** (LAS/LAZ, E57) — o parser atual é
-  propositalmente limitado ao elemento `vertex` ascii/binary_little_endian; nuves
-  laser em formatos fechados passam pela integração futura com PDAL;
+- **Análise modal FEA simplificada para OSP (MAC/EffI)** com métricas formais
+  (Chaves et al., 2025) — **implementada em 2026-12-28** como modelo reduzido
+  próprio em `alakoro/heritage/modal.py` (placa de Kirchhoff, Gauss 4×4,
+  validada contra Navier ≤ 2,3%; pontos ótimos alimentam
+  `combina_criticidade`; detectabilidade com `mse_gauge_sinc_d`). Etapas
+  futuras desta linha: geometria não retangular/extrusão da malha OpenMVS,
+  EffI sobre curvatura (observável DAS direto) em vez de deslocamento, e
+  acoplamento com solvers externos (Code_Aster/CalculiX) como extras
+  opcionais;
+- **PDAL para formatos de nuvem além de PLY** (LAS/LAZ, E57) — avaliado em
+  2026-12-28: sem pacote no Debian 13 e wheel exige libPDal; módulo
+  `alakoro/heritage/io_pdal.py` pronto atrás do guard `HAS_PDAL`, parser PLY
+  próprio permanece (zero-dep);
 - **Validação de campo** em igreja piloto (sempre com autorização do IPHAN/órgão
   local e validação de engenheiro — a saída do módulo é projeto preliminar).

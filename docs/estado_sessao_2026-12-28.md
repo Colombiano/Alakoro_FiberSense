@@ -17,8 +17,9 @@ Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS) → ortofoto/nuvem �
 detecção + térmica → criticidade → rota 2D ou 3D → GeoJSON + cenário Lua MSE**,
 com editor Qt (`Ferramentas → 🏛️ Planejamento Heritage`), agora com picking 3D.
 
-**Suíte de testes:** 1156 passed / 7 skipped (7 skips = protobuf indisponível no
-build local + docker/colmap presentes no ambiente, por design). Zero falhas.
+**Suíte de testes:** 1176 passed / 9 skipped (9 skips = protobuf indisponível no
+build local + docker/colmap presentes + PDAL não instalado, por design). Zero
+falhas.
 
 ## 2. O que foi entregue nesta sessão (2026-12-28)
 
@@ -55,6 +56,18 @@ build local + docker/colmap presentes no ambiente, por design). Zero falhas.
    textura 99% preta → 0,2%). COLMAP+OpenMVS virou caminho completo de ortofoto
    sem Docker, validado ponta-a-ponta (8 fotos → ortofoto com tijolos/janela/
    rachaduras). +15 testes. Suíte: 1156/7.
+7. **Frente 4.3 (FEA modal MAC/EffI + PDAL, noite):** `alakoro/heritage/modal.py`
+   — placa fina de Kirchhoff (elemento ACM, K e M consistentes por Gauss 4×4),
+   apoios simples/engastado, eigsh, catálogo mecânico homogeneizado próprio;
+   validada contra a solução analítica de Navier (≤ 2,3% nas frequências,
+   pares (m,n) exatos, MAC identidade); MAC + EffI (Kammer) +
+   detectabilidade por gauge length com `mse_gauge_sinc_d` (calibrado contra
+   |sinc(L/λ)|); `analise_modal_fachada()` + `mascara_regioes_prioritarias()`
+   (alimenta `combina_criticidade`). E2E: 8×6 m tijolo 40 cm → 1º modo 12,6 Hz,
+   8 sensores nos antinós, detecção ≥ 0,81 c/ gauge 2 m. PDAL: **não há pacote
+   no Debian 13** e o wheel do PyPI falha sem libPDAL → módulo
+   `alakoro/heritage/io_pdal.py` pronto atrás do guard `HAS_PDAL` (parser PLY
+   próprio continua zero-dep). +20 testes. Suíte: 1176/9.
 
 ## 3. Estado do ambiente (máquina do usuário) — ATUALIZADO
 
@@ -127,20 +140,14 @@ própria no plano PCA com z-buffer) + `gera_ortofoto_da_malha(cfg)` em
 Docker. 3 quirks do OpenMVS v2.4.0 corrigidos em `comandos_colmap` (ver §4
 itens 9-11). Validado ponta-a-ponta com fotos sintéticas; 15 testes novos.
 
-### 5.2 Análise modal FEA para OSP (MAC/EffI) + PDAL — *atenção: não é OpenFOAM*
-OpenFOAM é CFD, não serve. Para MAC/EffI (Chaves et al. 2023/2025) o que se
-precisa são matrizes M/K e autovetores modais. Candidatos:
-1. **Modelo reduzido próprio (recomendado para MVP):** vigas/cascas de alvenaria
-   (Euler-Bernoulli / placa de Kirchhoff) → `scipy.sparse.linalg.eigsh`
-   (k~10-20 modos) → MAC/EffI puros NumPy/SciPy. Malha do OpenMVS pode fornecer
-   geometria e condições de contorno.
-2. **Code_Aster** ou **CalculiX**/`Elmer FEM`: mais rigorosos, deps pesadas
-   externas (estilo ODM/COLMAP — extras opcionais).
-Saída: pontos ótimos de instalação alimentando `combina_criticidade` e validação
-da detectabilidade dos modos com o gauge length (`filtra_gauge_sinc` em `mse.hpp`
-— conectar).
-**PDAL:** `apt install pdal` ou `pip install pdal`; extra opcional `HAS_PDAL`
-(mesmo padrão de GDAL): LAS/LAZ/XYZ/E57 → DataFrame → `voxeliza`/`ajusta_plano`.
+### 5.2 ~~Análise modal FEA para OSP (MAC/EffI) + PDAL~~ — **CONCLUÍDA em 2026-12-28 (noite)**
+Modelo reduzido próprio em `alakoro/heritage/modal.py` (placa de Kirchhoff,
+validada contra Navier; MAC/EffI; detectabilidade com `mse_gauge_sinc_d`;
+pontos ótimos → `combina_criticidade`). PDAL avaliado: sem pacote no Debian 13
+(wheel exige libPDAL) → módulo `io_pdal.py` guardado em `HAS_PDAL`, parser PLY
+próprio permanece zero-dep. **Etapas futuras desta linha:** geometria não
+retangular/extrusão da malha OpenMVS; EffI sobre curvatura (observável DAS
+direto); solvers externos (Code_Aster/CalculiX) como extras.
 
 ## 6. Convenções de trabalho (manter)
 
