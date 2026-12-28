@@ -1,0 +1,129 @@
+# Estado da Sessão — 2026-12-28 (fim de tarde)
+
+**Propósito:** retomar o trabalho no Alakoro FiberSense exatamente de onde paramos.
+Ao voltar, ler este arquivo antes de qualquer outra coisa — ele registra o que está
+pronto, o estado do ambiente e as frentes pendentes.
+
+---
+
+## 1. Onde paramos
+
+Módulo **Heritage Planning** completo, incluindo a **frente 4.1 (visão 3D)** que
+avaliávamos: a vista OpenGL agora tem **picking 3D** — clique esquerdo na nuvem
+define origem/destino (mesmo ciclo do clique 2D), com marcadores 3D e câmera
+auto-enquadrada. Commitado em `main` (ver `git log`).
+
+Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS) → ortofoto/nuvem →
+detecção + térmica → criticidade → rota 2D ou 3D → GeoJSON + cenário Lua MSE**,
+com editor Qt (`Ferramentas → 🏛️ Planejamento Heritage`), agora com picking 3D.
+
+**Suíte de testes:** 1141 passed / 7 skipped (7 skips = protobuf indisponível no
+build local + docker/colmap presentes no ambiente, por design). Zero falhas.
+
+## 2. O que foi entregue nesta sessão (2026-12-28)
+
+1. **Diagnóstico da vista 3D "vazia"** (achado central): o GL renderiza bem no
+   desktop (RTX 4050, Xorg :0, mesa/OpenGL), mas a câmera padrão do
+   `GLViewWidget` mira a origem do sistema de coordenadas — e a nuvem reconstruída
+   fica fora dali. **Correção:** `_atualizar_vista_3d` auto-enquadra
+   (`setCameraPosition(pos=Vector(centroide), distance=2×extensão)`) na primeira
+   nuvem carregada (`_camera_3d_enquadrada`).
+2. **Picking 3D** (`alakoro/heritage/rota3d.py`): `raio_a_partir_do_pixel`
+   (unproject NDC near/far por `(P·V)^-1`, row-major com `.T` do
+   `QMatrix4x4.data()` column-major) + `ponto_mais_proximo_do_raio`
+   (perpendicular ao raio, penalidade para pontos atrás da câmera). GUI:
+   `_Vista3D(GLViewWidget)` emite `ponto_escolhido`; `_ao_ponto_3d_escolhido`
+   mapeia o ponto → uv → célula e reutiliza `_definir_origem_destino` (lógica do
+   clique 2D extraída para método compartilhado). Marcadores azul/vermelho na
+   nuvem; "Limpar rota" reseta.
+3. **Validação E2E real** (display :0, `QTest.mouseClick`): nuvem densa de
+   **213.603 pontos** (regenerada nesta sessão — ver §3) → detecção → pick
+   origem (67, 3) → pick destino (8, 94) → rota 3D de 92 vértices / 2,32 m
+   colada na superfície. Screenshots em `/var/tmp/alakoro_3d_test/`.
+4. **Exemplo preservado:** `examples/gera_fotos_fachada_sintetica.py` — o
+   gerador de fotos sintéticas da fachada agora é parte do repo (antes vivia em
+   `/tmp` e se perdeu). **Nota:** as câmeras devem ser centradas no CENTRO da
+   parede (4, 3) — centrar na origem do muro foi o bug da primeira regeneração
+   (SfM registrou só 4/8 imagens e nuvem de 8,4k pontos num canto).
+5. **Testes:** +12 (8 de matemática do picking + 4 de GUI). Suíte: 1141/7.
+
+## 3. Estado do ambiente (máquina do usuário) — ATUALIZADO
+
+- **OS:** Debian 13 (trixie), amd64. DISPLAY :0 (Xorg) disponível para testes
+  GUI reais com screenshot; `QT_QPA_PLATFORM=offscreen` nos testes.
+- **Fotogrametria real validada de novo hoje:** COLMAP 3.10 (CPU) + OpenMVS
+  2.4.0; 8 fotos sintéticas (exemplo do repo) → nuvem densa 213.603 pontos.
+  Quirk novo: com câmeras fronto-paralelas e alvo plano, o SfM tem liberdade
+  de gauge na profundidade — a nuvem reconstruída cobre a parede inteira
+  (aspecto 1,34 ≈ 8/6 do muro) mas com escala arbitrária e profundidade
+  exagerada (~5×). Para o planejamento não importa (projeção no plano PCA).
+- **⚠️ ACHADO IMPORTANTE — venv com install NÃO-editável:** o
+  `alakoro` em `.venv/lib/python3.13/site-packages/` é uma cópia **stale**
+  (não reflete o repo). Sintomas de hoje: rodar scripts de fora da raiz do repo
+  importa código velho (faltou `_abrir_nuvem`, faltou o fix do `sparse/`).
+  **Mitigação usada:** `PYTHONPATH=/home/guest/Alakoro_FiberSense` na frente.
+  **Fix pendente:** `pip install -e . --no-deps` (verificar build do
+  `alakoro_core`; repetir o `cp` do `_alakoro_core*.so` se necessário — ver
+  quirk do §4 da sessão anterior, agora §4 abaixo).
+- Artefatos de validação de hoje em `/var/tmp/alakoro_3d_test/` (nuvem
+  `saida/mvs/scene_dense.ply`, fotos, screenshots, script e2e) — `/var/tmp`
+  sobrevive reboot, mas regenerável via exemplo do repo.
+
+## 4. Quirks reais documentados (não re-descobrir!)
+
+1. `colmap mapper` (≥3.9) exige `--output_path` pré-existente → o runner cria `sparse/`.
+2. OpenMVS **não lê** formato COLMAP → etapa `InterfaceCOLMAP` no meio do pipeline
+   (`--input-file` = **raiz** do undistort; ele mesmo procura o subdiretório `sparse`).
+3. Utilitários OpenMVS resolvem imagens relativas contra o CWD → sempre passar
+   `--working-folder`.
+4. Binário Linux do OpenMVS v2.4.0 **não grava `scene_dense_mesh.mvs`** (só PLY da
+   malha) → `TextureMesh` opcional (`texturizar=False` default). Bloqueia a
+   frente 4.2 (ortofoto via `--orthographic-image-resolution`) — ver §5.
+5. `scene_dense.ply` declara `property list uint8 uint32 view_indices/view_weights`
+   no vertex → parser PLY do Alakoro é schema-driven e tolera isso.
+6. **(novo)** `QMatrix4x4.data()` é **column-major** → transpor com
+   `.reshape(4, 4).T` antes de usar com NumPy row-major (picking 3D).
+7. **(novo)** `GLViewWidget.setCameraPosition(pos=...)` exige `pyqtgraph.Vector`
+   (ou outro objeto com `.x()/.y()/.z()`) — tupla/plano NumPy quebra em
+   `paintGL`.
+8. **(novo)** Screenshot de `GLViewWidget` com `grabFramebuffer()` logo após
+   `show()` falha (FBO incompleto) — esperar o paint (timer + `processEvents`).
+
+## 5. Ao retornar: frentes restantes (da sessão 2026-12-13)
+
+### 5.1 Ortofoto direto da malhe — flag `--orthographic-image-resolution` do TextureMesh
+Caminho promissor para **ortofoto sem ODM/Docker**. **Bloqueio (quirk 4):** o
+pipeline precisa do `scene_dense_mesh.mvs` que o binário Linux não grava. Opções,
+em ordem de custo: (1) flag do ReconstructMesh v2.4.0 que force o save
+(investigar source do OpenMVS); (2) compilar OpenMVS do source nesta máquina
+(~30-60 min, deps via apt: Boost, CGAL, Eigen, OpenCV, Ceres); (3) importar PLY
+da malha por outro caminho. Se funcionar: `gera_ortofoto_da_malha()` em
+`fotogrametria.py` + testes.
+
+### 5.2 Análise modal FEA para OSP (MAC/EffI) + PDAL — *atenção: não é OpenFOAM*
+OpenFOAM é CFD, não serve. Para MAC/EffI (Chaves et al. 2023/2025) o que se
+precisa são matrizes M/K e autovetores modais. Candidatos:
+1. **Modelo reduzido próprio (recomendado para MVP):** vigas/cascas de alvenaria
+   (Euler-Bernoulli / placa de Kirchhoff) → `scipy.sparse.linalg.eigsh`
+   (k~10-20 modos) → MAC/EffI puros NumPy/SciPy. Malha do OpenMVS pode fornecer
+   geometria e condições de contorno.
+2. **Code_Aster** ou **CalculiX**/`Elmer FEM`: mais rigorosos, deps pesadas
+   externas (estilo ODM/COLMAP — extras opcionais).
+Saída: pontos ótimos de instalação alimentando `combina_criticidade` e validação
+da detectabilidade dos modos com o gauge length (`filtra_gauge_sinc` em `mse.hpp`
+— conectar).
+**PDAL:** `apt install pdal` ou `pip install pdal`; extra opcional `HAS_PDAL`
+(mesmo padrão de GDAL): LAS/LAZ/XYZ/E57 → DataFrame → `voxeliza`/`ajusta_plano`.
+
+## 6. Convenções de trabalho (manter)
+
+- Commits em PT no estilo `feat(escopo): resumo` — histórico em `git log`.
+- Todo código novo: nomes PT, docstrings bilíngues com Parameters NumPy + unidades
+  (teste `tests/test_docstrings_units.py` valida os módulos simulation/validation/ml;
+  heritage segue o mesmo padrão por consistência), mensagens de erro PT, extras
+  opcionais com guard `HAS_X`, sem novas deps no núcleo C++ (STL puro).
+- Rodar `.venv/bin/python -m pytest tests/ -q` da raiz antes de commitar
+  (baseline: 1141 passed / 7 skipped). GUI: `QT_QPA_PLATFORM=offscreen` nos testes.
+- Subagentes codificadores fazem o trabalho pesado com briefs precisos; validação
+  de execução real (não só testes mockados) pegou 4 bugs na sessão anterior — 
+  **fotogrametria e GUI 3D sempre validadas de verdade com display e dados reais**.
