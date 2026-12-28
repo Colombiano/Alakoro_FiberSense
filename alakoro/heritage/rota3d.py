@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Union
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import numpy as np
 
@@ -391,9 +391,113 @@ def geometria_3d_para_lua(
     return gera_cenario_lua(geometria, **kwargs)
 
 
+def raio_a_partir_do_pixel(
+    x_px: float,
+    y_px: float,
+    largura_px: int,
+    altura_px: int,
+    projecao: np.ndarray,
+    visualizacao: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Converte um pixel da viewport 3D em um raio (origem + direção) [m].
+
+    Matematicamente idêntica ao pipeline gráfico: NDC z = -1 (plano near) e
+    z = +1 (plano far) retro-projetados por ``(P · V)^-1``. Usada pelo
+    picking com o mouse na vista 3D (pyqtgraph ``GLViewWidget``): expõe as
+    matrizes de projeção/visualização e este helper faz o resto sem OpenGL.
+
+    Parameters
+    ----------
+    x_px, y_px : float
+        Coordenadas do pixel na viewport [px], origem no canto superior
+        esquerdo (convenção de eventos de mouse Qt).
+    largura_px, altura_px : int
+        Tamanho da viewport [px].
+    projecao : np.ndarray
+        Matriz de projeção 4x4 **row-major** (espaço da câmera → clip). Atenção:
+        ``QMatrix4x4.data()`` do Qt é *column-major* — use
+        ``numpy.asarray(m.data()).reshape(4, 4).T``.
+    visualizacao : np.ndarray
+        Matriz de visualização (cena → câmera) 4x4 row-major, mesmo formato.
+
+    Returns
+    -------
+    origem : np.ndarray
+        Ponto (3,) [m] do raio **no plano near** (não no olho da câmera:
+        NDC z = -1); para picking é equivalente, pois origem e direção
+        definem a mesma reta.
+    direcao : np.ndarray
+        Vetor unitário (3,) [adimensional] apontando do near para o far.
+
+    Raises
+    ------
+    ValueError
+        Se as matrizes não forem 4x4 finitas ou a composição for singular.
+    """
+    if largura_px <= 0 or altura_px <= 0:
+        raise ValueError("viewport deve ter largura/altura positivas [px]")
+    ndc_x = 2.0 * float(x_px) / float(largura_px) - 1.0
+    ndc_y = 1.0 - 2.0 * float(y_px) / float(altura_px)
+    proj = np.asarray(projecao, dtype=float)
+    view = np.asarray(visualizacao, dtype=float)
+    if proj.shape != (4, 4) or view.shape != (4, 4):
+        raise ValueError("projecao e visualizacao devem ser matrizes 4x4")
+    if not (np.all(np.isfinite(proj)) and np.all(np.isfinite(view))):
+        raise ValueError("projecao/visualizacao contêm valores não finitos")
+    clip_para_cena = np.linalg.inv(proj @ view)
+    near = clip_para_cena @ np.array([ndc_x, ndc_y, -1.0, 1.0])
+    far = clip_para_cena @ np.array([ndc_x, ndc_y, 1.0, 1.0])
+    origem = near[:3] / max(near[3], 1.0e-12)
+    alvo = far[:3] / max(far[3], 1.0e-12)
+    direcao = alvo - origem
+    norma = float(np.linalg.norm(direcao))
+    if norma <= 0.0 or not np.isfinite(norma):
+        raise ValueError("raio degenerado (matrizes near/far coincidentes?)")
+    return origem, direcao / norma
+
+
+def ponto_mais_proximo_do_raio(
+    pontos: np.ndarray, origem: np.ndarray, direcao: np.ndarray
+) -> int:
+    """Índice do ponto da nuvem mais próximo do raio (picking 3D).
+
+    Distância pontual ao raio (perpendicular), com penalidade leve para
+    pontos atrás da origem — evita escolher pontos fora da tela quando o
+    raio tangencia a nuvem.
+
+    Parameters
+    ----------
+    pontos : np.ndarray
+        Nuvem (N, 3) [m].
+    origem : np.ndarray
+        Origem do raio (3,) [m] — saída de `raio_a_partir_do_pixel`.
+    direcao : np.ndarray
+        Direção unitária (3,) [adimensional] — saída de `raio_a_partir_do_pixel`.
+
+    Returns
+    -------
+    int
+        Índice do ponto vencedor em ``pontos``.
+    """
+    nuvem = np.asarray(pontos, dtype=float)
+    if nuvem.ndim != 2 or nuvem.shape[1] != 3 or len(nuvem) == 0:
+        raise ValueError("pontos deve ter shape (N>0, 3) [m]")
+    o = np.asarray(origem, dtype=float).reshape(3)
+    d = np.asarray(direcao, dtype=float).reshape(3)
+    if not (np.all(np.isfinite(nuvem)) and np.all(np.isfinite(o)) and np.all(np.isfinite(d))):
+        raise ValueError("pontos/origem/direcao contêm valores não finitos")
+    rel = nuvem - o
+    along = rel @ d  # projeção no raio [m]; negativo = atrás da câmera
+    perpendicular2 = np.einsum("ij,ij->i", rel, rel) - along * along
+    custo = perpendicular2 + np.where(along < 0.0, along * along, 0.0)
+    return int(np.argmin(custo))
+
+
 __all__ = [
     "ConfigRota3D",
     "planeja_fibra_3d",
+    "raio_a_partir_do_pixel",
+    "ponto_mais_proximo_do_raio",
     "rota_para_geojson_3d",
     "geometria_3d_para_lua",
 ]

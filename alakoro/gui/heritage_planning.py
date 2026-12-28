@@ -70,6 +70,8 @@ from ..heritage.planejamento import (
 from ..heritage.rota3d import (
     ConfigRota3D,
     geometria_3d_para_lua,
+    ponto_mais_proximo_do_raio,
+    raio_a_partir_do_pixel,
     rota_para_geojson_3d,
 )
 from ..heritage.termografia import carrega_termal, mapa_anomalia_termal
@@ -92,6 +94,55 @@ except ImportError:  # pragma: sem cobertura (depende do ambiente)
         "O restante do fluxo (projeção, planejamento 2D, rota 3D, exportações) "
         "funciona sem a vista 3D."
     )
+
+if HAS_GL:
+
+    class _Vista3D(GLViewWidget):
+        """GLViewWidget com picking: clique esquerdo escolhe ponto da nuvem.
+
+        Emite ``ponto_escolhido`` com ``(índice, posição (3,))`` referentes
+        à nuvem de picking registrada em `definir_nuvem_pick` (a subamostra
+        exibida). A matemática do raio fica em
+        `alakoro.heritage.rota3d.raio_a_partir_do_pixel`; aqui só se pega as
+        matrizes do pyqtgraph e o evento de mouse. Sem nuvem registrada, o
+        clique comporta-se como o padrão (apenas move a câmera).
+        """
+
+        ponto_escolhido = Signal(object)
+
+        def __init__(self, parent: Optional[QWidget] = None) -> None:
+            super().__init__(parent)
+            self._pontos_pick: Optional[np.ndarray] = None
+
+        def definir_nuvem_pick(self, pontos: Optional[np.ndarray]) -> None:
+            """Registra a nuvem (N, 3) [m] usada no picking; None desativa."""
+            self._pontos_pick = (
+                None if pontos is None else np.asarray(pontos, dtype=float)
+            )
+
+        def mousePressEvent(self, ev) -> None:  # noqa: N802 (assinatura Qt)
+            super().mousePressEvent(ev)
+            if self._pontos_pick is None or ev.button() != Qt.MouseButton.LeftButton:
+                return
+            try:
+                pos = ev.position()
+                viewport = self.getViewport()
+                projecao = np.asarray(
+                    self.projectionMatrix(viewport, viewport).data(), dtype=float
+                ).reshape(4, 4).T  # QMatrix4x4.data() é column-major
+                visualizacao = np.asarray(
+                    self.viewMatrix().data(), dtype=float
+                ).reshape(4, 4).T
+                origem, direcao = raio_a_partir_do_pixel(
+                    pos.x(), pos.y(), max(self.width(), 1), max(self.height(), 1),
+                    projecao, visualizacao,
+                )
+                indice = ponto_mais_proximo_do_raio(
+                    self._pontos_pick, origem, direcao
+                )
+            except Exception:  # GL ainda não exposto/matrizes inválidas: ignora
+                return
+            self.ponto_escolhido.emit((indice, self._pontos_pick[indice]))
 
 
 class HeritagePlanningView(QWidget):
@@ -294,6 +345,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._imagem_nuvem: Optional[Dict[str, Any]] = None
         self._rota_3d: Optional[np.ndarray] = None
         self._view_3d: Optional["GLViewWidget"] = None
+        self._origem_3d: Optional[np.ndarray] = None
+        self._destino_3d: Optional[np.ndarray] = None
+        self._camera_3d_enquadrada = False
         self._ocupado = False
         self._em_atualizacao = False  # guard contra cascata de spins
 
@@ -451,11 +505,20 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._dock_3d: Optional[QDockWidget] = None
         if HAS_GL:
             try:
-                self._view_3d = GLViewWidget()
+                self._view_3d = _Vista3D()
                 self._nuvem_gl = GLScatterPlotItem()
                 self._rota_gl = GLLinePlotItem()
+                self._origem_gl = GLScatterPlotItem(
+                    size=14, color=(0.24, 0.47, 1.0, 1.0), pxMode=True
+                )
+                self._destino_gl = GLScatterPlotItem(
+                    size=14, color=(1.0, 0.24, 0.24, 1.0), pxMode=True
+                )
                 self._view_3d.addItem(self._nuvem_gl)
                 self._view_3d.addItem(self._rota_gl)
+                self._view_3d.addItem(self._origem_gl)
+                self._view_3d.addItem(self._destino_gl)
+                self._view_3d.ponto_escolhido.connect(self._ao_ponto_3d_escolhido)
                 dock_3d = QDockWidget("🧊 Vista 3D / 3D view", self)
                 dock_3d.setWidget(self._view_3d)
                 dock_3d.hide()
@@ -947,6 +1010,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._plano_nuvem = plano
         self._imagem_nuvem = imagem
         self._rota_3d = None
+        self._origem_3d = None
+        self._destino_3d = None
+        self._camera_3d_enquadrada = False
 
         profundidade_img = imagem["profundidade"]
         pmin = float(np.nanmin(profundidade_img))
@@ -1081,7 +1147,12 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         return codigo
 
     def _atualizar_vista_3d(self) -> None:
-        """Atualiza a vista OpenGL (nuvem subamostrada + rota 3D), se houver GL."""
+        """Atualiza a vista OpenGL (nuvem subamostrada + rota 3D), se houver GL.
+
+        Na primeira nuvem carregada enquadra a câmera no centro da nuvem
+        (distância proporcional à extensão) — sem isso a vista fica aparentemente
+        vazia, pois a câmera padrão mira a origem do sistema de coordenadas.
+        """
         if self._view_3d is None:
             return
         try:
@@ -1094,10 +1165,33 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 self._nuvem_gl.setData(
                     pos=pontos, size=2, color=(0.7, 0.7, 0.75, 0.5), pxMode=True
                 )
+                self._view_3d.definir_nuvem_pick(pontos)
+                if not self._camera_3d_enquadrada:
+                    centro = self._nuvem.mean(axis=0)
+                    extensao = float(
+                        np.linalg.norm(self._nuvem.max(0) - self._nuvem.min(0))
+                    )
+                    self._view_3d.setCameraPosition(
+                        pos=pg.Vector(*centro.tolist()),
+                        distance=max(2.0 * extensao, 1.0e-3),
+                        elevation=25,
+                        azimuth=-60,
+                    )
+                    self._camera_3d_enquadrada = True
             if self._rota_3d is not None:
                 self._rota_gl.setData(
                     pos=self._rota_3d, color=(1.0, 0.25, 0.25, 1.0), width=3
                 )
+            self._origem_gl.setData(
+                pos=np.asarray(self._origem_3d).reshape(1, 3)
+                if self._origem_3d is not None
+                else np.empty((0, 3))
+            )
+            self._destino_gl.setData(
+                pos=np.asarray(self._destino_3d).reshape(1, 3)
+                if self._destino_3d is not None
+                else np.empty((0, 3))
+            )
         except Exception:
             pass  # falha de renderização (offscreen/driver): degradação silenciosa
 
@@ -1151,6 +1245,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 "Detect cracks before setting the route"
             )
             return
+        self._definir_origem_destino(linha, coluna)
+
+    def _definir_origem_destino(self, linha: int, coluna: int) -> None:
+        """Ciclo origem→destino compartilhado pelo clique 2D e pelo picking 3D."""
         if self._origem is None or self._destino is not None:
             # Primeiro clique (ou novo ciclo após rota completa): define origem.
             self._origem = (linha, coluna)
@@ -1168,6 +1266,39 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self.statusBar().showMessage(f"Destino / Destination: ({linha}, {coluna})")
         self._planejar(mostrar_progresso=False)
 
+    def _ao_ponto_3d_escolhido(self, payload: Tuple[int, np.ndarray]) -> None:
+        """Converte o ponto 3D clicado na vista GL em célula e alimenta o ciclo.
+
+        O índice/posição vêm da subamostra exibida; localiza-se o ponto
+        correspondente na nuvem completa (mesmo ordenamento da subamostra
+        por `np.linspace`), projeta-se seu uv na grade e reutiliza-se o mesmo
+        ciclo de origem/destino do clique 2D.
+        """
+        if self._criticidade is None:
+            self.statusBar().showMessage(
+                "Detecte as fissuras antes de definir a rota / "
+                "Detect cracks before setting the route"
+            )
+            return
+        if self._nuvem is None or self._uv_nuvem is None or self._imagem_nuvem is None:
+            return
+        _, ponto = payload
+        indice = int(np.argmin(np.sum((self._nuvem - ponto) ** 2, axis=1)))
+        uv = self._uv_nuvem[indice]
+        transf = self._imagem_nuvem["transformacao"]
+        res = float(transf["resolucao_m_px"])
+        forma = np.asarray(self._imagem_nuvem["profundidade"]).shape
+        linha = int(np.clip((uv[1] - float(transf["vmin"])) / res, 0, forma[0] - 1))
+        coluna = int(np.clip((uv[0] - float(transf["umin"])) / res, 0, forma[1] - 1))
+        eh_origem = self._origem is None or self._destino is not None
+        if eh_origem:
+            self._origem_3d = self._nuvem[indice].copy()
+            self._destino_3d = None
+        else:
+            self._destino_3d = self._nuvem[indice].copy()
+        self._atualizar_vista_3d()
+        self._definir_origem_destino(linha, coluna)
+
     def _ao_clique_direito(self, evento) -> None:
         if evento[0].button() == Qt.MouseButton.RightButton:
             self._limpar_rota()
@@ -1176,8 +1307,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._origem = None
         self._destino = None
         self._plano = None
+        self._origem_3d = None
+        self._destino_3d = None
         self._view.definir_rota([], origem=None, destino=None)
         self._rotulo_rota.setText("Rota / Route: —")
+        self._atualizar_vista_3d()
         self.statusBar().showMessage("Rota limpa / Route cleared")
 
     # ── Detecção e planejamento (thread de trabalho) ────────────────────────

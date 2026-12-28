@@ -1,7 +1,7 @@
 # Módulo de Planejamento de Instrumentação Heritage por Ortofotos (MSE / SHM)
 
 **Data de registro:** 2026-12-11
-**Última atualização:** 2026-12-13 (3ª revisão) — **extensão 3D implementada**: planejamento de fibra em fachadas não planares a partir da nuvem de pontos densa (PLY → projeção no plano PCA → planejamento 2D → rota "colada" na superfície → GeoJSON Z + cenário Lua 3D com `profundidade_posicoes`; vista OpenGL opcional via extra `heritage3d`); 26 testes novos com nuvem sintética (suíte completa 1126 passed / 5 skipped).
+**Última atualização:** 2026-12-28 (4ª revisão) — **interação 3D na vista OpenGL**: picking com o mouse (clique na nuvem define origem/destino em 3D via `raio_a_partir_do_pixel` + `ponto_mais_proximo_do_raio` em `rota3d.py`), câmera auto-enquadrada e marcadores 3D; E2E validado em desktop real com nuvem densa de 213.603 pontos (COLMAP+OpenMVS reais) + 11 testes novos. Revisão anterior (2026-12-13, 3ª): **extensão 3D implementada** — planejamento de fibra em fachadas não planares a partir da nuvem de pontos densa (PLY → projeção no plano PCA → planejamento 2D → rota "colada" na superfície → GeoJSON Z + cenário Lua 3D com `profundidade_posicoes`; vista OpenGL opcional via extra `heritage3d`); 26 testes novos com nuvem sintética.
 **Status:** **MVP implementado (2026-12-13).** Disponível em `alakoro/heritage/` (Python), `alakoro/cpp/include/alakoro/heritage_survey.hpp` (núcleo C++20 header-only) e `alakoro/gui/heritage_planning.py` (editor Qt, menu Ferramentas da janela principal).
 **Contexto:** registrado *ipsi litteris* a partir da avaliação técnica e científica sobre a viabilidade de processar ortofotos de igrejas e ruínas históricas para gerar automaticamente mapas com os pontos e percursos recomendados de instalação da fibra óptica distribuída (DTS/DSS/DAS) em Monitoramento da Saúde Estrutural (SHM).
 
@@ -175,7 +175,13 @@ ortofoto → detecção → criticidade → roteamento → MSE roda só com NumP
     fixação (`geometria_3d_para_lua`). GUI: "🧊 Abrir nuvem de pontos (PLY)"
     projeta como "ortofoto" (GSD = resolução), "⤴️ Reerguer para 3D" cola a
     rota na superfície e habilita GeoJSON-Z/Lua 3D; vista OpenGL opcional
-    (extra `heritage3d` = PyOpenGL — sem ele tudo funciona sem o painel 3D).
+    (extra `heritage3d` = PyOpenGL — sem ele tudo funciona sem o painel 3D)
+    com **picking 3D**: clique esquerdo na nuvem define origem/destino
+    direto em 3D (raio por inversa de `P·V` em `raio_a_partir_do_pixel` +
+    vizinho mais próximo do raio em `ponto_mais_proximo_do_raio`, ambos em
+    `rota3d.py`), câmera auto-enquadrada no centro/extensão da nuvem e
+    marcadores 3D de origem/destino — validado em desktop real (Debian 13,
+    Xorg) com nuvem densa de 213.603 pontos e E2E por `QTest.mouseClick`.
 
 ## 7. Etapas futuras (fora do MVP)
 

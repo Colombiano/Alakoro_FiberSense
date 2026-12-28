@@ -37,6 +37,8 @@ from alakoro.heritage.rota3d import (
     ConfigRota3D,
     geometria_3d_para_lua,
     planeja_fibra_3d,
+    ponto_mais_proximo_do_raio,
+    raio_a_partir_do_pixel,
     rota_para_geojson_3d,
 )
 
@@ -482,3 +484,181 @@ class TestGUI3D:
         # atualizar a vista 3D nunca levanta.
         janela._atualizar_vista_3d()
         assert janela.isVisible()
+
+
+# ─── Picking 3D: pixel → raio → ponto da nuvem (matemática pura) ─────────────
+
+
+def _perspectiva(fov_graus=60.0, aspecto=1.5, near=0.1, far=100.0) -> np.ndarray:
+    """Projeção OpenGL padrão (row-major) para testes do unproject."""
+    f = 1.0 / np.tan(np.radians(fov_graus) / 2.0)
+    return np.array(
+        [
+            [f / aspecto, 0.0, 0.0, 0.0],
+            [0.0, f, 0.0, 0.0],
+            [0.0, 0.0, (far + near) / (near - far), 2.0 * far * near / (near - far)],
+            [0.0, 0.0, -1.0, 0.0],
+        ]
+    )
+
+
+class TestPickingRaio3D:
+    def test_pixel_central_aponta_para_frente(self):
+        # Câmera na origem olhando -z (visualização identidade): o pixel
+        # central da viewport deve gerar um raio paralelo ao eixo -z, com a
+        # origem no plano near (near=0.1 m à frente da câmera).
+        origem, direcao = raio_a_partir_do_pixel(
+            400, 300, 800, 600, _perspectiva(), np.eye(4)
+        )
+        assert np.allclose(origem, [0.0, 0.0, -0.1], atol=1e-9)
+        assert np.allclose(direcao, [0.0, 0.0, -1.0], atol=1e-9)
+        assert np.isclose(np.linalg.norm(direcao), 1.0)
+
+    def test_pixel_no_canto_tem_direcao_inclinada(self):
+        _, direcao = raio_a_partir_do_pixel(
+            0, 0, 800, 600, _perspectiva(), np.eye(4)
+        )
+        assert direcao[0] < -0.3, "canto esquerdo deve inclinar para -x"
+        assert direcao[1] > 0.3, "canto superior deve inclinar para +y"
+        assert direcao[2] < 0.0, "raio sempre aponta para a cena (-z)"
+
+    def test_visualizacao_transladada_move_origem(self):
+        # Câmera deslocada para (0, 0, 5) olhando a origem: a origem do raio
+        # deve sair do eixo da câmera, não do mundo.
+        visualizacao = np.array(
+            [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, -5.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        )
+        origem, direcao = raio_a_partir_do_pixel(
+            400, 300, 800, 600, _perspectiva(), visualizacao
+        )
+        assert np.allclose(origem, [0.0, 0.0, 4.9], atol=1e-6)  # 5 - near(0.1)
+        assert np.allclose(direcao, [0.0, 0.0, -1.0], atol=1e-6)
+
+    def test_eixo_y_da_viewport_e_invertido(self):
+        # y_px cresce para baixo (convenção Qt): pixels acima e abaixo do
+        # centro devem espelhar o sinal de y da direção.
+        _, cima = raio_a_partir_do_pixel(400, 100, 800, 600, _perspectiva(), np.eye(4))
+        _, baixo = raio_a_partir_do_pixel(400, 500, 800, 600, _perspectiva(), np.eye(4))
+        assert cima[1] > 0.0 > baixo[1]
+        assert np.isclose(cima[1], -baixo[1], rtol=1e-9)
+
+    def test_validacoes_de_entrada(self):
+        with pytest.raises(ValueError, match="positivas"):
+            raio_a_partir_do_pixel(0, 0, 0, 600, _perspectiva(), np.eye(4))
+        with pytest.raises(ValueError, match="4x4"):
+            raio_a_partir_do_pixel(0, 0, 800, 600, np.eye(3), np.eye(4))
+        with pytest.raises(ValueError, match="não finitos"):
+            ruim = np.eye(4)
+            ruim[0, 0] = np.nan
+            raio_a_partir_do_pixel(0, 0, 800, 600, ruim, np.eye(4))
+
+    def test_ponto_exatamente_no_raio_e_escolhido(self):
+        rng = np.random.default_rng(7)
+        nuvem = rng.normal(size=(500, 3)) + np.array([0.0, 0.0, -5.0])
+        alvo = nuvem[123]
+        # Raio da câmera (origem) diretamente ao alvo.
+        direcao = alvo / np.linalg.norm(alvo)
+        assert ponto_mais_proximo_do_raio(nuvem, np.zeros(3), direcao) == 123
+
+    def test_ponto_atras_da_camera_e_penalizado(self):
+        rng = np.random.default_rng(8)
+        nuvem = rng.normal(size=(500, 3)) + np.array([0.0, 0.0, -5.0])
+        nuvem[:, 2] = -5.0  # todos alinhados à frente
+        atras = nuvem[0].copy()
+        atras[2] = 5.0  # espelhado, atrás da câmera
+        nuvem[0] = atras
+        direcao = np.array([0.0, 0.0, -1.0])
+        escolhido = ponto_mais_proximo_do_raio(nuvem, np.zeros(3), direcao)
+        assert escolhido != 0
+
+    def test_picking_valida_entrada(self):
+        with pytest.raises(ValueError, match="N>0, 3"):
+            ponto_mais_proximo_do_raio(np.zeros((0, 3)), np.zeros(3), np.zeros(3))
+        with pytest.raises(ValueError, match="não finitos"):
+            ponto_mais_proximo_do_raio(
+                np.full((4, 3), np.nan), np.zeros(3), np.array([0.0, 0.0, -1.0])
+            )
+
+
+# ─── GUI: picking 3D alimenta o ciclo origem→destino ─────────────────────────
+
+@pytest.mark.skipif(not _QT_DISPONIVEL, reason="PySide6/pyqtgraph não instalados")
+class TestGUI3DPicking:
+    @pytest.fixture
+    def janela(self, qtbot):
+        janela = JanelaPlanejamentoHeritage()
+        qtbot.addWidget(janela)
+        janela.show()
+        return janela
+
+    @pytest.fixture
+    def janela_com_nuvem(self, janela, tmp_path):
+        caminho = tmp_path / "fachada.ply"
+        grava_ply(caminho, _nuvem_fachada(passo_m=0.05))
+        assert janela._abrir_nuvem(str(caminho), resolucao_m_px=0.05) is True
+        # Criticidade = proxy geométrico (mesma semântica dos testes 3D).
+        janela._criticidade = janela._imagem_nuvem["densidade"]
+        return janela
+
+    def _celula_esperada(self, janela, indice):
+        uv = janela._uv_nuvem[indice]
+        transf = janela._imagem_nuvem["transformacao"]
+        res = float(transf["resolucao_m_px"])
+        forma = np.asarray(janela._imagem_nuvem["profundidade"]).shape
+        linha = int(np.clip((uv[1] - float(transf["vmin"])) / res, 0, forma[0] - 1))
+        coluna = int(np.clip((uv[0] - float(transf["umin"])) / res, 0, forma[1] - 1))
+        return linha, coluna
+
+    def test_pick_3d_define_origem_e_destino(
+        self, janela_com_nuvem, qtbot
+    ):
+        janela = janela_com_nuvem
+        alvo_o, alvo_d = 200, 4000
+        janela._ao_ponto_3d_escolhido((0, janela._nuvem[alvo_o]))
+        assert janela._origem == self._celula_esperada(janela, alvo_o)
+        assert janela._origem_3d is not None
+        assert janela._destino is None and janela._destino_3d is None
+
+        with qtbot.waitSignal(janela.planejamento_concluido, timeout=15000):
+            janela._ao_ponto_3d_escolhido((0, janela._nuvem[alvo_d]))
+        assert janela._destino == self._celula_esperada(janela, alvo_d)
+        assert janela._destino_3d is not None
+        assert janela._plano is not None, "segundo pick deve replanejar"
+
+    def test_pick_3d_sem_deteccao_ignorado(self, janela, tmp_path):
+        caminho = tmp_path / "fachada.ply"
+        grava_ply(caminho, _nuvem_fachada(passo_m=0.05))
+        assert janela._abrir_nuvem(str(caminho), resolucao_m_px=0.05) is True
+        janela._ao_ponto_3d_escolhido((0, janela._nuvem[0]))
+        assert janela._origem is None
+        assert "Detecte as fissuras" in janela.statusBar().currentMessage()
+
+    def test_limpar_rota_reseta_marcadores_3d(self, janela_com_nuvem):
+        janela = janela_com_nuvem
+        janela._ao_ponto_3d_escolhido((0, janela._nuvem[100]))
+        assert janela._origem_3d is not None
+        janela._limpar_rota()
+        assert janela._origem_3d is None
+        assert janela._destino_3d is None
+        assert janela._origem is None
+
+    def test_abrir_nuvem_reenquadra_camera(self, janela_com_nuvem, tmp_path, monkeypatch):
+        janela = janela_com_nuvem
+        if janela._view_3d is None:
+            pytest.skip("GL indisponível nesta plataforma de teste")
+        chamadas = []
+        original = janela._view_3d.setCameraPosition
+        monkeypatch.setattr(
+            janela._view_3d,
+            "setCameraPosition",
+            lambda *a, **k: (chamadas.append(k), original(*a, **k)),
+        )
+        caminho = tmp_path / "outra.ply"
+        grava_ply(caminho, _nuvem_fachada(passo_m=0.05))
+        assert janela._abrir_nuvem(str(caminho), resolucao_m_px=0.05) is True
+        assert len(chamadas) == 1, "nova nuvem deve reenquadrar a câmera"
