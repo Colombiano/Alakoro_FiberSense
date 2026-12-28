@@ -57,14 +57,14 @@ build local + docker/colmap presentes no ambiente, por design). Zero falhas.
   de gauge na profundidade — a nuvem reconstruída cobre a parede inteira
   (aspecto 1,34 ≈ 8/6 do muro) mas com escala arbitrária e profundidade
   exagerada (~5×). Para o planejamento não importa (projeção no plano PCA).
-- **⚠️ ACHADO IMPORTANTE — venv com install NÃO-editável:** o
-  `alakoro` em `.venv/lib/python3.13/site-packages/` é uma cópia **stale**
-  (não reflete o repo). Sintomas de hoje: rodar scripts de fora da raiz do repo
-  importa código velho (faltou `_abrir_nuvem`, faltou o fix do `sparse/`).
-  **Mitigação usada:** `PYTHONPATH=/home/guest/Alakoro_FiberSense` na frente.
-  **Fix pendente:** `pip install -e . --no-deps` (verificar build do
-  `alakoro_core`; repetir o `cp` do `_alakoro_core*.so` se necessário — ver
-  quirk do §4 da sessão anterior, agora §4 abaixo).
+- **✅ RESOLVIDO — venv agora é EDITÁVEL:** `pip install -e . --no-deps`
+  (scikit-build-core) feito em 2026-12-28. O `alakoro` importa direto do repo e
+  o `_alakoro_core*.so` é o build fresco em site-packages (142 bindings
+  verificados, da raiz do repo e de fora dela). A cópia stale do `.so` no
+  workaround `alakoro_core/` foi **removida** — se rebuildar o C++ de propósito,
+  basta `pip install -e . --no-deps` de novo (nada de `cp` manual).
+  Sintoma que isto causava antes: scripts de fora da raiz importavam código velho
+  (faltou `_abrir_nuvem`, faltou o fix do `sparse/`).
 - Artefatos de validação de hoje em `/var/tmp/alakoro_3d_test/` (nuvem
   `saida/mvs/scene_dense.ply`, fotos, screenshots, script e2e) — `/var/tmp`
   sobrevive reboot, mas regenerável via exemplo do repo.
