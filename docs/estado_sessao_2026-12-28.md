@@ -17,7 +17,7 @@ Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS) → ortofoto/nuvem �
 detecção + térmica → criticidade → rota 2D ou 3D → GeoJSON + cenário Lua MSE**,
 com editor Qt (`Ferramentas → 🏛️ Planejamento Heritage`), agora com picking 3D.
 
-**Suíte de testes:** 1141 passed / 7 skipped (7 skips = protobuf indisponível no
+**Suíte de testes:** 1156 passed / 7 skipped (7 skips = protobuf indisponível no
 build local + docker/colmap presentes no ambiente, por design). Zero falhas.
 
 ## 2. O que foi entregue nesta sessão (2026-12-28)
@@ -46,6 +46,15 @@ build local + docker/colmap presentes no ambiente, por design). Zero falhas.
    parede (4, 3) — centrar na origem do muro foi o bug da primeira regeneração
    (SfM registrou só 4/8 imagens e nuvem de 8,4k pontos num canto).
 5. **Testes:** +12 (8 de matemática do picking + 4 de GUI). Suíte: 1141/7.
+6. **Frente 4.2 (ortofoto da malha, noite):** flag `--orthographic-image-
+   resolution` **descartada** (top-down + segfault). Entregue
+   `alakoro/heritage/ortofoto.py` (parser PLY de malha + rasterização
+   ortográfica própria no plano PCA com z-buffer) + `gera_ortofoto_da_malha(cfg)`
+   em `fotogrametria.py`; 3 quirks do OpenMVS corrigidos em `comandos_colmap`
+   (`--archive-type 2`, `-p` explícito, seam leveling desligado — A/B real:
+   textura 99% preta → 0,2%). COLMAP+OpenMVS virou caminho completo de ortofoto
+   sem Docker, validado ponta-a-ponta (8 fotos → ortofoto com tijolos/janela/
+   rachaduras). +15 testes. Suíte: 1156/7.
 
 ## 3. Estado do ambiente (máquina do usuário) — ATUALIZADO
 
@@ -88,17 +97,35 @@ build local + docker/colmap presentes no ambiente, por design). Zero falhas.
    `paintGL`.
 8. **(novo)** Screenshot de `GLViewWidget` com `grabFramebuffer()` logo após
    `show()` falha (FBO incompleto) — esperar o paint (timer + `processEvents`).
+9. **(novo, OpenMVS v2.4.0)** `ReconstructMesh` só grava o projeto
+   `scene_dense_mesh.mvs` com `--archive-type != -1` (ex.: `--archive-type 2`);
+   com archive explícito o `--pointcloud-file` PERDE o default → `-p
+   scene_dense.ply` obrigatório (sem ele: malha vazia, 0 vértices).
+10. **(novo, OpenMVS v2.4.0)** Seam leveling do `TextureMesh` colapsa em cenas
+    quase planares: default = textura ~99% preta; `--local-seam-leveling 0`
+    sozinho ainda estraga (34%); precisa AMBOS `--global-seam-leveling 0
+    --local-seam-leveling 0` (0,04% preto). Trade-off: emendas de vista visíveis.
+11. **(novo, OpenMVS v2.4.0)** `--orthographic-image-resolution` do TextureMesh
+    é **top-down** (terreno de drone) e **segfaulta** com fachadas verticais.
+    Usar `alakoro/heritage/ortofoto.py` (projeção ortográfica própria no plano
+    PCA com z-buffer). Atlas OpenMVS tem UV com origem embaixo (OpenGL) →
+    inverter v ao amostrar com PIL.
+12. **(novo)** Escala do SfM é instável em cenas sintéticas quase planares
+    (gauge de profundidade): reconstruções repetidas do mesmo dataset podem
+    sair em escalas arbitrárias (ex.: 2 m vs 4 mm de extensão). A ortofoto da
+    malha é agnóstica (GSD nominal); âncoras reais vêm de EXIF/GCP em fotos de
+    verdade.
 
-## 5. Ao retornar: frentes restantes (da sessão 2026-12-13)
+## 5. Ao retornar: frentes restantes
 
-### 5.1 Ortofoto direto da malhe — flag `--orthographic-image-resolution` do TextureMesh
-Caminho promissor para **ortofoto sem ODM/Docker**. **Bloqueio (quirk 4):** o
-pipeline precisa do `scene_dense_mesh.mvs` que o binário Linux não grava. Opções,
-em ordem de custo: (1) flag do ReconstructMesh v2.4.0 que force o save
-(investigar source do OpenMVS); (2) compilar OpenMVS do source nesta máquina
-(~30-60 min, deps via apt: Boost, CGAL, Eigen, OpenCV, Ceres); (3) importar PLY
-da malha por outro caminho. Se funcionar: `gera_ortofoto_da_malha()` em
-`fotogrametria.py` + testes.
+### 5.1 ~~Ortofoto direto da malha~~ — **CONCLUÍDA em 2026-12-28 (noite)**
+A flag `--orthographic-image-resolution` foi **descartada** (top-down = terreno;
+segfaulta no binário Linux v2.4.0 com fachadas). Solução entregue:
+`alakoro/heritage/ortofoto.py` (parser PLY de malha + rasterização ortográfica
+própria no plano PCA com z-buffer) + `gera_ortofoto_da_malha(cfg)` em
+`fotogrametria.py`. COLMAP+OpenMVS agora é caminho completo de ortofoto sem
+Docker. 3 quirks do OpenMVS v2.4.0 corrigidos em `comandos_colmap` (ver §4
+itens 9-11). Validado ponta-a-ponta com fotos sintéticas; 15 testes novos.
 
 ### 5.2 Análise modal FEA para OSP (MAC/EffI) + PDAL — *atenção: não é OpenFOAM*
 OpenFOAM é CFD, não serve. Para MAC/EffI (Chaves et al. 2023/2025) o que se

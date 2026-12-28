@@ -10,12 +10,12 @@ partir de fotos de drone ou de fachada:
   ortofoto/DSM). Executado via Docker (`opendronemap/odm`), a forma oficial
   de distribuição — é o caminho que produz a ortofoto diretamente;
 - **COLMAP + OpenMVS**: reconstrução densa (nuvem de pontos + malha texturizada).
-  **Assimetria documentada:** COLMAP+OpenMVS NÃO gera ortofoto sozinho —
-  `gera_ortofoto(metodo="colmap")` executa a reconstrução densa e encerra com
-  `RuntimeError` orientado (a ortofoto exige ODM/Docker ou exportação externa
-  da malha texturizada). A nuvem densa (`<saida>/mvs/scene_dense.ply`) é a
-  base da extensão 3D do planejamento (ver
-  `docs/planejamento_heritage_ortofotos.md`).
+  **Assimetria documentada:** `gera_ortofoto(metodo="colmap")` executa a
+  reconstrução densa e encerra com `RuntimeError` orientado — a ortofoto
+  propriamente dita sai de `gera_ortofoto_da_malha()` (extensão 3D do
+  planejamento: projeta a malha texturizada `scene_dense_mesh_texture.ply` no
+  plano PCA próprio, sem Docker). A nuvem densa (`<saida>/mvs/scene_dense.ply`)
+  é a base da extensão 3D (ver `docs/planejamento_heritage_ortofotos.md`).
 
 Fluxo da geração (`gera_ortofoto`): valida as fotos (`valida_fotos`, mínimo
 fotogramétrico de 3 imagens), escolhe o método (`escolhe_metodo`, respeitando
@@ -148,10 +148,19 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
 
     O ``colmap mapper`` exige que ``--output_path`` já exista como diretório
     (a partir do COLMAP 3.9), e o OpenMVS não lê diretamente o formato COLMAP
-    — daí a etapa ``InterfaceCOLMAP`` que gera o ``scene.mvs``. Por padrão o
-    pipeline termina no ``ReconstructMesh`` (nuvem densa + malha PLY); o
-    ``TextureMesh`` só entra com ``cfg.texturizar=True`` e depende do build
-    do OpenMVS gravar o projeto ``scene_dense_mesh.mvs``.
+    — daí a etapa ``InterfaceCOLMAP`` que gera o ``scene.mvs``. O pipeline
+    termina no ``ReconstructMesh`` (nuvem densa + malha PLY); o ``TextureMesh``
+    só entra com ``cfg.texturizar=True``.
+
+    Quirks do OpenMVS v2.4.0 (validados em execução real — ver o doc mestre):
+    o ``ReconstructMesh`` só grava o projeto ``scene_dense_mesh.mvs`` quando
+    ``--archive-type != -1`` (ou o projeto de entrada não é INTERFACE), e com
+    ``--archive-type 2`` o ``--pointcloud-file`` deixa de ter default — por
+    isso ``--archive-type 2`` **e** ``-p scene_dense.ply`` explícitos. O
+    ``TextureMesh`` roda com ``--global-seam-leveling 0 --local-seam-leveling
+    0``: o seam leveling colapsa em cenas quase planares (fachadas) e gera
+    textura ~99% preta (validado A/B em 2026-12-28); sem ele as emendas de
+    vista ficam visíveis, aceitável para o MVP.
     """
     fotos = cfg.dir_fotos.resolve()
     saida = cfg.dir_saida.resolve()
@@ -181,11 +190,21 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
          "--output-file", str(densa / "scene.mvs"),
          "--image-folder", str(densa / "images")],
         ["DensifyPointCloud", "--working-folder", str(densa), str(densa / "scene.mvs")],
-        ["ReconstructMesh", "--working-folder", str(densa), str(densa / "scene_dense.mvs")],
+        # Quirks v2.4.0: sem --archive-type o projeto .mvs não é gravado, e o
+        # -p é obrigatório com --archive-type (o default deixa de se aplicar).
+        ["ReconstructMesh", "--working-folder", str(densa),
+         str(densa / "scene_dense.mvs"),
+         "-p", str(densa / "scene_dense.ply"),
+         "--archive-type", "2"],
     ]
     if cfg.texturizar:
+        # Seam leveling (global/local) colapsa em cenas planares → textura
+        # preta; desligado por padrão no pipeline (validação A/B real).
         cmds.append(
-            ["TextureMesh", "--working-folder", str(densa), str(densa / "scene_dense_mesh.mvs")]
+            ["TextureMesh", "--working-folder", str(densa),
+             str(densa / "scene_dense_mesh.mvs"),
+             "--global-seam-leveling", "0",
+             "--local-seam-leveling", "0"]
         )
     return cmds
 
@@ -397,16 +416,88 @@ def gera_ortofoto(
         }
 
     # COLMAP + OpenMVS: reconstrução densa (nuvem de pontos + malha texturizada).
-    # Não gera ortofoto — a execução é útil para a futura extensão 3D/PDAL.
+    # Não gera ortofoto aqui — use gera_ortofoto_da_malha() após texturizar.
     _executar_etapas(comandos_colmap(cfg), progresso, "COLMAP + OpenMVS")
     nuvem = cfg.dir_saida / "mvs" / "scene_dense.ply"
     raise RuntimeError(
         f"reconstrução densa concluída em '{nuvem}', mas COLMAP+OpenMVS não gera "
-        "ortofoto. Para obter a ortofoto diretamente, instale o Docker e use o "
-        "método 'odm' (ODM/OpenDroneMap), ou exporte a malha texturizada "
-        "(scene_dense_mesh) em software externo. A nuvem densa será consumida "
-        "pela futura extensão 3D/PDAL do planejamento."
+        "ortofoto sozinho. Para obter a ortofoto: (1) instale o Docker e use o "
+        "método 'odm' (ODM/OpenDroneMap); ou (2) rode a reconstrução com "
+        "texturizar=True e projete a malha texturizada com "
+        "gera_ortofoto_da_malha() — caminho sem Docker da extensão 3D "
+        "(scene_dense_mesh_texture.ply → ortofoto no plano PCA próprio)."
     )
+
+
+def gera_ortofoto_da_malha(
+    cfg: ConfigFotogrametria,
+    resolucao_m_px: float = 0.02,
+    progresso: Optional[Callable[[float, str], None]] = None,
+) -> Dict[str, Any]:
+    """Gera a ortofoto projetando a malha texturizada do OpenMVS (sem Docker).
+
+    Caminho COLMAP+OpenMVS completo de ortofoto **sem ODM/Docker**: consome o
+    ``scene_dense_mesh_texture.ply`` (+ atlas PNG) produzido pelo pipeline com
+    ``texturizar=True`` e renderiza a projeção ortográfica no plano PCA da
+    malha (z-buffer; partes não planares como tornos saíem corretas). A
+    projeção é própria porque a flag ``--orthographic-image-resolution`` do
+    ``TextureMesh`` é top-down (pensada para terreno de drone) e segfaulta no
+    binário Linux v2.4.0 com fachadas — ver `alakoro/heritage/ortofoto.py`.
+
+    Parameters
+    ----------
+    cfg : ConfigFotogrametria
+        Usa ``cfg.dir_saida/mvs/`` (saída padrão do `comandos_colmap`).
+    resolucao_m_px : float
+        Resolução da ortofoto [m/pixel] (> 0).
+    progresso : callable, opcional
+        ``progresso(fracao, mensagem)`` em [0, 1] (mensagens em português).
+
+    Returns
+    -------
+    dict
+        ``caminho_ortofoto`` (Path do PNG), ``gsd_m_px`` (float [m/px]),
+        ``crs`` (None — coordenadas locais do modelo SfM), ``metodo``
+        ("colmap-malha") e ``transformacao`` (mapeamento pixel ↔ uv [m]).
+
+    Raises
+    ------
+    RuntimeError
+        Se a malha texturizada não existir — a mensagem orienta rodar a
+        reconstrução com ``texturizar=True``.
+    ValueError
+        Se a resolução for inválida ou a malha/atlas estiverem corrompidos.
+    """
+    densa = Path(cfg.dir_saida) / "mvs"
+    malha = densa / "scene_dense_mesh_texture.ply"
+    if not malha.is_file():
+        raise RuntimeError(
+            f"malha texturizada não encontrada em '{malha}'. Rode primeiro a "
+            "reconstrução densa com texturizar=True "
+            "(gerar_reconstrucao_colmap(cfg, executar=True) com cfg.texturizar=True, "
+            "ou gera_ortofoto(cfg, metodo='colmap') com a mesma flag) — o "
+            "TextureMesh produz o scene_dense_mesh_texture.ply consumido aqui."
+        )
+    if progresso is not None:
+        progresso(0.2, f"Carregando malha texturizada: {malha.name}")
+    from .ortofoto import gera_ortofoto_da_malha as _projeta
+
+    resultado = _projeta(malha, resolucao_m_px=resolucao_m_px)
+    if progresso is not None:
+        progresso(0.8, "Rasterizando projeção ortográfica no plano PCA")
+    from PIL import Image
+
+    saida = densa / "ortofoto_da_malha.png"
+    Image.fromarray(resultado["imagem"]).save(saida)
+    if progresso is not None:
+        progresso(1.0, f"Ortofoto da malha pronta: {saida.name}")
+    return {
+        "caminho_ortofoto": saida,
+        "gsd_m_px": float(resolucao_m_px),
+        "crs": None,
+        "metodo": "colmap-malha",
+        "transformacao": resultado["transformacao"],
+    }
 
 
 def gerar_ortofoto_odm(cfg: ConfigFotogrametria, executar: bool = True) -> Path:
@@ -484,16 +575,18 @@ def gerar_reconstrucao_colmap(cfg: ConfigFotogrametria, executar: bool = True) -
                 f"{nuvem} — verifique o log do DensifyPointCloud acima."
             )
         if cfg.texturizar and not (
-            cfg.dir_saida / "mvs" / "scene_dense_mesh.mvs"
+            cfg.dir_saida / "mvs" / "scene_dense_mesh_texture.ply"
         ).is_file():
-            # Alguns builds do OpenMVS (ex.: binário Linux v2.4.0) não gravam o
-            # projeto .mvs da malha — a texturização fica indisponível, mas a
-            # nuvem densa (entrada da extensão 3D) já está entregue.
+            # Nosso comando do ReconstructMesh força o save do projeto via
+            # --archive-type 2; este aviso cobre builds/versões diferentes do
+            # OpenMVS em que o save falhe — a nuvem densa já está entregue.
             import warnings
 
             warnings.warn(
-                "OpenMVS não gravou o projeto scene_dense_mesh.mvs (depende do "
-                "build); texturização ignorada. Nuvem densa entregue normalmente.",
+                "OpenMVS não entregou scene_dense_mesh_texture.ply; "
+                "texturização indisponível (o save do projeto .mvs depende do "
+                "build — ver os quirks de --archive-type em comandos_colmap). "
+                "Nuvem densa entregue normalmente.",
                 stacklevel=2,
             )
         return nuvem

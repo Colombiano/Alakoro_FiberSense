@@ -409,13 +409,16 @@ def voxeliza(pontos: np.ndarray, resolucao_m: float) -> np.ndarray:
     return pontos[ordem[primeiros]]
 
 
-def ajusta_plano(pontos: np.ndarray) -> Dict[str, Any]:
+def ajusta_plano(pontos: np.ndarray, minimo_pontos: int = _MINIMO_PONTOS_NUVEM) -> Dict[str, Any]:
     """Ajusta o melhor plano local da nuvem por PCA.
 
     Parameters
     ----------
     pontos : np.ndarray
-        Pontos (N, 3) [m], N >= 100 (guard CL-01).
+        Pontos (N, 3) [m], N >= ``minimo_pontos`` (guard CL-01).
+    minimo_pontos : int
+        Mínimo de pontos exigido [adimensional]. Padrão 100 (nuvens densas);
+        malhas usam 3 (PCA precisa de ao menos 3 pontos não colineares).
 
     Returns
     -------
@@ -433,9 +436,11 @@ def ajusta_plano(pontos: np.ndarray) -> Dict[str, Any]:
     (`planeja_fibra_3d` rejeita nesse caso).
     """
     pontos = np.asarray(pontos, dtype=float)
-    if pontos.ndim != 2 or pontos.shape[1] != 3 or len(pontos) < _MINIMO_PONTOS_NUVEM:
+    if minimo_pontos < 3:
+        raise ValueError("minimo_pontos deve ser >= 3 (PCA exige não colinearidade)")
+    if pontos.ndim != 2 or pontos.shape[1] != 3 or len(pontos) < minimo_pontos:
         raise ValueError(
-            f"nuvem densa esparsa demais ({len(pontos)} pontos < {_MINIMO_PONTOS_NUVEM})"
+            f"nuvem densa esparsa demais ({len(pontos)} pontos < {minimo_pontos})"
         )
     if not np.all(np.isfinite(pontos)):
         raise ValueError("pontos contém valores não finitos (NaN/inf)")
