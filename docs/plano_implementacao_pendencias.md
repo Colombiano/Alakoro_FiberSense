@@ -206,26 +206,35 @@ cena).
 
 ---
 
-## Fase 5 — Evoluções da FEA modal (M/G)
+## Fase 5 — Evoluções da FEA modal (M/G) — itens 1–3 ✅ CONCLUÍDOS em 2026-12-29 (item 4 PENDENTE)
 
 Em `alakoro/heritage/modal.py`, em ordem de valor:
 
-1. **Geometria não retangular (M):** extrudar a malha OpenMVS
+1. ~~**Geometria não retangular (M):** extrudar a malha OpenMVS
    (`scene_dense_mesh.ply`) para o modelo — manter a montagem da placa mas com
    domínio mascarado (furos de janelas/aberturas, contorno real da fachada);
    nós fora da malha são eliminados (mapa de máscara do raster
-   `imagem_de_profundidade["valida"]`).
-2. **EffI sobre curvatura (M):** para DAS puro o observável é a resposta à
+   `imagem_de_profundidade["valida"]`).~~ ✅ (`mascara_dominio` +
+   `mascara_dominio_da_valida`; nós fora eliminados como GDL prescritos;
+   frequências sobem com o contorno do furo — sanidade conferida)
+2. ~~**EffI sobre curvatura (M):** para DAS puro o observável é a resposta à
    curvatura da fibra (derivada segunda da forma modal ao longo de x):
    candidatos passam a ser ‖κ‖ dos modos; validar que pontos mudam de
-   antinós (deslocamento) para regiões de maior curvatura.
-3. **BC de contato real (M):** apoios a partir da geometria (contato com
-   vigas de amarração/tirantes na nuvem) em vez de borda reta.
-4. **Solvers externos (G):** Code_Aster/CalculiX como extras opcionais
-   (padrão ODM/COLMAP: executáveis externos, não embutidos).
+   antinós (deslocamento) para regiões de maior curvatura.~~ ✅
+   (`criterio="deslocamento"|"curvatura"`, ‖κx‖ por dif. finitas centrais;
+   pontos mudam dos antinós para as regiões de maior curvatura — testado)
+3. ~~**BC de contato real (M):** apoios a partir da geometria (contato com
+   vigas de amarração/tirantes na nuvem) em vez de borda reta.~~ ✅
+   (`mascara_apoio` fixa w=0 nos nós marcados; apoio central vertical
+   confere com a teoria de duas placas a/2×b < 15%)
+4. **Solvers externos (G): PENDENTE — fora da sessão de 2026-12-29.**
+   Code_Aster/CalculiX como extras opcionais (padrão ODM/COLMAP: executáveis
+   externos, não embutidos) — manter no plano.
 
-**Validação:** manter Navier como teste de regressão do caso retangular; cada
-extensão com caso analítico ou de referência próprio.
+**Validação:** ✅ Navier segue verde (regressão do caso retangular); furo
+sobe frequências; curvatura muda pontos; apoio central vs teoria da metade.
+E2E real com a nuvem densa da Fase 1a (74/475 nós eliminados pelo contorno,
+f1 41,1 → 74,7 Hz). GUI: combo critério + checkbox "usar contorno da nuvem".
 
 ---
 

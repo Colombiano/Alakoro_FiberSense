@@ -20,7 +20,7 @@ Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS ou COLMAP+OpenMVS→m
 → ortofoto/nuvem → detecção + térmica + regiões OSP → criticidade → rota 2D
 ou 3D → GeoJSON + cenário Lua MSE**, com editor Qt, picking 3D e OSP modal.
 
-**Suíte de testes:** 1257 passed / 10 skipped (10 skips = protobuf indisponível
+**Suíte de testes:** 1272 passed / 10 skipped (10 skips = protobuf indisponível
 no build local + docker/colmap presentes + PDAL não instalado + cenário "sem
 GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 
@@ -120,6 +120,18 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
    da Fase 1a), pirâmide 21 MPix em 1,5 s, 16 tiles visíveis no canto
    (`/var/tmp/fase4_e2e/`).
    - **Suíte:** 1231/10 → **1257 passed / 10 skipped**.
+8. **Fase 5 (itens 1–3) — evoluções da FEA modal** (mesma madrugada):
+   `ConfigModalPlaca.mascara_dominio` (domínio não retangular: nós fora
+   eliminados; `mascara_dominio_da_valida` reamostra a 'valida' da projeção
+   da nuvem), `criterio="curvatura"` (EffI sobre ‖κx‖ — observável DAS puro;
+   pontos saem dos antinós para regiões de maior curvatura) e
+   `mascara_apoio` (BC de contato por linha de apoio; apoio central confere
+   com a teoria de duas placas a/2×b < 15%). GUI: combo critério + checkbox
+   "usar contorno da nuvem". Item 4 (solvers externos) PENDENTE no plano.
+   +15 testes. **Validação E2E real:** nuvem densa da Fase 1a — 74/475 nós
+   eliminados pelo contorno real, f1 41,1 → 74,7 Hz, pontos deslocamento ≠
+   curvatura (`/var/tmp/fase5_e2e/`).
+   - **Suíte:** 1257/10 → **1272 passed / 10 skipped**.
 
 ## 3. Estado do ambiente (máquina do usuário) — herda 2026-12-28
 
@@ -177,11 +189,10 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 ## 5. Ao retornar: frentes restantes
 
 1. **Plano de pendências (`docs/plano_implementacao_pendencias.md`):**
-   Fases 1a, 1b, 2, 3 e 4 concluídas — a próxima da fila é a **Fase 5
-   (Evoluções da FEA modal, M/G)**: geometria não retangular (extrusão da
-   malha OpenMVS), EffI sobre curvatura (observável DAS), BC de contato real,
-   solvers externos como extras. Depois Fases 6–13 conforme o plano
-   (14–16 opcionais).
+   Fases 1a, 1b, 2, 3, 4 e **5 (itens 1–3)** concluídas — dentro da Fase 5
+   resta só o **item 4 (solvers externos Code_Aster/CalculiX como extras,
+   G)**. Próxima da fila: **Fase 6 (GPU, P)** — ODM com `--gpus all` +
+   COLMAP CUDA. Depois Fases 7–13 conforme o plano (14–16 opcionais).
 2. **Etapas futuras da linha modal** (conforme 2026-12-28): geometria não
    retangular/extrusão da malha OpenMVS; EffI sobre curvatura (observável DAS
    direto); solvers externos (Code_Aster/CalculiX) como extras.
