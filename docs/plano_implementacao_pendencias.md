@@ -238,18 +238,28 @@ f1 41,1 → 74,7 Hz). GUI: combo critério + checkbox "usar contorno da nuvem".
 
 ---
 
-## Fase 6 — GPU (P)
+## Fase 6 — GPU (P) — ✅ CONCLUÍDA em 2026-12-29
 
 **Contexto:** RTX 4050 Laptop parada; COLMAP é CPU-only e ODM roda sem GPU.
 
 **Passos:**
-1. `nvidia-container-toolkit` → ODM com `--gpus all` (flag `usar_gpu` já
-   existe em `ConfigFotogrametria`).
-2. COLMAP com CUDA: o apt do Debian é CPU-only; opções: build do COLMAP com
-   CUDA (M) ou paciência com CPU (já é rápido em 16 cores para datasets de
-   fachada).
-3. Validar com o dataset sintético e medir speedup; documentar no estado de
-   sessão.
+1. ~~`nvidia-container-toolkit` → ODM com `--gpus all` (flag `usar_gpu` já
+   existe em `ConfigFotogrametria`).~~ ✅ (toolkit 1.20.3 do repo NVIDIA —
+   o trixie não o empacota; `signed-by=` obrigatório no `.list` do repo;
+   runtime `nvidia` registrado e `docker run --gpus all` validado; teste do
+   flag no runner, commit `d683c66`)
+2. ~~COLMAP com CUDA: build do COLMAP com CUDA (o apt do Debian é
+   CPU-only).~~ ✅ build 3.10 com `-DCUDA_ENABLED=ON -DCMAKE_CUDA_ARCHITECTURES=89`
+   (`GUI_ENABLED=OFF`); binário instalado como `colmap-cuda` e preferido por
+   `escolhe_binario_colmap()`; **quirks do build no estado de sessão** (nvcc
+   12.4 só aceita gcc≤13; OOM do cc1plus com -j12 concorrendo com a suíte;
+   repo NVIDIA sem signed-by é rejeitado).
+3. ~~Validar com o dataset sintético e medir speedup; documentar no estado
+   de sessão.~~ ✅ benchmark C++20 + Lua (`benchmark_fotogrametria.py`,
+   `examples/benchmark_fotogrametria.lua`, `benchmark.hpp`); speedup medido
+   em E2E — ver `docs/estado_sessao_2026-12-29.md`.
+
+**Código:** `d683c66` (itens 1 e 3) + `6701488` (item 2).
 
 ---
 

@@ -20,7 +20,7 @@ Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS ou COLMAP+OpenMVS→m
 → ortofoto/nuvem → detecção + térmica + regiões OSP → criticidade → rota 2D
 ou 3D → GeoJSON + cenário Lua MSE**, com editor Qt, picking 3D e OSP modal.
 
-**Suíte de testes:** 1272 passed / 10 skipped (10 skips = protobuf indisponível
+**Suíte de testes:** 1298 passed / 10 skipped (10 skips = protobuf indisponível
 no build local + docker/colmap presentes + PDAL não instalado + cenário "sem
 GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 
@@ -132,6 +132,20 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
    eliminados pelo contorno real, f1 41,1 → 74,7 Hz, pontos deslocamento ≠
    curvatura (`/var/tmp/fase5_e2e/`).
    - **Suíte:** 1257/10 → **1272 passed / 10 skipped**.
+9. **Fase 6 — GPU completa** (mesma madrugada): **(item 1)** nvidia-
+   container-toolkit 1.20.3 (repo NVIDIA) + runtime `nvidia` no Docker +
+   `docker run --gpus all` validado; **(item 2)** build COLMAP 3.10-dev com
+   CUDA (sm_89) instalado em `/usr/local/colmap-cuda/bin/colmap` (fora do
+   PATH), preferido pelo runner — speedup real: **6,1× na extração SIFT**
+   (4,45→0,73 s) e **~1,2–1,3× no pipeline completo** (SfM/BA dominam no
+   dataset pequeno); **(item 3)** cronômetro C++20 move-only
+   (`benchmark.hpp`, unidades por `std::ratio`), config Lua do benchmark e
+   módulo `benchmark_fotogrametria.py`. **Acidente recuperado (quirk 18):**
+   `apt-get install nvidia-cuda-toolkit` removeu 3 pacotes do driver
+   (580.65.06, inexistentes nos repos) — contornado com o driver .run
+   580.76.05; regra: nunca apt em pacotes nvidia nesta máquina.
+   +23 testes. Artefatos em `/var/tmp/fase6_e2e/`.
+   - **Suíte:** 1272/10 → **1295+ passed / 10 skipped** (ver relatório).
 
 ## 3. Estado do ambiente (máquina do usuário) — herda 2026-12-28
 
@@ -185,14 +199,51 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
     (não compõe o backbuffer). Para capturar a vista 3D: dock flutuante com
     altura real (`setFloating(True)` + `resize()`) + esperar o paint
     (quirk 8) + `grabFramebuffer()`.
+17. **(novo, 2026-12-29, Fase 6)** Build do COLMAP com CUDA no Debian 13:
+    (1) `nvidia-container-toolkit` não é empacotado no trixie — instalar do
+    repo da NVIDIA (`nvidia.github.io/libnvidia-container`); o `.list` do
+    repo PRECISA de `[signed-by=/usr/share/keyrings/nvidia-container-
+    toolkit-keyring.gpg]`, senão o apt rejeita por assinatura; (2) nvcc
+    12.4 (apt) não suporta gcc-14 como host (`-allow-unsupported-compiler`
+    não basta — os headers C++23 do gcc-14 quebram o cudafe++) nem linka
+    contra o Boost do Debian (compilado com gcc-14, exige
+    `__cxa_call_terminate@CXXABI_1.3.15`): a combinação que funciona é
+    **C++ com g++-14 + `CMAKE_CUDA_HOST_COMPILER=g++-13` +
+    `-static-libstdc++` no link**; (3) `cc1plus` do COLMAP usa ~1,5 GB —
+    com 7 GB de RAM, `-j12`/`‑j4` com a suíte de testes rodando mata o
+    compilador (OOM "Morto signal") — use `-j3` sem concorrência; (4) tag
+    do COLMAP no GitHub é `3.10` (não `3.10.0`); (5) heurística de detecção
+    de build CUDA por strings "CUDA" dá FALSO POSITIVO no binário CPU do
+    apt (libicu) — usar `ldd | grep libcudart`; (6) build CUDA vai em
+    `/usr/local/colmap-cuda/bin/colmap` (FORA do PATH, convivendo com o
+    `colmap` CPU do apt) — o runner o prefere via `escolhe_binario_colmap()`.
+18. **(CRÍTICO, acidente recuperado, 2026-12-29)** `apt-get install
+    nvidia-cuda-toolkit` no trixie REMOVE pacotes do driver (o metapacote
+    `nvidia-cuda-toolkit` conflita com `nvidia-open`/`nvidia-driver-cuda`
+    580.65.06 — versões que não existem mais nos repos). Perdeu-se
+    `/usr/bin/nvidia-smi` e 3 pacotes do driver. **Recuperação:** o driver
+    real é um install `.run` 580.76.05 (módulo do kernel carregado,
+    `libcuda.so.580.76.05`, libnvidia-ml/opencl presentes) — compute CUDA e
+    Docker GPU seguiram funcionando sem os pacotes apt. **Regra para sempre
+    nesta máquina:** NUNCA rodar apt install/remove em pacotes
+    nvidia/driver/libcuda — antes de qualquer apt que possa tocá-los, rodar
+    `apt-get install -s <pacote>` e inspecionar se a resolução remove algo
+    nvidia; se sim, PARAR.
+    "Framebuffer incomplete attachment / Failed to create wrapper texture"
+    quando o dock 3D está esmagado (altura ≈ 0 — FBO inválido); além disso
+    `QWidget.grab()` da janela renderiza a área de `QOpenGLWidget` PRETA
+    (não compõe o backbuffer). Para capturar a vista 3D: dock flutuante com
+    altura real (`setFloating(True)` + `resize()`) + esperar o paint
+    (quirk 8) + `grabFramebuffer()`.
 
 ## 5. Ao retornar: frentes restantes
 
 1. **Plano de pendências (`docs/plano_implementacao_pendencias.md`):**
-   Fases 1a, 1b, 2, 3, 4 e **5 (itens 1–3)** concluídas — dentro da Fase 5
-   resta só o **item 4 (solvers externos Code_Aster/CalculiX como extras,
-   G)**. Próxima da fila: **Fase 6 (GPU, P)** — ODM com `--gpus all` +
-   COLMAP CUDA. Depois Fases 7–13 conforme o plano (14–16 opcionais).
+   Fases 1a, 1b, 2, 3, 4, 5 (itens 1–3) e **6 (GPU completa)** concluídas —
+   restam no plano: item 4 da Fase 5 (solvers externos) e as Fases 7–13
+   (7 inversão térmica DTS, G, é a próxima da fila; 8 geomecânica; 9 FIP;
+   10 ML físico-guidado; 11 notebooks; 12 CI/CD; 13 validação de campo;
+   14–16 opcionais).
 2. **Etapas futuras da linha modal** (conforme 2026-12-28): geometria não
    retangular/extrusão da malha OpenMVS; EffI sobre curvatura (observável DAS
    direto); solvers externos (Code_Aster/CalculiX) como extras.
