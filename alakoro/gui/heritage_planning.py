@@ -40,6 +40,8 @@ try:
         QMainWindow,
         QMessageBox,
         QProgressDialog,
+        QPushButton,
+        QSpinBox,
         QToolBar,
         QVBoxLayout,
         QWidget,
@@ -60,6 +62,11 @@ from ..heritage.fotogrametria import (
     valida_fotos,
 )
 from ..heritage.io_ortofoto import carrega_ortofoto
+from ..heritage.modal import (
+    CATÁLOGO_MECÂNICO,
+    analise_modal_fachada,
+    mascara_regioes_prioritarias,
+)
 from ..heritage.mse_integracao import gera_cenario_lua, rota_para_geometria
 from ..heritage.nuvem import (
     ajusta_plano,
@@ -328,6 +335,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
     # Geração de ortofoto a partir de fotos (fotogrametria ODM/COLMAP):
     geracao_ortofoto_progresso = Signal(float, str)  # (fração 0..1, mensagem PT)
     geracao_ortofoto_concluida = Signal(object)      # dict de `gera_ortofoto`
+    # Análise modal (OSP): dict de `analise_modal_fachada`
+    modal_concluido = Signal(object)
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -354,6 +363,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._origem_3d: Optional[np.ndarray] = None
         self._destino_3d: Optional[np.ndarray] = None
         self._camera_3d_enquadrada = False
+        # Extensão 3D/OSP modal (pontos ótimos → regiões prioritárias):
+        self._pontos_modal_uv: Optional[np.ndarray] = None
+        self._resultado_modal: Optional[Dict[str, Any]] = None
+        self._regioes_prioritarias: Optional[np.ndarray] = None
         self._ocupado = False
         self._em_atualizacao = False  # guard contra cascata de spins
 
@@ -400,6 +413,12 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._view._curva_rota.setZValue(20)
         self._view._marcador_origem.setZValue(21)
         self._view._marcador_destino.setZValue(21)
+        # Pontos ótimos do OSP modal (scatter azul em cima de tudo):
+        self._marcadores_modal_2d = pg.ScatterPlotItem(
+            pen=None, symbol="x", size=12, brush=pg.mkBrush(60, 120, 255)
+        )
+        self._marcadores_modal_2d.setZValue(22)
+        canvas.addItem(self._marcadores_modal_2d)
 
         self._view.celula_clicada.connect(self._ao_clique_celula)
         proxy = pg.SignalProxy(
@@ -507,6 +526,75 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self.tabifyDockWidget(self._dock_params, self._dock_camadas)
         self._dock_params.raise_()
 
+        # Dock modal/OSP (Fase 1b): pontos ótimos de sensores via FEA modal.
+        painel_modal = QWidget()
+        forma_modal = QVBoxLayout(painel_modal)
+        forma_modal.setContentsMargins(8, 8, 8, 8)
+
+        grupo_dim = QGroupBox("📐 Fachada / Façade")
+        form_dim = QFormLayout(grupo_dim)
+        self._spin_modal_largura = self._criar_spin(8.0, 0.1, 10000.0, 2, " m")
+        self._spin_modal_altura = self._criar_spin(6.0, 0.1, 10000.0, 2, " m")
+        self._spin_modal_largura.setToolTip(
+            "Extensões u/v usadas SÓ quando não há ortofoto/nuvem carregada "
+            "(senão vêm da transformação da cena) / u/v extents used ONLY "
+            "when no orthophoto/cloud is loaded"
+        )
+        form_dim.addRow("largura_u / width [m]:", self._spin_modal_largura)
+        form_dim.addRow("altura_v / height [m]:", self._spin_modal_altura)
+        forma_modal.addWidget(grupo_dim)
+
+        grupo_placa = QGroupBox("🧱 Placa / Plate")
+        form_placa = QFormLayout(grupo_placa)
+        self._spin_modal_espessura = self._criar_spin(0.4, 0.01, 10.0, 2, " m")
+        self._combo_modal_material = QComboBox()
+        self._combo_modal_material.addItems(sorted(CATÁLOGO_MECÂNICO))
+        self._combo_modal_material.setCurrentText("tijolo")
+        self._combo_modal_apoios = QComboBox()
+        self._combo_modal_apoios.addItems(["simples", "engastado"])
+        self._spin_modal_n_sensores = self._criar_spin_int(8, 1, 500)
+        self._spin_modal_n_modos = self._criar_spin_int(6, 1, 100)
+        self._spin_modal_n_modos.setToolTip(
+            "Nº de modos alvo do autoproblema (<= nº de pontos) / Number of "
+            "target modes (<= number of points)"
+        )
+        self._spin_modal_gauge = self._criar_spin(10.0, 0.0, 1000.0, 2, " m")
+        self._spin_modal_gauge.setToolTip(
+            "Gauge length do DAS/DSS (0 desativa a detectabilidade) / DAS/DSS "
+            "gauge length (0 disables detectability)"
+        )
+        self._spin_modal_raio = self._criar_spin(0.5, 0.01, 100.0, 2, " m")
+        self._spin_modal_raio.setToolTip(
+            "Raio de influência de cada ponto ao virar região prioritária / "
+            "Influence radius when applying as priority region"
+        )
+        form_placa.addRow("espessura / thickness:", self._spin_modal_espessura)
+        form_placa.addRow("material:", self._combo_modal_material)
+        form_placa.addRow("apoios / supports:", self._combo_modal_apoios)
+        form_placa.addRow("nº pontos / points:", self._spin_modal_n_sensores)
+        form_placa.addRow("nº modos / modes:", self._spin_modal_n_modos)
+        form_placa.addRow("gauge_length:", self._spin_modal_gauge)
+        form_placa.addRow("raio_região / region radius:", self._spin_modal_raio)
+        forma_modal.addWidget(grupo_placa)
+
+        self._botao_calcular_modal = QPushButton("🧮 Calcular pontos ótimos / Calculate optimal points")
+        self._botao_aplicar_modal = QPushButton("✅ Aplicar como regiões prioritárias / Apply as priority regions")
+        self._botao_aplicar_modal.setEnabled(False)
+        self._botao_calcular_modal.clicked.connect(self._ao_clicar_calcular_modal)
+        self._botao_aplicar_modal.clicked.connect(self._ao_aplicar_regioes_modal)
+        forma_modal.addWidget(self._botao_calcular_modal)
+        forma_modal.addWidget(self._botao_aplicar_modal)
+        self._rotulo_modal = QLabel("Pontos / Points: —")
+        self._rotulo_modal.setWordWrap(True)
+        forma_modal.addWidget(self._rotulo_modal)
+        forma_modal.addStretch(1)
+
+        self._dock_modal = QDockWidget("🧊 Modal/OSP", self)
+        self._dock_modal.setWidget(painel_modal)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._dock_modal)
+        self.tabifyDockWidget(self._dock_params, self._dock_modal)
+        self._dock_params.raise_()
+
         # Vista 3D (extra heritage3d/PyOpenGL) — ausente: degradação graciosa.
         self._dock_3d: Optional[QDockWidget] = None
         if HAS_GL:
@@ -520,10 +608,14 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 self._destino_gl = GLScatterPlotItem(
                     size=14, color=(1.0, 0.24, 0.24, 1.0), pxMode=True
                 )
+                self._pontos_modal_gl = GLScatterPlotItem(
+                    size=10, color=(0.24, 0.47, 1.0, 1.0), pxMode=True
+                )
                 self._view_3d.addItem(self._nuvem_gl)
                 self._view_3d.addItem(self._rota_gl)
                 self._view_3d.addItem(self._origem_gl)
                 self._view_3d.addItem(self._destino_gl)
+                self._view_3d.addItem(self._pontos_modal_gl)
                 self._view_3d.ponto_escolhido.connect(self._ao_ponto_3d_escolhido)
                 dock_3d = QDockWidget("🧊 Vista 3D / 3D view", self)
                 dock_3d.setWidget(self._view_3d)
@@ -532,6 +624,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 self._dock_3d = dock_3d
             except Exception:  # GL não inicializou (driver/offscreen)
                 self._view_3d = None
+                self._pontos_modal_gl = None
 
     def _montar_toolbar(self) -> None:
         toolbar = QToolBar("Heritage", self)
@@ -599,6 +692,14 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             spin.setSuffix(sufixo)
         return spin
 
+    def _criar_spin_int(
+        self, valor: int, minimo: int, maximo: int
+    ) -> QSpinBox:
+        spin = QSpinBox()
+        spin.setRange(minimo, maximo)
+        spin.setValue(valor)
+        return spin
+
     # ── Configurações atuais (spins → dataclasses) ──────────────────────────
 
     def _config_planejamento(self) -> ConfigPlanejamentoHeranca:
@@ -663,6 +764,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._plano = None
         self._origem = None
         self._destino = None
+        self._limpar_resultado_modal()
+        self._atualizar_campos_modal()
 
         self._em_atualizacao = True
         self._spin_gsd.setValue(self._gsd)
@@ -1085,6 +1188,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._origem_3d = None
         self._destino_3d = None
         self._camera_3d_enquadrada = False
+        self._limpar_resultado_modal()
+        self._atualizar_campos_modal()
 
         profundidade_img = imagem["profundidade"]
         pmin = float(np.nanmin(profundidade_img))
@@ -1264,8 +1369,23 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 if self._destino_3d is not None
                 else np.empty((0, 3))
             )
+            if self._pontos_modal_gl is not None:
+                self._pontos_modal_gl.setData(pos=self._pontos_modal_3d())
         except Exception:
             pass  # falha de renderização (offscreen/driver): degradação silenciosa
+
+    def _pontos_modal_3d(self) -> np.ndarray:
+        """Pontos ótimos do OSP modal "colados" na superfície 3D (vazio se s/nuvem)."""
+        if (
+            self._pontos_modal_uv is None
+            or self._nuvem is None
+            or self._uv_nuvem is None
+        ):
+            return np.empty((0, 3))
+        try:
+            return cola_na_superficie(self._pontos_modal_uv, self._nuvem, self._uv_nuvem)
+        except Exception:  # noqa: BLE001 - degradação: sem marcadores 3D
+            return np.empty((0, 3))
 
     # ── Overlays ────────────────────────────────────────────────────────────
 
@@ -1293,6 +1413,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         }
         if self._anomalia is not None:
             kwargs["anomalia_termal"] = self._anomalia
+        if self._regioes_prioritarias is not None:
+            kwargs["regioes_prioritarias"] = self._regioes_prioritarias
         self._criticidade = combina_criticidade(pesos=self._pesos_criticidade(), **kwargs)
         self._view.definir_criticidade(self._criticidade, passo_m=self._gsd)
 
@@ -1306,6 +1428,187 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._rotulo_detecao.setText(
             f"Fissuras / Cracks: {float(resultado['comprimento_total_m']):.2f} m | "
             f"largura média / mean width: {texto_largura}"
+        )
+
+    # ── Modal/OSP: pontos ótimos → regiões prioritárias (Fase 1b) ───────────
+
+    def _transformacao_atual(self) -> Optional[Dict[str, Any]]:
+        """`transformacao` pixel ↔ uv [m] da cena carregada (nuvem → ortofoto).
+
+        Returns
+        -------
+        dict | None
+            ``umin``/``vmin``/``resolucao_m_px`` (+ ``n_linhas``/``n_colunas``
+            para a ortofoto 2D) ou None se nenhuma cena estiver aberta.
+        """
+        if self._imagem_nuvem is not None:
+            transf = dict(self._imagem_nuvem["transformacao"])
+            transf["n_linhas"], transf["n_colunas"] = np.asarray(
+                self._imagem_nuvem["profundidade"]
+            ).shape
+            return transf
+        if self._cinza is not None and self._gsd is not None:
+            linhas, colunas = self._cinza.shape
+            return {
+                "umin": 0.0,
+                "vmin": 0.0,
+                "resolucao_m_px": float(self._gsd),
+                "n_linhas": linhas,
+                "n_colunas": colunas,
+            }
+        return None
+
+    def _extensoes_fachada_m(self) -> Tuple[float, float]:
+        """Extensões u/v da fachada [m] (transformação da cena ou spins do painel).
+
+        Returns
+        -------
+        (float, float)
+            ``(largura_u, altura_v)`` [m]. Com nuvem/ortofoto carregada vêm da
+            transformação da cena; caso contrário dos spins do painel Modal.
+        """
+        transf = self._transformacao_atual()
+        if transf is not None:
+            res = float(transf["resolucao_m_px"])
+            return float(transf["n_colunas"]) * res, float(transf["n_linhas"]) * res
+        return (
+            float(self._spin_modal_largura.value()),
+            float(self._spin_modal_altura.value()),
+        )
+
+    def _atualizar_campos_modal(self) -> None:
+        """Habilita os spins de dimensão só quando não há cena carregada."""
+        tem_cena = self._transformacao_atual() is not None
+        self._spin_modal_largura.setEnabled(not tem_cena)
+        self._spin_modal_altura.setEnabled(not tem_cena)
+
+    def _limpar_resultado_modal(self) -> None:
+        """Descarta pontos/máscara do OSP modal (nova cena carregada)."""
+        self._pontos_modal_uv = None
+        self._resultado_modal = None
+        self._regioes_prioritarias = None
+        self._botao_aplicar_modal.setEnabled(False)
+        self._rotulo_modal.setText("Pontos / Points: —")
+        self._marcadores_modal_2d.setData([], [])
+        self._atualizar_vista_3d()
+
+    def _ao_clicar_calcular_modal(self) -> Optional[QThread]:
+        """Roda `analise_modal_fachada` em thread de trabalho (não trava a UI)."""
+        largura, altura = self._extensoes_fachada_m()
+        if not np.isfinite(largura) or largura <= 0 or not np.isfinite(altura) or altura <= 0:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Dimensões da fachada inválidas (u/v devem ser > 0) / "
+                "Invalid façade dimensions (u/v must be > 0)",
+            )
+            return None
+        kwargs = dict(
+            largura_m=float(largura),
+            altura_m=float(altura),
+            espessura_m=self._spin_modal_espessura.value(),
+            material=self._combo_modal_material.currentText(),
+            apoios=self._combo_modal_apoios.currentText(),
+            n_sensores=int(self._spin_modal_n_sensores.value()),
+            n_modos=int(self._spin_modal_n_modos.value()),
+            gauge_length_m=self._spin_modal_gauge.value(),
+        )
+        thread = self._iniciar_worker(
+            tarefa=lambda: analise_modal_fachada(**kwargs),
+            ao_finalizar=self._ao_modal_concluido,
+            titulo_progresso="Calculando pontos ótimos (modal/OSP) / "
+                             "Computing optimal points...",
+            titulo_erro="Falha na análise modal",
+            mostrar_progresso=True,
+        )
+        if thread is not None:
+            self._botao_calcular_modal.setEnabled(False)
+            self._worker.erro.connect(
+                lambda *_args: self._botao_calcular_modal.setEnabled(True)
+            )
+        return thread
+
+    def _ao_modal_concluido(self, resultado: Dict[str, Any]) -> None:
+        """Exibe os pontos ótimos (overlay 2D + marcadores 3D) e habilita 'Aplicar'."""
+        self._botao_calcular_modal.setEnabled(True)
+        self._resultado_modal = resultado
+        pontos = np.asarray(resultado["pontos_otimos_xy"], dtype=float)
+        self._pontos_modal_uv = pontos
+        self._botao_aplicar_modal.setEnabled(True)
+        freq = np.asarray(resultado["frequencias_hz"], dtype=float)
+        primeira = f"{float(freq[0]):.2f} Hz" if freq.size else "—"
+        self._rotulo_modal.setText(
+            f"Pontos / Points: {len(pontos)} | 1º modo / 1st mode: {primeira}"
+        )
+        self._atualizar_overlay_modal_2d()
+        self._atualizar_vista_3d()
+        self.statusBar().showMessage(
+            f"OSP modal: {len(pontos)} pontos ótimos / optimal points calculados"
+        )
+        self.modal_concluido.emit(resultado)
+
+    def _atualizar_overlay_modal_2d(self) -> None:
+        """Sobrepõe os pontos ótimos no canvas 2D (scatter azul)."""
+        transf = self._transformacao_atual()
+        if self._pontos_modal_uv is None or transf is None:
+            self._marcadores_modal_2d.setData([], [])
+            return
+        res = float(transf["resolucao_m_px"])
+        umin = float(transf["umin"])
+        vmin = float(transf["vmin"])
+        cols = (self._pontos_modal_uv[:, 0] - umin) / res - 0.5
+        lins = (self._pontos_modal_uv[:, 1] - vmin) / res - 0.5
+        self._marcadores_modal_2d.setData(cols, lins)
+
+    def _ao_aplicar_regioes_modal(self) -> None:
+        """Rasteriza os pontos ótimos em máscara e recombina a criticidade.
+
+        Replaneja automaticamente se origem/destino já estiverem definidos
+        (mesmo padrão `_ao_mudar_pesos`).
+        """
+        if self._pontos_modal_uv is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Calcule os pontos ótimos antes de aplicar / "
+                "Compute the optimal points before applying",
+            )
+            return
+        if self._resultado_deteccao is None or self._gsd is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Detecte as fissuras antes de aplicar regiões prioritárias / "
+                "Detect cracks before applying priority regions",
+            )
+            return
+        transf = self._transformacao_atual()
+        if transf is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de aplicar / "
+                "Open an orthophoto or cloud before applying",
+            )
+            return
+        densidade = np.asarray(self._resultado_deteccao["densidade"])
+        try:
+            self._regioes_prioritarias = mascara_regioes_prioritarias(
+                self._pontos_modal_uv,
+                transf,
+                n_linhas=densidade.shape[0],
+                n_colunas=densidade.shape[1],
+                raio_m=self._spin_modal_raio.value(),
+            )
+        except (TypeError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error",
+                f"Falha ao rasterizar regiões prioritárias: {exc}",
+            )
+            return
+        self._atualizar_criticidade()
+        self._atualizar_overlays()
+        if self._origem is not None:
+            self._planejar(mostrar_progresso=False)
+        self.statusBar().showMessage(
+            f"Regiões prioritárias aplicadas / Priority regions applied: "
+            f"{int(self._regioes_prioritarias.sum())} células / cells"
         )
 
     # ── Interação (origem/destino por clique) ───────────────────────────────

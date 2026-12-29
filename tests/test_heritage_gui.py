@@ -369,3 +369,136 @@ def test_gerar_ortofoto_malha_erro_mostra_warning_pt(
     qtbot.waitUntil(lambda: len(avisos) > 0, timeout=15000)
     assert "Falha na geração da ortofoto" in avisos[0]
     assert "COLMAP" in avisos[0]
+
+
+# ─── Painel Modal/OSP (Fase 1b) ──────────────────────────────────────────────
+
+
+_PONTOS_MODAIS_FAKE = np.array(
+    [[0.4, 0.3], [0.8, 0.6], [1.2, 0.9], [0.6, 1.0]]
+)
+
+
+def _fake_analise_modal(pontos=None):
+    """Substituto de analise_modal_fachada: resposta mínima e determinística."""
+
+    def _fake(**kwargs):
+        _fake.chamadas.append(kwargs)
+        return {
+            "pontos_otimos_xy": (pontos if pontos is not None else _PONTOS_MODAIS_FAKE),
+            "frequencias_hz": np.array([12.6, 15.2, 21.0, 25.4]),
+            "pares_mn": [(1, 1), (2, 1), (1, 2), (2, 2)],
+            "mac": np.eye(4),
+            "detectabilidade_gauge": np.ones(4),
+            "modos": np.zeros((2, 2, 4)),
+            "coords_xy": np.zeros((2, 2, 2)),
+            "config": None,
+        }
+
+    _fake.chamadas = []
+    return _fake
+
+
+def test_modal_calcula_e_exibe_pontos(janela, ortofoto_caminho, qtbot, monkeypatch):
+    """'Calcular' roda a análise em worker e exibe pontos no overlay 2D."""
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    fake = _fake_analise_modal()
+    monkeypatch.setattr(
+        "alakoro.gui.heritage_planning.analise_modal_fachada", fake
+    )
+
+    with qtbot.waitSignal(janela.modal_concluido, timeout=15000):
+        assert janela._ao_clicar_calcular_modal() is not None
+
+    # dimensões u/v vieram da cena (160×120 px @ 0,01 m/px), não dos spins
+    assert fake.chamadas[0]["largura_m"] == pytest.approx(1.6)
+    assert fake.chamadas[0]["altura_m"] == pytest.approx(1.2)
+    assert fake.chamadas[0]["material"] == "tijolo"
+    # n_modos vem do painel (default da API, 10, excederia n_sensores=8)
+    assert fake.chamadas[0]["n_modos"] == 6
+    assert janela._pontos_modal_uv is not None
+    assert len(janela._marcadores_modal_2d.points()) == len(_PONTOS_MODAIS_FAKE)
+    # pontos dentro do domínio u/v da fachada [m]
+    u, v = janela._pontos_modal_uv[:, 0], janela._pontos_modal_uv[:, 1]
+    assert (u >= 0).all() and (u <= 1.6).all()
+    assert (v >= 0).all() and (v <= 1.2).all()
+    assert janela._botao_aplicar_modal.isEnabled()
+    assert "12.60" in janela._rotulo_modal.text()
+
+
+def test_modal_aplicar_recombina_criticidade_e_replaneja(
+    janela, ortofoto_caminho, qtbot, monkeypatch
+):
+    """'Aplicar' vira máscara de regiões, recombina a criticidade e replaneja."""
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    _detectar(janela, qtbot)
+    monkeypatch.setattr(
+        "alakoro.gui.heritage_planning.analise_modal_fachada",
+        _fake_analise_modal(),
+    )
+    with qtbot.waitSignal(janela.modal_concluido, timeout=15000):
+        janela._ao_clicar_calcular_modal()
+
+    criticidade_antes = janela._criticidade.copy()
+    _planejar(janela, qtbot)
+    plano_antes = janela._plano
+    janela._spin_modal_raio.setValue(0.25)
+
+    with qtbot.waitSignal(janela.planejamento_concluido, timeout=30000):
+        janela._ao_aplicar_regioes_modal()
+
+    assert janela._regioes_prioritarias is not None
+    assert janela._regioes_prioritarias.shape == criticidade_antes.shape
+    assert janela._regioes_prioritarias.any()
+    # criticidade recombina incluindo o peso das regiões prioritárias
+    assert not np.allclose(janela._criticidade, criticidade_antes)
+    # replanejamento automático disparou (novo planejamento, não o mesmo objeto)
+    assert janela._plano is not None and janela._plano is not plano_antes
+
+
+def test_modal_dimensoes_com_e_sem_cena(janela, ortofoto_caminho):
+    """Sem cena os spins alimentam u/v; com ortofoto vêm da transformação."""
+    assert janela._spin_modal_largura.isEnabled()
+    assert janela._extensoes_fachada_m() == (pytest.approx(8.0), pytest.approx(6.0))
+    janela._spin_modal_largura.setValue(12.0)
+    assert janela._extensoes_fachada_m()[0] == pytest.approx(12.0)
+
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    assert not janela._spin_modal_largura.isEnabled()
+    assert not janela._spin_modal_altura.isEnabled()
+    largura, altura = janela._extensoes_fachada_m()
+    assert largura == pytest.approx(160 * GSD)
+    assert altura == pytest.approx(120 * GSD)
+
+
+def test_modal_erro_analise_mostra_warning_pt(
+    janela, ortofoto_caminho, qtbot, monkeypatch
+):
+    """Falha da análise modal → QMessageBox.warning PT e botão reabilitado."""
+
+    def _falha(**kwargs):
+        raise ValueError("n_sensores deve ser >= n_modos (EffI preserva k modos)")
+
+    monkeypatch.setattr("alakoro.gui.heritage_planning.analise_modal_fachada", _falha)
+    avisos = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
+    )
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+
+    janela._ao_clicar_calcular_modal()
+    qtbot.waitUntil(lambda: len(avisos) > 0, timeout=15000)
+    assert "Falha na análise modal" in avisos[0]
+    assert "n_sensores" in avisos[0]
+    assert janela._botao_calcular_modal.isEnabled()
+
+
+def test_modal_aplicar_sem_pontos_nem_deteccao_avisa(janela, ortofoto_caminho, monkeypatch):
+    """'Aplicar' sem pontos calculados (e sem detecção) → avisos PT orientados."""
+    avisos = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
+    )
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    janela._ao_aplicar_regioes_modal()  # sem pontos
+    assert any("Calcule os pontos ótimos" in a for a in avisos)
