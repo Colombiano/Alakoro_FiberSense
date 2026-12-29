@@ -6,6 +6,10 @@ Parede plana texturizada (tijolos de tom aleatório + speckle de alto
 contraste) em z=0; 8 câmeras pinhole em arco à frente, centrados no **centro
 da parede** (4, 3) — o erro clássico é centrar as câmeras na origem do
 muro, e então cada foto sai metade vazia e o SfM registra só 3-4 imagens.
+Cada câmera **aponta para o centro da parede** (look-at): geometria
+convergente — com todas as câmeras sem rotação (raios paralelos, translação
+pura) o SfM degenera e o COLMAP triangula 0 pontos (validado em execução
+real em 2026-12-29).
 Renderização por interseção raio-plano + ruído gaussiano leve; textura rica
 é essencial (com textura pobre o SfM falha com ~20 matches/par).
 
@@ -65,13 +69,20 @@ def textura_parede(rng: np.random.Generator, px_por_m: int = 200) -> np.ndarray:
 
 
 def gera_fotos(diretorio: Path) -> list[Path]:
-    """Renderiza as 8 fotos no ``diretorio`` e retorna os caminhos."""
+    """Renderiza as 8 fotos no ``diretorio`` e retorna os caminhos.
+
+    Cada câmera aponta para o centro da parede (look-at) — sem essa rotação
+    (raios todos paralelos ao eixo z) o SfM degenera e o COLMAP triangula
+    0 pontos, mesmo com matches abundantes (validado em 2026-12-29).
+    """
     rng = np.random.default_rng(SEMENTE)
     textura = textura_parede(rng)
     th, tw = textura.shape
     diretorio.mkdir(parents=True, exist_ok=True)
 
-    # arco de câmeras em frente ao CENTRO da parede (4, 3)
+    # arco de câmeras em frente ao CENTRO da parede (4, 3), todas olhando
+    # para o alvo (4, 3, 0): base ortonormal (frente/direita/baixo) por câmera
+    alvo = np.array([LARGURA_M / 2, ALTURA_M / 2, 0.0])
     caminhos = []
     for i in range(N_FOTOS):
         t = i / (N_FOTOS - 1)
@@ -79,11 +90,22 @@ def gera_fotos(diretorio: Path) -> list[Path]:
         cy = ALTURA_M / 2 + (-1.2 + 2.4 * (i % 3) / 2 + rng.uniform(-0.15, 0.15))
         cz = 7.0 + 1.5 * np.sin(np.pi * t) + rng.uniform(-0.2, 0.2)
 
+        frente = alvo - np.array([cx, cy, cz])
+        frente /= np.linalg.norm(frente)
+        direita = np.cross(frente, [0.0, 1.0, 0.0])
+        direita /= np.linalg.norm(direita)
+        baixo = np.cross(direita, frente)
+
         u, v = np.meshgrid(np.arange(LARGURA_PX), np.arange(ALTURA_PX))
         x_n = (u - LARGURA_PX / 2) / FOCAL_PX
         y_n = (v - ALTURA_PX / 2) / FOCAL_PX
-        X = cx + x_n * cz  # pinhole olhando -z, sem rotação
-        Y = cy + y_n * cz
+        # raio no mundo: centro + s·direção, com s tal que z = 0 (plano do muro)
+        mx = frente[0] + x_n * direita[0] + y_n * baixo[0]
+        my = frente[1] + x_n * direita[1] + y_n * baixo[1]
+        mz = frente[2] + x_n * direita[2] + y_n * baixo[2]
+        s = -cz / np.where(np.abs(mz) < 1.0e-9, -1.0e-9, mz)
+        X = cx + s * mx
+        Y = cy + s * my
         dentro = (X >= 0) & (X < LARGURA_M) & (Y >= 0) & (Y < ALTURA_M)
         tx = (X / LARGURA_M * (tw - 1)).astype(np.float32)
         ty = ((1 - Y / ALTURA_M) * (th - 1)).astype(np.float32)

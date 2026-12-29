@@ -290,6 +290,28 @@ class TestIntegracaoFotogrametria:
         assert "--archive-type" in rec and rec[rec.index("--archive-type") + 1] == "2"
         assert "-p" in rec and rec[rec.index("-p") + 1].endswith("scene_dense.ply")
 
+    def test_comandos_colmap_mapper_modelo_unico(self, tmp_path):
+        """O mapper roda com multiple_models=0: sparse/0 é sempre o modelo
+        bem-sucedido (com múltiplos modelos o undistort podia consumir um
+        modelo degenerado e o InterfaceCOLMAP caía com bad_alloc — quirk
+        validado em execução real em 2026-12-29)."""
+        from alakoro.heritage.fotogrametria import (
+            ConfigFotogrametria,
+            comandos_colmap,
+        )
+
+        (tmp_path / "fotos").mkdir()
+        cfg = ConfigFotogrametria(
+            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida"
+        )
+        mapper = next(c for c in comandos_colmap(cfg) if c[:2] == ["colmap", "mapper"])
+        assert "--Mapper.multiple_models" in mapper
+        assert mapper[mapper.index("--Mapper.multiple_models") + 1] == "0"
+        undistort = next(
+            c for c in comandos_colmap(cfg) if c[:2] == ["colmap", "image_undistorter"]
+        )
+        assert str(tmp_path / "saida" / "colmap" / "sparse" / "0") in undistort
+
     def test_comandos_colmap_texturizar_desliga_seam_leveling(self, tmp_path):
         from alakoro.heritage.fotogrametria import (
             ConfigFotogrametria,

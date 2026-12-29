@@ -152,6 +152,15 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
     termina no ``ReconstructMesh`` (nuvem densa + malha PLY); o ``TextureMesh``
     só entra com ``cfg.texturizar=True``.
 
+    Quirk do COLMAP ≥ 3.9 (validado em execução real em 2026-12-29): com o
+    default ``Mapper.multiple_models=1``, o mapper grava vários modelos em
+    ``sparse/0..N`` quando há reinicializações, e o ``sparse/0`` — o único
+    consumido pelo undistort — pode sair degenerado (ex.: 4 imagens, 0 pontos
+    em cenas quase planares), derrubando o ``InterfaceCOLMAP`` com
+    ``std::bad_alloc``. Por isso o mapper roda com ``--Mapper.multiple_models
+    0``: reinicializações descartam o modelo ruim e o último bem-sucedido
+    permanece em ``sparse/0``.
+
     Quirks do OpenMVS v2.4.0 (validados em execução real — ver o doc mestre):
     o ``ReconstructMesh`` só grava o projeto ``scene_dense_mesh.mvs`` quando
     ``--archive-type != -1`` (ou o projeto de entrada não é INTERFACE), e com
@@ -178,7 +187,14 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
         ["colmap", "mapper",
          "--database_path", str(esparsa / "database.db"),
          "--image_path", str(fotos),
-         "--output_path", str(esparsa / "sparse")],
+         "--output_path", str(esparsa / "sparse"),
+         # Quirk validado em execução real (2026-12-29): com múltiplos
+         # modelos, o mapper grava sparse/0..N e o PRIMEIRO pode ser
+         # degenerado (poucas imagens, 0 pontos) — o undistort consome
+         # sparse/0 e o InterfaceCOLMAP segue adiante com nuvem vazia
+         # (bad_alloc). Modelo único: reinicializações descartam o modelo
+         # ruim e o último (bem-sucedido) permanece em sparse/0.
+         "--Mapper.multiple_models", "0"],
         ["colmap", "image_undistorter",
          "--image_path", str(fotos),
          "--input_path", str(esparsa / "sparse" / "0"),
@@ -425,7 +441,9 @@ def gera_ortofoto(
         "método 'odm' (ODM/OpenDroneMap); ou (2) rode a reconstrução com "
         "texturizar=True e projete a malha texturizada com "
         "gera_ortofoto_da_malha() — caminho sem Docker da extensão 3D "
-        "(scene_dense_mesh_texture.ply → ortofoto no plano PCA próprio)."
+        "(scene_dense_mesh_texture.ply → ortofoto no plano PCA próprio). "
+        "Na GUI do planejamento heritage, o caminho (2) já está integrado: "
+        "escolha o método 'malha' (ortofoto da malha, sem Docker)."
     )
 
 

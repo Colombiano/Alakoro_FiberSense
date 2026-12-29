@@ -14,6 +14,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -220,3 +221,151 @@ def test_menu_principal_abre_janela_heritage(qtbot):
     principal._open_heritage_planning()
     assert principal._heritage_window is not None
     assert principal._heritage_window.isVisible()
+
+
+# ─── Geração de ortofoto pelo método "malha" (ortofoto da malha, sem Docker) ──
+
+
+@pytest.fixture
+def fotos_dir(tmp_path):
+    """Diretório com o mínimo fotogramétrico: 3 fotos de extensões mistas."""
+    diretorio = tmp_path / "fotos"
+    diretorio.mkdir()
+    for nome in ("a.JPG", "b.png", "c.jpeg"):
+        (diretorio / nome).write_bytes(b"")
+    return diretorio
+
+
+def _exec_aceita_selecionando_malha(dialogo):
+    """`QDialog.exec` de teste: escolhe o método 'malha' e um GSD, e aceita."""
+    from PySide6.QtWidgets import QComboBox, QDoubleSpinBox
+
+    for combo in dialogo.findChildren(QComboBox):
+        textos = [combo.itemText(i) for i in range(combo.count())]
+        if "malha" in textos:
+            combo.setCurrentText("malha")
+    for spin in dialogo.findChildren(QDoubleSpinBox):
+        spin.setValue(0.015)
+    from PySide6.QtWidgets import QDialog
+
+    return QDialog.DialogCode.Accepted
+
+
+def test_dialogo_geracao_oferece_metodo_malha(janela, monkeypatch):
+    """O diálogo de geração expõe o método 'malha' e devolve as opções."""
+    from PySide6.QtWidgets import QDialog
+
+    monkeypatch.setattr(QDialog, "exec", _exec_aceita_selecionando_malha)
+    opcoes = janela._dialogo_opcoes_geracao("/tmp/fotos")
+    assert opcoes is not None
+    assert opcoes["metodo"] == "malha"
+    assert opcoes["gsd_alvo_m_px"] == pytest.approx(0.015)
+
+
+def _fakes_malha(monkeypatch, tmp_path, resolucoes, cfgs):
+    """Substitutos de gerar_reconstrucao_colmap/gera_ortofoto_da_malha p/ GUI."""
+
+    def _fake_reconstrucao(cfg, executar=True):
+        assert executar
+        assert cfg.texturizar, "o método malha deve texturizar a malha"
+        cfgs.append(cfg)
+
+    def _fake_malha(cfg, resolucao_m_px=0.02, progresso=None):
+        resolucoes.append(float(resolucao_m_px))
+        saida = Path(cfg.dir_saida) / "mvs"
+        saida.mkdir(parents=True, exist_ok=True)
+        ortofoto = saida / "ortofoto_da_malha.png"
+        Image.new("RGB", (24, 16), (220, 200, 180)).save(ortofoto)
+        if progresso is not None:
+            progresso(0.2, "carregando malha")
+            progresso(1.0, "ortofoto pronta")
+        return {
+            "caminho_ortofoto": ortofoto,
+            "gsd_m_px": float(resolucao_m_px),
+            "crs": None,
+            "metodo": "colmap-malha",
+            "transformacao": {
+                "umin": 0.0, "vmin": 0.0, "resolucao_m_px": float(resolucao_m_px)
+            },
+        }
+
+    monkeypatch.setattr(
+        "alakoro.gui.heritage_planning.gerar_reconstrucao_colmap", _fake_reconstrucao
+    )
+    monkeypatch.setattr(
+        "alakoro.gui.heritage_planning.gera_ortofoto_da_malha", _fake_malha
+    )
+
+
+def test_gerar_ortofoto_malha_carrega_na_janela(
+    janela, fotos_dir, tmp_path, qtbot, monkeypatch
+):
+    """Método malha: reconstrução texturizada → PNG projetado entra no canvas."""
+    resolucoes, cfgs = [], []
+    _fakes_malha(monkeypatch, tmp_path, resolucoes, cfgs)
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: avisos.append(a))
+
+    fracoes = []
+    janela.geracao_ortofoto_progresso.connect(
+        lambda fracao, msg: fracoes.append(fracao)
+    )
+    with qtbot.waitSignal(janela.geracao_ortofoto_concluida, timeout=15000):
+        thread = janela._gerar_ortofoto_das_fotos(
+            str(fotos_dir),
+            {
+                "metodo": "malha",
+                "gsd_alvo_m_px": 0.015,
+                "dir_saida": str(tmp_path / "saida"),
+            },
+        )
+        assert thread is not None
+
+    assert len(cfgs) == 1 and cfgs[0].texturizar
+    assert resolucoes == [pytest.approx(0.015)]
+    assert janela._cinza is not None  # mesmo caminho de _aplicar_ortofoto
+    assert janela._item_ortofoto.image is not None
+    assert janela._gsd == pytest.approx(0.015)
+    assert "0.0150" in janela._rotulo_gsd.text()
+    assert fracoes and fracoes[-1] == 1.0
+    assert avisos  # QMessageBox.information com método/fotos/GSD
+
+
+def test_gerar_ortofoto_malha_gsd_zero_usa_default(
+    janela, fotos_dir, tmp_path, qtbot, monkeypatch
+):
+    """GSD 0 (automático) no método malha → resolução default 0,02 m/px."""
+    resolucoes, cfgs = [], []
+    _fakes_malha(monkeypatch, tmp_path, resolucoes, cfgs)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+
+    with qtbot.waitSignal(janela.geracao_ortofoto_concluida, timeout=15000):
+        janela._gerar_ortofoto_das_fotos(
+            str(fotos_dir), {"metodo": "malha", "dir_saida": str(tmp_path / "saida")}
+        )
+    assert resolucoes == [pytest.approx(0.02)]
+    assert janela._gsd == pytest.approx(0.02)
+
+
+def test_gerar_ortofoto_malha_erro_mostra_warning_pt(
+    janela, fotos_dir, tmp_path, qtbot, monkeypatch
+):
+    """Executáveis externos ausentes (mockados) → aviso PT orientando instalação."""
+    from alakoro.heritage import fotogrametria
+
+    monkeypatch.setattr(
+        fotogrametria, "dependencias_disponiveis",
+        lambda: {"docker": False, "colmap": False, "openmvs": False},
+    )
+    avisos = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
+    )
+
+    janela._gerar_ortofoto_das_fotos(
+        str(fotos_dir),
+        {"metodo": "malha", "dir_saida": str(tmp_path / "saida")},
+    )
+    qtbot.waitUntil(lambda: len(avisos) > 0, timeout=15000)
+    assert "Falha na geração da ortofoto" in avisos[0]
+    assert "COLMAP" in avisos[0]

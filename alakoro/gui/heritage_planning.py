@@ -52,7 +52,13 @@ except ImportError as exc:  # pragma: no cover - depende do ambiente
 
 from ..heritage.criticidade import PesosCriticidade, combina_criticidade
 from ..heritage.deteccao import detecta_fissuras
-from ..heritage.fotogrametria import ConfigFotogrametria, gera_ortofoto
+from ..heritage.fotogrametria import (
+    ConfigFotogrametria,
+    gera_ortofoto,
+    gera_ortofoto_da_malha,
+    gerar_reconstrucao_colmap,
+    valida_fotos,
+)
 from ..heritage.io_ortofoto import carrega_ortofoto
 from ..heritage.mse_integracao import gera_cenario_lua, rota_para_geometria
 from ..heritage.nuvem import (
@@ -786,7 +792,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         -------
         dict | None
             Kwargs para :meth:`_gerar_ortofoto_das_fotos` (``gsd_alvo_m_px``
-            None quando 0 = automático), ou None se cancelado.
+            None quando 0 = automático), ou None se cancelado. O método
+            "malha" usa o GSD alvo como resolução da projeção ortográfica
+            (default 0,02 m/px quando 0 = automático).
         """
         dialogo = QDialog(self)
         dialogo.setWindowTitle("📷 Geração de ortofoto / Orthophoto generation")
@@ -797,7 +805,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
         spin_gsd = self._criar_spin(0.0, 0.0, 10.0, 4, " m/px")
         spin_gsd.setToolTip(
-            "0 = deixar o ODM decidir a resolução / 0 = let ODM pick the resolution"
+            "0 = automático: deixa o ODM decidir a resolução / let ODM pick; "
+            "no método 'malha' 0 usa 0,02 m/px / in the 'mesh' method 0 "
+            "uses 0.02 m/px"
         )
         forma.addRow("GSD alvo [m/px] (0 = automático):", spin_gsd)
 
@@ -810,10 +820,14 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         forma.addRow(check_gpu)
 
         combo_metodo = QComboBox()
-        combo_metodo.addItems(["auto", "odm", "colmap"])
+        combo_metodo.addItems(["auto", "odm", "colmap", "malha"])
         combo_metodo.setToolTip(
-            "auto = ODM (Docker) quando disponível, senão COLMAP+OpenMVS "
-            "(reconstrução densa, sem ortofoto — ver mensagem orientada)"
+            "auto = ODM (Docker) quando disponível, senão COLMAP+OpenMVS; "
+            "odm = OpenDroneMap via Docker; colmap = só reconstrução densa, "
+            "sem ortofoto (mensagem orientada ao final); malha = COLMAP+OpenMVS "
+            "texturizado + projeção ortográfica própria — ortofoto SEM Docker / "
+            "mesh = textured COLMAP+OpenMVS reconstruction + own orthographic "
+            "projection — orthophoto WITHOUT Docker"
         )
         forma.addRow("Método / Method:", combo_metodo)
 
@@ -839,7 +853,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
     ) -> Optional[QThread]:
         """Gera a ortofoto a partir de um diretório de fotos (worker em thread).
 
-        Roda :func:`alakoro.heritage.fotogrametria.gera_ortofoto` fora da
+        Roda :func:`alakoro.heritage.fotogrametria.gera_ortofoto` (ou, com
+        ``metodo="malha"``, :func:`~alakoro.heritage.fotogrametria.gerar_reconstrucao_colmap`
+        com texturização seguida de
+        :func:`~alakoro.heritage.fotogrametria.gera_ortofoto_da_malha`) fora da
         thread da UI, com progresso reportado por sinal (thread-safe) e erros
         exibidos em ``QMessageBox.warning`` (padrão `_ao_erro_worker`).
 
@@ -851,7 +868,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             Argumentos opcionais de ``ConfigFotogrametria``
             (``gsd_alvo_m_px``, ``qualidade``, ``usar_gpu``,
             ``sistema_referencia``, ``dir_saida``) mais ``metodo``
-            ("auto"/"odm"/"colmap"; padrão "auto").
+            ("auto"/"odm"/"colmap"/"malha"; padrão "auto"). No método "malha",
+            ``gsd_alvo_m_px`` (ou 0,02 m/px quando ausente/0) é a resolução
+            da projeção ortográfica da malha texturizada.
 
         Returns
         -------
@@ -862,6 +881,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         kwargs = dict(cfg_kwargs)
         metodo = kwargs.pop("metodo", "auto")
         saida = Path(kwargs.pop("dir_saida", dir_fotos.parent / f"{dir_fotos.name}_alakoro"))
+        if metodo == "malha":
+            kwargs["texturizar"] = True
         try:
             cfg = ConfigFotogrametria(dir_fotos=dir_fotos, dir_saida=saida, **kwargs)
         except (TypeError, ValueError) as exc:
@@ -880,10 +901,14 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._progresso_geracao.setValue(0)
         self._progresso_geracao.show()
 
-        def tarefa() -> Dict[str, Any]:
-            return gera_ortofoto(
-                cfg, metodo=metodo, progresso=self._emite_progresso_geracao
-            )
+        if metodo == "malha":
+            gsd = cfg.gsd_alvo_m_px if (cfg.gsd_alvo_m_px or 0.0) > 0 else 0.02
+            tarefa = self._tarefa_ortofoto_da_malha(cfg, gsd)
+        else:
+            def tarefa() -> Dict[str, Any]:
+                return gera_ortofoto(
+                    cfg, metodo=metodo, progresso=self._emite_progresso_geracao
+                )
 
         thread = self._iniciar_worker(
             tarefa=tarefa,
@@ -898,6 +923,53 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         # Garante o fechamento do progresso dedicado também no caminho de erro.
         self._worker.erro.connect(self._fechar_progresso_geracao)
         return thread
+
+    def _tarefa_ortofoto_da_malha(
+        self, cfg: ConfigFotogrametria, resolucao_m_px: float
+    ) -> Callable[[], Dict[str, Any]]:
+        """Monta a tarefa do método "malha": reconstrução texturizada → projeção.
+
+        Executa :func:`~alakoro.heritage.fotogrametria.gerar_reconstrucao_colmap`
+        com ``cfg.texturizar=True`` (COLMAP + OpenMVS, sem Docker) e projeta a
+        malha texturizada com
+        :func:`~alakoro.heritage.fotogrametria.gera_ortofoto_da_malha` na
+        resolução solicitada. O progresso da reconstrução ocupa [0, 0,7] e o
+        da projeção [0,7, 1,0] (frações emissão por sinal, thread-safe).
+
+        Parameters
+        ----------
+        cfg : ConfigFotogrametria
+            Configuração já com ``texturizar=True``.
+        resolucao_m_px : float
+            Resolução da ortofoto projetada [m/pixel] (> 0).
+
+        Returns
+        -------
+        callable
+            Tarefa sem argumentos, adequada ao `_WorkerHeritage`.
+        """
+
+        def tarefa() -> Dict[str, Any]:
+            n_fotos = len(valida_fotos(cfg.dir_fotos, cfg.sistema_referencia))
+            self._emite_progresso_geracao(
+                0.0, f"{n_fotos} fotos válidas — método MALHA (COLMAP+OpenMVS, sem Docker)"
+            )
+            gerar_reconstrucao_colmap(cfg, executar=True)
+            self._emite_progresso_geracao(
+                0.7, "Reconstrução densa concluída — projetando malha texturizada / "
+                "dense reconstruction done — projecting textured mesh"
+            )
+            resultado = gera_ortofoto_da_malha(
+                cfg,
+                resolucao_m_px=resolucao_m_px,
+                progresso=lambda fracao, mensagem: self._emite_progresso_geracao(
+                    0.7 + 0.3 * fracao, mensagem
+                ),
+            )
+            resultado["n_fotos"] = n_fotos
+            return resultado
+
+        return tarefa
 
     def _emite_progresso_geracao(self, fracao: float, mensagem: str) -> None:
         """Callback de progresso chamado na thread do worker (emite sinal)."""
