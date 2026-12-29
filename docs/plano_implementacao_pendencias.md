@@ -7,12 +7,14 @@
 primeiro `docs/estado_sessao_2026-12-29.md`** (quirks do ambiente e convenções)
 e este plano.
 
-**Estado atual da base:** suíte 1204 passed / 10 skipped; venv editável
+**Estado atual da base:** suíte 1231 passed / 10 skipped; venv editável
 (`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fases 1a
-(ortofoto da malha na GUI, commit `9f131d5`), **1b (OSP modal na GUI,
-`5acbf41`) e 2 (escrita georreferenciada GDAL)** **concluídas em 2026-12-29**
-(ver §1a/§1b/§2); as três frentes de retomada (4.1 picking 3D, 4.2 ortofoto
-da malha, 4.3 FEA modal) estão **concluídas e pushadas em `main`**.
+(ortofoto da malha na GUI, commit `9f131d5`), 1b (OSP modal na GUI,
+`5acbf41`), 2 (escrita georreferenciada GDAL, `89eec40`) e **3 (regiões
+desenhadas + mapa de materiais + classificação ML)** **concluídas em
+2026-12-29** (ver §1a/§1b/§2); as três frentes de retomada (4.1 picking 3D,
+4.2 ortofoto da malha, 4.3 FEA modal) estão **concluídas e pushadas em
+`main`**.
 
 **Legenda de esforço:** P = ~1 sessão (até 4 h), M = 2–5 sessões, G = semana+.
 
@@ -144,7 +146,7 @@ GeoPackage, guard sem GDAL, validações.
 
 ---
 
-## Fase 3 — Regiões prioritárias e mapa de materiais interativos (M; ML = G)
+## Fase 3 — Regiões prioritárias e mapa de materiais interativos (M; ML = G) — ✅ CONCLUÍDA em 2026-12-29
 
 **Contexto:** a máscara de regiões entra só via API em `combina_criticidade`
 e o mapa de material em `rota_para_geometria`; classificação automática
@@ -152,19 +154,29 @@ alvenaria-vs-madeira é aberta (Feng et al. 2026 alertam para falsos positivos
 de textura/juntas/veios — semântica honesta necessária).
 
 **Passos:**
-1. Ferramenta de desenho na GUI: polígono/lasso no canvas 2D
+1. ~~Ferramenta de desenho na GUI: polígono/lasso no canvas 2D
    (`pyqtgraph` ROI) → rasteriza em máscara 0/1 → `regioes_prioritarias`.
-   Múltiplas regiões com pesos (0.5/1.0/2.0).
-2. Mapa de material: paint brush que pinta células com material do catálogo
+   Múltiplas regiões com pesos (0.5/1.0/2.0).~~ ✅ (cliques no canvas +
+   ray casting em `alakoro/heritage/regioes.py`; pesos normalizados peso/2;
+   **coexistem com as regiões do OSP modal** — soma com clip e replaneja)
+2. ~~Mapa de material: paint brush que pinta células com material do catálogo
    (`alakoro/mse/materials.py`) → usado em `rota_para_geometria` e no
-   `GeometriaEstrutura.material_em`.
-3. (G, pesquisa) Classificação automática: features de textura (GLCM/LBP via
-   OpenCV já dependente do extra `heritage`) + regras conservadoras com
-   confiança e aviso de falso positivo — **não** promover a automática sem
-   revisão do usuário (documentar limitação).
+   `GeometriaEstrutura.material_em`.~~ ✅ (brush com raio [m] + overlay RGBA;
+   entra em `rota_para_geometria(mapa_material=)` do cenário Lua)
+3. ~~(G, pesquisa) Classificação automática: features de textura (GLCM/LBP,
+   NumPy puro) + regras conservadoras com confiança e aviso de falso
+   positivo — **não** promover a automática sem revisão do usuário
+   (documentar limitação).~~ ✅ (`alakoro/heritage/classificacao.py`;
+   confiança = separação × evidência com piso mínimo; a GUI exige "Aceitar";
+   heurística com priors — não é modelo treinado, limitação documentada)
 
-**Testes:** rasterização de ROI, persistência (salvar/carregar máscaras como
-PNG/GeoTIFF), integração com `combina_criticidade`.
+**Validação:** ✅ E2E offscreen + display real com a ortofoto da Fase 1a
+(região + replanejamento, classificação real → alvenaria 52%, roundtrip de
+máscara, screenshots em `/var/tmp/fase3_e2e/`).
+
+**Testes:** ✅ 27 novos — `tests/test_heritage_regioes.py` (13),
+`tests/test_heritage_classificacao.py` (8) e 6 GUI em
+`tests/test_heritage_gui.py`.
 
 ---
 

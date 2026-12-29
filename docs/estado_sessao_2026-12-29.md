@@ -20,7 +20,7 @@ Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS ou COLMAP+OpenMVS→m
 → ortofoto/nuvem → detecção + térmica + regiões OSP → criticidade → rota 2D
 ou 3D → GeoJSON + cenário Lua MSE**, com editor Qt, picking 3D e OSP modal.
 
-**Suíte de testes:** 1204 passed / 10 skipped (10 skips = protobuf indisponível
+**Suíte de testes:** 1231 passed / 10 skipped (10 skips = protobuf indisponível
 no build local + docker/colmap presentes + PDAL não instalado + cenário "sem
 GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 
@@ -94,6 +94,22 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
    ortofoto da Fase 1a relido (GSD 0,0100, EPSG:31983) + GeoPackage da rota
    (81 vértices, EPSG:31983) em < 0,1 s cada. Artefatos em `/var/tmp/fase2_e2e/`.
    - **Suíte:** 1185/10 → **1204 passed / 10 skipped**.
+6. **Fase 3 — regiões desenhadas + mapa de materiais + classificação ML**
+   (mesma madrugada): dock "🎨 Regiões & Materiais" — (3a) polígono por
+   cliques rasterizado em `alakoro/heritage/regioes.py` (ray casting NumPy,
+   pesos 0,5/1,0/2,0 normalizados peso/2, persistência PNG/GeoTIFF),
+   **coexistente com o OSP modal** (soma com clip via
+   `_recalcula_regioes_prioritarias`); (3b) paint brush de material do
+   catálogo → `rota_para_geometria(mapa_material=)` no cenário Lua;
+   (3c) classificação alvenaria/madeira em
+   `alakoro/heritage/classificacao.py` (GLCM + LBP NumPy puro, regras com
+   confiança = separação × evidência com piso mínimo) — **nunca promove
+   sem revisão** ("Aceitar" após diálogo de confiança + aviso Feng 2026;
+   heurística com priors, NÃO modelo treinado — limitação documentada).
+   +27 testes. **Validação E2E real:** região + replanejamento 0,9 s,
+   classificação da ortofoto real → alvenaria (52%), máscara PNG roundtrip,
+   screenshots offscreen e display :0 (`/var/tmp/fase3_e2e/`).
+   - **Suíte:** 1204/10 → **1231 passed / 10 skipped**.
 
 ## 3. Estado do ambiente (máquina do usuário) — herda 2026-12-28
 
@@ -151,11 +167,12 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 ## 5. Ao retornar: frentes restantes
 
 1. **Plano de pendências (`docs/plano_implementacao_pendencias.md`):**
-   Fases 1a, 1b e 2 concluídas — a próxima da fila é a **Fase 3 (Regiões
-   prioritárias e mapa de materiais interativos, M; ML = G)**: ferramenta de
-   desenho (polígono/lasso no canvas 2D → máscara 0/1 com pesos), mapa de
-   material paint brush e classificação automática conservadora. Depois
-   Fases 4–13 conforme o plano (14–16 opcionais).
+   Fases 1a, 1b, 2 e 3 concluídas — a próxima da fila é a **Fase 4 (Tiling
+   gigapixel + exportação PDF/SVG, M; deep = G)**: pirâmide de tiles com
+   cache para ortofotos grandes (hoje o canvas carrega a imagem inteira,
+   limite ~50–100 MPix) e relatório PDF/SVG (SVG manual + PDF via Qt
+   `QPdfWriter`, sem deps novas). Depois Fases 5–13 conforme o plano
+   (14–16 opcionais).
 2. **Etapas futuras da linha modal** (conforme 2026-12-28): geometria não
    retangular/extrusão da malha OpenMVS; EffI sobre curvatura (observável DAS
    direto); solvers externos (Code_Aster/CalculiX) como extras.
