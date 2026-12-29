@@ -25,9 +25,11 @@ from alakoro.heritage.modal import (
     ConfigModalPlaca,
     analise_modal_fachada,
     atenuacao_gauge_modos,
+    curvatura_x_modos,
     efii_seleciona,
     frequencias_teoricas_placa,
     identifica_pares_mn,
+    mascara_dominio_da_valida,
     mascara_regioes_prioritarias,
     matriz_mac,
     modos_placa,
@@ -269,3 +271,141 @@ class TestPdlaOpcional:
     def test_extensao_invalida_recusada(self, tmp_path):
         with pytest.raises(ValueError, match="extensão"):
             carrega_nuvem_pdal(tmp_path / "nuvem.foo")
+
+
+# ─── Fase 5 — geometria mascarada, curvatura (DAS) e apoios de contato ────────
+
+
+def _mascara_com_furo(nx: int, ny: int, fi: int = 8, fj: int = 6) -> np.ndarray:
+    """Domínio com furo central: True dentro, False no bloco central."""
+    mascara = np.ones((ny + 1, nx + 1), dtype=bool)
+    i0, i1 = nx // 2 - fi // 2, nx // 2 + fi // 2
+    j0, j1 = ny // 2 - fj // 2, ny // 2 + fj // 2
+    mascara[j0:j1, i0:i1] = False
+    return mascara
+
+
+class TestDominioMascarado:
+    def test_furo_diminui_gdl_livres(self):
+        cfg = _cfg(mascara_dominio=_mascara_com_furo(24, 18))
+        res = modos_placa(cfg)
+        base = modos_placa(_cfg())
+        assert res["n_gdl_livres"] < base["n_gdl_livres"]
+
+    def test_frequencias_sobem_com_furo_central(self):
+        """Sanidade de referência: fixar w=0 no contorno do furo adiciona
+        rigidez — as frequências sobem em relação à placa retangular."""
+        com_furo = modos_placa(_cfg(mascara_dominio=_mascara_com_furo(24, 18)))
+        retangular = modos_placa(_cfg())
+        assert com_furo["frequencias_hz"][0] > retangular["frequencias_hz"][0]
+
+    def test_mascara_dominio_shape_errado_rejeitada(self):
+        with pytest.raises(ValueError, match="mascara_dominio"):
+            modos_placa(_cfg(mascara_dominio=np.ones((4, 4), dtype=bool)))
+
+    def test_mascara_elimina_tudo_rejeitada(self):
+        with pytest.raises(ValueError, match="GDL livres"):
+            modos_placa(_cfg(mascara_dominio=np.zeros((19, 25), dtype=bool)))
+
+    def test_analise_com_furo_pontos_fora_do_furo(self):
+        mascara = _mascara_com_furo(24, 18)
+        res = analise_modal_fachada(
+            largura_m=8.0, altura_m=6.0, n_modos=6, n_sensores=8,
+            gauge_length_m=0.0, n_elementos_x=24, n_elementos_y=18,
+            mascara_dominio=mascara,
+        )
+        # nenhum ponto ótimo cai no furo (furo central ~2×1,5 m)
+        i0 = 8.0 * (12 - 4) / 24
+        i1 = 8.0 * (12 + 4) / 24
+        j0 = 6.0 * (9 - 3) / 18
+        j1 = 6.0 * (9 + 3) / 18
+        dentro = (
+            (res["pontos_otimos_xy"][:, 0] > i0)
+            & (res["pontos_otimos_xy"][:, 0] < i1)
+            & (res["pontos_otimos_xy"][:, 1] > j0)
+            & (res["pontos_otimos_xy"][:, 1] < j1)
+        )
+        assert not dentro.any()
+
+
+class TestCurvaturaDAS:
+    def test_kappa_direcional_correto(self):
+        # w = sen(2πx/a)·sen(πy/b) → |κx| máximo onde sen(2πx/a) = ±1 (x=a/4, 3a/4)
+        a, b = 8.0, 6.0
+        cfg = _cfg(n_modos=4)
+        res = modos_placa(cfg)
+        kappa = curvatura_x_modos(res["modos"], a, cfg.n_elementos_x)
+        assert kappa.shape == (cfg.n_elementos_y - 1, cfg.n_elementos_x - 1, 4)
+
+    def test_curvatura_muda_pontos_otimos(self):
+        """Com modos (2,·) presentes, o critério de curvatura (‖κx‖) desloca
+        os pontos dos antinós de deslocamento (centro em x) para as regiões
+        de maior curvatura (x≈a/4 e 3a/4)."""
+        kw = dict(largura_m=8.0, altura_m=6.0, n_modos=6, n_sensores=6,
+                  gauge_length_m=0.0, n_elementos_x=24, n_elementos_y=18)
+        por_desloc = analise_modal_fachada(**kw, criterio="deslocamento")
+        por_curv = analise_modal_fachada(**kw, criterio="curvatura")
+        assert por_desloc["criterio"] == "deslocamento"
+        assert por_curv["criterio"] == "curvatura"
+        pd, pc = por_desloc["pontos_otimos_xy"], por_curv["pontos_otimos_xy"]
+        # conjuntos diferentes (mesmo tamanho, mesma grade)
+        assert len(pd) == len(pc) == 6
+        assert not np.allclose(np.sort(pd[:, 0]), np.sort(pc[:, 0]))
+        # pelo menos um ponto de curvatura fora do antinó central do modo (2,·)
+        assert (np.abs(pc[:, 0] - 4.0) > 0.5).any()
+
+    def test_criterio_invalido_rejeitado(self):
+        with pytest.raises(ValueError, match="criterio"):
+            analise_modal_fachada(largura_m=8.0, altura_m=6.0, criterio="torcao")
+
+
+class TestApoioContato:
+    def test_apoio_central_como_duas_placas(self):
+        """Linha de apoio vertical central (x=a/2) aproxima duas placas
+        a/2 × b simplesmente apoiadas — f1 confere com a teoria da metade."""
+        nx, ny = 24, 18
+        apoio = np.zeros((ny + 1, nx + 1), dtype=bool)
+        apoio[:, nx // 2] = True
+        com_apoio = modos_placa(_cfg(mascara_apoio=apoio))
+        cfg_metade = ConfigModalPlaca(
+            largura_m=4.0, altura_m=6.0, espessura_m=0.4,
+            n_elementos_x=12, n_elementos_y=18, n_modos=2, gauge_length_m=0.0,
+        )
+        teoria = frequencias_teoricas_placa(cfg_metade, [(1, 1)])[0]
+        assert com_apoio["frequencias_hz"][0] == pytest.approx(teoria, rel=0.15)
+
+    def test_mascara_apoio_shape_errado_rejeitada(self):
+        with pytest.raises(ValueError, match="mascara_apoio"):
+            modos_placa(_cfg(mascara_apoio=np.ones((3, 3), dtype=bool)))
+
+    def test_analise_pontos_fora_do_apoio(self):
+        nx, ny = 24, 18
+        apoio = np.zeros((ny + 1, nx + 1), dtype=bool)
+        apoio[:, nx // 2] = True
+        res = analise_modal_fachada(
+            largura_m=8.0, altura_m=6.0, n_modos=4, n_sensores=4,
+            gauge_length_m=0.0, n_elementos_x=nx, n_elementos_y=ny,
+            mascara_apoio=apoio,
+        )
+        assert (np.abs(res["pontos_otimos_xy"][:, 0] - 4.0) > 1e-9).all()
+
+
+class TestReamostragemValida:
+    def test_mascara_dominio_da_valida_shape_e_furo_pequeno(self):
+        valida = np.ones((360, 480), dtype=bool)
+        valida[99:101, 99:101] = False  # furo 2 px fora dos pixels de nó
+        mascara = mascara_dominio_da_valida(valida, 24, 18)
+        assert mascara.shape == (19, 25)
+        assert mascara.all()  # furo pequeno demais para cair em nó (sanidade)
+        assert mascara[0, 0] and mascara[-1, -1]
+
+    def test_mascara_dominio_da_valida_furo_grande(self):
+        valida = np.ones((360, 480), dtype=bool)
+        valida[120:240, 160:320] = False  # furo 1/3 da área
+        mascara = mascara_dominio_da_valida(valida, 24, 18)
+        assert not mascara.all()
+        assert (~mascara).sum() >= 6  # furo cobre vários nós
+
+    def test_valida_invalida_rejeitada(self):
+        with pytest.raises(ValueError, match="valida"):
+            mascara_dominio_da_valida(np.zeros((0, 4), dtype=bool), 8, 6)

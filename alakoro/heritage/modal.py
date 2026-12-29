@@ -27,13 +27,14 @@ alimentam `combina_criticidade` como `regioes_prioritarias` (ver
 `mascara_regioes_prioritarias`), mais frequências, matriz MAC e
 detectabilidade por modo.
 
-Limitações honestas do MVP: geometria plana retangular (a nuvem/malha reais
-fornecem a=extensão u, b=extensão v e a espessura é um parâmetro — não há
-extração automática de BC de contato com o solo); material isotrópico
- homogeneizado (alvenaria histórica como meio equivalente — valores típicos
-de literatura, sem homogeneização de juntas); gauge avaliado ao longo de x
-(fibra predominantemente horizontal); EffI sobre deslocamentos (observável
-acelerométrico clássico — para DAS puro ver "etapas futuras" do doc mestre).
+Limitações honestas do MVP: a montagem é de placa plana retangular com
+domínio mascarado opcional (Fase 5: furos/aberturas/contorno da nuvem via
+`mascara_dominio`; apoios de contato via `mascara_apoio` — sem extração
+automática de BC do contato com o solo); material isotrópico homogeneizado
+(alvenaria histórica como meio equivalente — valores típicos de literatura,
+sem homogeneização de juntas); gauge avaliado ao longo de x (fibra
+predominantemente horizontal); EffI sobre deslocamentos ou sobre ‖κx‖
+(`criterio="curvatura"`, observável DAS puro — Fase 5).
 """
 
 from __future__ import annotations
@@ -54,6 +55,8 @@ __all__ = [
     "matriz_mac",
     "efii_seleciona",
     "atenuacao_gauge_modos",
+    "curvatura_x_modos",
+    "mascara_dominio_da_valida",
     "analise_modal_fachada",
     "mascara_regioes_prioritarias",
 ]
@@ -124,6 +127,9 @@ class ConfigModalPlaca:
     young_pa: Optional[float] = None
     densidade_kg_m3: Optional[float] = None
     poisson: Optional[float] = None
+    # Fase 5 — extensões de geometria/BC:
+    mascara_dominio: Optional[np.ndarray] = None  # bool (ny+1, nx+1): False elimina o nó
+    mascara_apoio: Optional[np.ndarray] = None    # bool (ny+1, nx+1): True fixa w=0 no nó
 
     def __post_init__(self) -> None:
         if self.largura_m <= 0.0 or self.altura_m <= 0.0 or self.espessura_m <= 0.0:
@@ -281,10 +287,42 @@ def _monta_grade(
             fixos.append(g[0])
             if cfg.apoios == "engastado":
                 fixos.extend([g[1], g[2]])
+    # Fase 5 — máscara de apoio (contato real): nós marcados ficam com w=0
+    # (vigas de amarração/tirantes), além das condições de borda usuais.
+    if cfg.mascara_apoio is not None:
+        apoio = np.asarray(cfg.mascara_apoio, dtype=bool)
+        if apoio.shape != (ny + 1, nx + 1):
+            raise ValueError(
+                f"mascara_apoio deve ter shape {(ny + 1, nx + 1)} "
+                f"[bool]; recebido: {apoio.shape}"
+            )
+        for j in range(ny + 1):
+            for i in range(nx + 1):
+                if apoio[j, i]:
+                    fixos.append(int(gdl_no(i, j)[0]))
+    # Fase 5 — domínio mascarado (furos/aberturas/contorno real): nós fora
+    # da máscara são ELIMINADOS (todos os GDL prescritos), como se w, θx e
+    # θy valessem 0 ali — aproximação de condição essencial do FEM.
+    if cfg.mascara_dominio is not None:
+        dominio = np.asarray(cfg.mascara_dominio, dtype=bool)
+        if dominio.shape != (ny + 1, nx + 1):
+            raise ValueError(
+                f"mascara_dominio deve ter shape {(ny + 1, nx + 1)} "
+                f"[bool]; recebido: {dominio.shape}"
+            )
+        fora = np.argwhere(~dominio)
+        for j, i in fora:
+            g = gdl_no(int(i), int(j))
+            fixos.extend([int(g[0]), int(g[1]), int(g[2])])
     fixos_arr = np.unique(np.asarray(fixos, dtype=int))
     mascara = np.ones(n_gdl, dtype=bool)
     mascara[fixos_arr] = False
     livres = np.nonzero(mascara)[0]
+    if len(livres) < 3:
+        raise ValueError(
+            "máscara de domínio/apoio elimina nós demais: restam menos de 3 "
+            "GDL livres — refine a grade ou revise as máscaras"
+        )
     redutor = np.full(n_gdl, -1, dtype=int)
     redutor[livres] = np.arange(len(livres))
 
@@ -584,6 +622,73 @@ def atenuacao_gauge_modos(
 # ─── Análise de fachada de alto nível ─────────────────────────────────────────
 
 
+def curvatura_x_modos(modos: np.ndarray, largura_m: float, n_elementos_x: int) -> np.ndarray:
+    """Curvatura κx = ∂²w/∂x² dos modos nos nós internos (dif. finitas centrais).
+
+    Parameters
+    ----------
+    modos : np.ndarray
+        Deslocamentos w ((ny+1, nx+1, k)).
+    largura_m : float
+        Extensão em x da placa [m] (> 0).
+    n_elementos_x : int
+        Nº de elementos em x (nx+1 nós).
+
+    Returns
+    -------
+    np.ndarray
+        |κx| ((ny-1, nx-1, k)) [1/m] — valor absoluto (observável DAS: a fibra
+        responde à magnitude da curvatura, não ao sinal).
+    """
+    dx = float(largura_m) / int(n_elementos_x)
+    if dx <= 0.0:
+        raise ValueError("largura_m/n_elementos_x devem dar dx > 0 [m]")
+    kappa = (
+        modos[1:-1, :-2, :]
+        - 2.0 * modos[1:-1, 1:-1, :]
+        + modos[1:-1, 2:, :]
+    ) / dx**2
+    return np.abs(kappa)
+
+
+def mascara_dominio_da_valida(
+    valida: np.ndarray, n_elementos_x: int, n_elementos_y: int
+) -> np.ndarray:
+    """Reamostra a máscara `valida` do raster da projeção nos nós da grade.
+
+    Parameters
+    ----------
+    valida : np.ndarray
+        Máscara bool (H, W) de `imagem_de_profundidade` — True onde há nuvem.
+    n_elementos_x, n_elementos_y : int
+        Discretização da grade (a grade tem nx+1 × ny+1 nós).
+
+    Returns
+    -------
+    np.ndarray
+        Máscara bool (ny+1, nx+1) — True = nó dentro do domínio da nuvem.
+    """
+    mascara = np.asarray(valida, dtype=bool)
+    if mascara.ndim != 2 or mascara.size == 0:
+        raise ValueError("valida deve ser uma máscara 2D não vazia [bool]")
+    n_linhas, n_colunas = int(n_elementos_y) + 1, int(n_elementos_x) + 1
+    # Amostragem por centro de célula: cada nó (j, i) mapeia para o pixel
+    # central da célula correspondente no raster (coordenadas normalizadas).
+    linhas = np.clip(
+        np.round(
+            (np.arange(n_linhas) + 0.5) / n_linhas * mascara.shape[0] - 0.5
+        ).astype(int),
+        0, mascara.shape[0] - 1,
+    )
+    colunas = np.clip(
+        np.round(
+            (np.arange(n_colunas) + 0.5) / n_colunas * mascara.shape[1] - 0.5
+        ).astype(int),
+        0, mascara.shape[1] - 1,
+    )
+    return mascara[linhas][:, colunas]
+
+
 def analise_modal_fachada(
     largura_m: float,
     altura_m: float,
@@ -595,13 +700,15 @@ def analise_modal_fachada(
     n_modos: int = 10,
     n_elementos_x: int = 24,
     n_elementos_y: int = 18,
+    mascara_dominio: Optional[np.ndarray] = None,
+    mascara_apoio: Optional[np.ndarray] = None,
+    criterio: str = "deslocamento",
 ) -> Dict[str, Any]:
-    """Pipeline completo de OSP modal para uma fachada retangular.
+    """Pipeline completo de OSP modal para uma fachada (retangular ou mascarada).
 
     Resolve os modos da placa, identifica (m, n), calcula MAC, seleciona os
-    pontos ótimos por EffI (candidatos: nós internos, fora das bordas) e
-    avalia a detectabilidade de cada modo com o gauge length. Os pontos
-    ótimos alimentam `combina_criticidade` via
+    pontos ótimos por EffI e avalia a detectabilidade de cada modo com o
+    gauge length. Os pontos ótimos alimentam `combina_criticidade` via
     `mascara_regioes_prioritarias`.
 
     Parameters
@@ -623,14 +730,28 @@ def analise_modal_fachada(
         Nº de modos alvo (<= n_sensores recomendado).
     n_elementos_x, n_elementos_y : int
         Discretização.
+    mascara_dominio : np.ndarray, opcional (Fase 5)
+        Máscara bool (ny+1, nx+1): False elimina o nó (furos de janelas,
+        contorno real da fachada — ver `mascara_dominio_da_valida`).
+    mascara_apoio : np.ndarray, opcional (Fase 5)
+        Máscara bool (ny+1, nx+1): True fixa w=0 no nó (contato real com
+        vigas de amarração/tirantes).
+    criterio : str
+        "deslocamento" (padrão — observável acelerométrico) ou "curvatura"
+        (‖κx‖ dos modos — observável DAS puro, fibra colada à superfície).
 
     Returns
     -------
     dict
         ``pontos_otimos_xy`` ((n_sensores, 2) [m]), ``frequencias_hz``,
         ``pares_mn``, ``mac``, ``detectabilidade_gauge``, ``modos``,
-        ``coords_xy`` e ``config``.
+        ``coords_xy``, ``config`` e ``criterio``.
     """
+    if criterio not in ("deslocamento", "curvatura"):
+        raise ValueError(
+            f"criterio deve ser 'deslocamento' ou 'curvatura'; recebido: "
+            f"{criterio!r}"
+        )
     cfg = ConfigModalPlaca(
         largura_m=largura_m,
         altura_m=altura_m,
@@ -641,22 +762,41 @@ def analise_modal_fachada(
         n_elementos_y=n_elementos_y,
         n_modos=n_modos,
         gauge_length_m=gauge_length_m,
+        mascara_dominio=mascara_dominio,
+        mascara_apoio=mascara_apoio,
     )
     resultado = modos_placa(cfg)
     modos = resultado["modos"]
     nx, ny = cfg.n_elementos_x, cfg.n_elementos_y
-    if n_sensores > (nx - 1) * (ny - 1):
+
+    coords = resultado["coords_xy"]
+    # Candidatos: nós estritamente internos, fora das bordas, do domínio e
+    # fora dos apoios (candidatos prescritos têm observável nulo — o EffI
+    # naturalmente não os escolheria, mas a filtragem deixa isso explícito).
+    internos = coords[1:-1, 1:-1, :].reshape(-1, 2)
+    validos = np.ones(len(internos), dtype=bool)
+    if cfg.mascara_dominio is not None:
+        validos &= np.asarray(cfg.mascara_dominio, dtype=bool)[1:-1, 1:-1].ravel()
+    if cfg.mascara_apoio is not None:
+        validos &= ~np.asarray(cfg.mascara_apoio, dtype=bool)[1:-1, 1:-1].ravel()
+    if criterio == "curvatura":
+        phi = curvatura_x_modos(modos, cfg.largura_m, nx).reshape(-1, modos.shape[2])
+    else:
+        phi = modos[1:-1, 1:-1, :].reshape(-1, modos.shape[2])
+    internos = internos[validos]
+    phi = phi[validos]
+    if len(internos) == 0:
+        raise ValueError(
+            "máscaras eliminam todos os candidatos internos — refine a grade "
+            "ou revise as máscaras de domínio/apoio"
+        )
+    if n_sensores > len(internos):
         raise ValueError(
             f"n_sensores ({n_sensores}) excede os nós internos disponíveis "
-            f"({(nx - 1) * (ny - 1)}) — refine a grade"
+            f"({len(internos)}) — refine a grade"
         )
     if n_sensores < cfg.n_modos:
         raise ValueError("n_sensores deve ser >= n_modos (EffI preserva k modos)")
-    coords = resultado["coords_xy"]
-
-    # Candidatos: nós estritamente internos (bordas têm w prescrito).
-    internos = coords[1:-1, 1:-1, :].reshape(-1, 2)
-    phi = modos[1:-1, 1:-1, :].reshape(-1, modos.shape[2])
     selecionados = efii_seleciona(phi, n_sensores)
     pontos = internos[selecionados]
 
@@ -680,6 +820,7 @@ def analise_modal_fachada(
         "modos": modos,
         "coords_xy": coords,
         "config": cfg,
+        "criterio": criterio,
     }
 
 
