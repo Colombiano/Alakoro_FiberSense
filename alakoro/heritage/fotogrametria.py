@@ -118,7 +118,7 @@ def dependencias_disponiveis() -> Dict[str, bool]:
 
 
 def detecta_cuda_no_binario(executavel: str) -> bool:
-    """Heurística de suporte CUDA: strings "CUDA" no binário + executável válido.
+    """Heurística de suporte CUDA: binário linkado contra `libcudart`.
 
     Parameters
     ----------
@@ -128,23 +128,31 @@ def detecta_cuda_no_binario(executavel: str) -> bool:
     Returns
     -------
     bool
-        True se o binário existe e contém referências CUDA (build com CUDA).
+        True se o binário existe, é um executável dinâmico e o `ldd` mostra
+        `libcudart` entre as bibliotecas linkadas (build com CUDA). O COLMAP
+        CPU do Debian também contém *strings* "CUDA" — por isso strings
+        genéricas NÃO são usadas (validado em 2026-12-29: a heurística
+        anterior produzia falso positivo no binário CPU do apt).
     """
     caminho = shutil.which(executavel) or executavel
     try:
-        with open(caminho, "rb") as arquivo:
-            conteudo = arquivo.read()
-        return b"CUDA" in conteudo
-    except OSError:
+        proc = subprocess.run(
+            ["ldd", caminho], capture_output=True, text=True, timeout=30
+        )
+    except (OSError, subprocess.SubprocessError):
         return False
+    saida = proc.stdout or ""
+    return "libcudart" in saida
 
 
 def escolhe_binario_colmap(cfg: ConfigFotogrametria) -> Tuple[str, bool]:
     """Escolhe o executável COLMAP, preferindo uma build CUDA quando houver.
 
     Ordem de preferência: ``cfg.colmap_bin`` (explícito) → ``colmap-cuda`` no
-    PATH → ``colmap``. O caminho CPU-only atual é preservado quando não há
-    build CUDA — a detecção nunca quebra o fluxo existente.
+    PATH → ``/usr/local/colmap-cuda/bin/colmap`` (destino convencional da
+    build CUDA, fora do PATH para conviver com o ``colmap`` CPU do apt) →
+    ``colmap``. O caminho CPU-only atual é preservado quando não há build
+    CUDA — a detecção nunca quebra o fluxo existente.
 
     Parameters
     ----------
@@ -154,14 +162,17 @@ def escolhe_binario_colmap(cfg: ConfigFotogrametria) -> Tuple[str, bool]:
     Returns
     -------
     (str, bool)
-        Executável a usar e True se ele tem suporte CUDA (heurística de
-        strings; ver :func:`detecta_cuda_no_binario`).
+        Executável a usar e True se ele tem suporte CUDA (heurística do
+        ``ldd``; ver :func:`detecta_cuda_no_binario`).
     """
     if cfg.colmap_bin:
         return cfg.colmap_bin, detecta_cuda_no_binario(cfg.colmap_bin)
-    candidato_cuda = shutil.which("colmap-cuda")
-    if candidato_cuda and detecta_cuda_no_binario(candidato_cuda):
-        return candidato_cuda, True
+    candidato_path = shutil.which("colmap-cuda")
+    if candidato_path and detecta_cuda_no_binario(candidato_path):
+        return candidato_path, True
+    candidato_padrao = Path("/usr/local/colmap-cuda/bin/colmap")
+    if candidato_padrao.is_file() and detecta_cuda_no_binario(str(candidato_padrao)):
+        return str(candidato_padrao), True
     return "colmap", detecta_cuda_no_binario("colmap")
 
 

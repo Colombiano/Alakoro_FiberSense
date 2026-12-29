@@ -221,16 +221,22 @@ class TestGeraOrtofoto:
             lambda: {"docker": False, "colmap": True, "openmvs": True},
         )
         chamadas = []
-        monkeypatch.setattr(
-            fotogrametria.subprocess, "run",
-            lambda cmd, check, capture_output, text: chamadas.append(list(cmd)),
-        )
+        run_real = subprocess.run
+
+        def _run(cmd, **kwargs):
+            if cmd and cmd[0] == "ldd":  # detecção CUDA: delega ao real
+                return run_real(cmd, **kwargs)
+            chamadas.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        monkeypatch.setattr(fotogrametria.subprocess, "run", _run)
         with pytest.raises(RuntimeError) as excinfo:
             gera_ortofoto(cfg, metodo="colmap")
         mensagem = str(excinfo.value)
         assert "scene_dense.ply" in mensagem
         assert "ODM" in mensagem
-        assert chamadas and chamadas[0][:2] == ["colmap", "feature_extractor"]
+        binario, _ = fotogrametria.escolhe_binario_colmap(cfg)
+        assert chamadas and chamadas[0][:2] == [binario, "feature_extractor"]
         assert len(chamadas) == 7  # pipeline COLMAP + InterfaceCOLMAP + OpenMVS (sem TextureMesh)
 
     def test_fotos_insuficientes_antes_de_executar(self, tmp_path, monkeypatch):

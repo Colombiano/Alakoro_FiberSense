@@ -18,6 +18,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from alakoro.heritage import fotogrametria
 from alakoro.heritage.fotogrametria import (
     ConfigFotogrametria,
     comandos_colmap,
@@ -61,10 +62,11 @@ class TestFotogrametria:
         cfg = _cfg(tmp_path)
         cmds = comandos_colmap(cfg)
         assert len(cmds) == 7  # sem TextureMesh por padrão (texturizar=False)
-        assert cmds[0][:2] == ["colmap", "feature_extractor"]
-        assert cmds[1][:2] == ["colmap", "exhaustive_matcher"]
-        assert cmds[2][:2] == ["colmap", "mapper"]
-        assert cmds[3][:2] == ["colmap", "image_undistorter"]
+        binario, _ = fotogrametria.escolhe_binario_colmap(cfg)
+        assert cmds[0][:2] == [binario, "feature_extractor"]
+        assert cmds[1][:2] == [binario, "exhaustive_matcher"]
+        assert cmds[2][:2] == [binario, "mapper"]
+        assert cmds[3][:2] == [binario, "image_undistorter"]
         assert cmds[4][0] == "InterfaceCOLMAP"  # COLMAP -> scene.mvs do OpenMVS
         assert cmds[5][0] == "DensifyPointCloud"
         assert cmds[6][0] == "ReconstructMesh"

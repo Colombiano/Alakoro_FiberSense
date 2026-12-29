@@ -63,20 +63,38 @@ class TestOdmGpu:
 # ─── Item 2 — binário COLMAP com CUDA ─────────────────────────────────────────
 
 class TestBinarioColmap:
-    def test_detecta_cuda_por_strings(self, tmp_path):
-        com_cuda = tmp_path / "colmap_cuda_fake"
-        com_cuda.write_bytes(b"\x7fELF fake binario CUDA runtime libcuda")
-        sem_cuda = tmp_path / "colmap_cpu_fake"
-        sem_cuda.write_bytes(b"\x7fELF fake binario cpu only sift")
-        assert detecta_cuda_no_binario(str(com_cuda)) is True
-        assert detecta_cuda_no_binario(str(sem_cuda)) is False
+    @staticmethod
+    def _mock_ldd(monkeypatch, com_cuda: bool):
+        """Simula `ldd` reportando (ou não) libcudart para binários fake."""
+        saida = (
+            "\tlibcudart.so.12 => /lib/x86_64-linux-gnu/libcudart.so.12\n"
+            "\tlibstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6\n"
+            if com_cuda
+            else "\tlibstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6\n"
+        )
+
+        class _Proc:
+            stdout = saida
+
+        monkeypatch.setattr(
+            fotogrametria.subprocess, "run", lambda *a, **k: _Proc()
+        )
+
+    def test_detecta_cuda_por_ldd(self, tmp_path, monkeypatch):
+        binario = tmp_path / "colmap_fake"
+        binario.write_bytes(b"fake")
+        self._mock_ldd(monkeypatch, com_cuda=True)
+        assert detecta_cuda_no_binario(str(binario)) is True
+        self._mock_ldd(monkeypatch, com_cuda=False)
+        assert detecta_cuda_no_binario(str(binario)) is False
 
     def test_detecta_cuda_binario_inexistente(self, tmp_path):
         assert detecta_cuda_no_binario(str(tmp_path / "nao_existe")) is False
 
     def test_prefere_colmap_cuda_no_path(self, tmp_path, monkeypatch):
         cuda = tmp_path / "colmap-cuda"
-        cuda.write_bytes(b"fake CUDA build")
+        cuda.write_bytes(b"fake build")
+        self._mock_ldd(monkeypatch, com_cuda=True)
         monkeypatch.setattr(fotogrametria.shutil, "which",
                             lambda nome: str(cuda) if nome == "colmap-cuda" else None)
         binario, cuda_ok = escolhe_binario_colmap(
@@ -84,25 +102,56 @@ class TestBinarioColmap:
         )
         assert binario == str(cuda) and cuda_ok
 
+    def test_caminho_padrao_fora_do_path(self, tmp_path, monkeypatch):
+        """/usr/local/colmap-cuda/bin/colmap é usado quando existe e tem CUDA."""
+        padrao = tmp_path / "colmap-cuda" / "bin" / "colmap"
+        padrao.parent.mkdir(parents=True)
+        padrao.write_bytes(b"fake build")
+        self._mock_ldd(monkeypatch, com_cuda=True)
+        monkeypatch.setattr(fotogrametria.shutil, "which", lambda nome: None)
+        monkeypatch.setattr(fotogrametria.Path, "is_file", lambda self: True)
+        binario, cuda_ok = escolhe_binario_colmap(
+            ConfigFotogrametria(dir_fotos=".", dir_saida=".")
+        )
+        assert binario.endswith("/usr/local/colmap-cuda/bin/colmap") and cuda_ok
+
+    def test_caminho_padrao_sem_cuda_cai_no_cpu(self, tmp_path, monkeypatch):
+        self._mock_ldd(monkeypatch, com_cuda=False)
+        monkeypatch.setattr(fotogrametria.shutil, "which", lambda nome: None)
+        monkeypatch.setattr(fotogrametria.Path, "is_file", lambda self: True)
+        binario, cuda_ok = escolhe_binario_colmap(
+            ConfigFotogrametria(dir_fotos=".", dir_saida=".")
+        )
+        assert binario == "colmap" and cuda_ok is False
+
     def test_colmap_bin_explicito_vence(self, tmp_path, monkeypatch):
         meu = tmp_path / "meu_colmap"
-        meu.write_bytes(b"CUDA custom build")
+        meu.write_bytes(b"custom build")
+        self._mock_ldd(monkeypatch, com_cuda=True)
         cfg = ConfigFotogrametria(
             dir_fotos=".", dir_saida=".", colmap_bin=str(meu)
         )
         binario, cuda_ok = escolhe_binario_colmap(cfg)
         assert binario == str(meu) and cuda_ok
 
-    def test_fallback_cpu_preservado(self, monkeypatch):
-        monkeypatch.setattr(fotogrametria.shutil, "which", lambda nome: None)
+    def test_fallback_cpu_preservado(self, tmp_path, monkeypatch):
+        # binário 'colmap-cuda' no PATH mas SEM libcudart → não é escolhido
+        falso = tmp_path / "colmap-cuda"
+        falso.write_bytes(b"fake cpu")
+        self._mock_ldd(monkeypatch, com_cuda=False)
+        monkeypatch.setattr(
+            fotogrametria.shutil, "which",
+            lambda nome: str(falso) if nome == "colmap-cuda" else None,
+        )
         binario, cuda_ok = escolhe_binario_colmap(
             ConfigFotogrametria(dir_fotos=".", dir_saida=".")
         )
         assert binario == "colmap" and cuda_ok is False
 
-    def test_comandos_colmap_usam_binario_alternativo(self, tmp_path):
+    def test_comandos_colmap_usam_binario_alternativo(self, tmp_path, monkeypatch):
         meu = tmp_path / "colmap_gpu"
-        meu.write_bytes(b"CUDA")
+        meu.write_bytes(b"custom")
+        self._mock_ldd(monkeypatch, com_cuda=True)
         cfg = ConfigFotogrametria(
             dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida",
             colmap_bin=str(meu), usar_gpu=True,
@@ -115,6 +164,19 @@ class TestBinarioColmap:
         # GPU ligada no SIFT porque o binário tem CUDA
         fe = next(c for c in cmds if c[1] == "feature_extractor")
         assert fe[fe.index("--SiftExtraction.use_gpu") + 1] == "1"
+
+    def test_gpu_desligada_sem_cuda_no_binario(self, tmp_path, monkeypatch):
+        """usar_gpu=True mas binário sem CUDA → use_gpu=0 (não quebra o CPU)."""
+        meu = tmp_path / "colmap_cpu_custom"
+        meu.write_bytes(b"cpu")
+        self._mock_ldd(monkeypatch, com_cuda=False)
+        cfg = ConfigFotogrametria(
+            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida",
+            colmap_bin=str(meu), usar_gpu=True,
+        )
+        cmds = fotogrametria.comandos_colmap(cfg)
+        fe = next(c for c in cmds if c[1] == "feature_extractor")
+        assert fe[fe.index("--SiftExtraction.use_gpu") + 1] == "0"
 
 
 # ─── Item 3a — cronômetro C++20 (bindings) ────────────────────────────────────

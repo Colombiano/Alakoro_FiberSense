@@ -304,12 +304,16 @@ class TestIntegracaoFotogrametria:
         cfg = ConfigFotogrametria(
             dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida"
         )
-        mapper = next(c for c in comandos_colmap(cfg) if c[:2] == ["colmap", "mapper"])
+        mapper = next(c for c in comandos_colmap(cfg) if c[1] == "mapper")
         assert "--Mapper.multiple_models" in mapper
         assert mapper[mapper.index("--Mapper.multiple_models") + 1] == "0"
-        undistort = next(
-            c for c in comandos_colmap(cfg) if c[:2] == ["colmap", "image_undistorter"]
-        )
+        undistort = next(c for c in comandos_colmap(cfg) if c[1] == "image_undistorter")
+        # todas as etapas COLMAP usam o mesmo binário escolhido
+        cmds = comandos_colmap(cfg)
+        binarios = {c[0] for c in cmds if c[1] in (
+            "feature_extractor", "exhaustive_matcher", "mapper", "image_undistorter"
+        )}
+        assert len(binarios) == 1
         assert str(tmp_path / "saida" / "colmap" / "sparse" / "0") in undistort
 
     def test_comandos_colmap_texturizar_desliga_seam_leveling(self, tmp_path):
