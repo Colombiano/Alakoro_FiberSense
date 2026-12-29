@@ -1,8 +1,32 @@
-# Estado da Sessão — 2026-12-29 (madrugada)
+# Estado da Sessão — 2026-12-29 (fim de dia)
 
 **Propósito:** retomar o trabalho no Alakoro FiberSense exatamente de onde paramos.
 Ao voltar, ler este arquivo antes de qualquer outra coisa — ele registra o que está
 pronto, o estado do ambiente e as frentes pendentes.
+
+---
+
+## 0. Ponto de parada — fim da sessão de 2026-12-29
+
+**Encerramos o dia aqui. Amanhã (2026-12-30): começar pela Fase 7 do plano**
+(inversão térmica DTS, esforço G — eixo física de poços).
+
+**Balanço do dia:** Fases **1a, 1b, 2, 3, 4, 5 (itens 1–3) e 6 (GPU completa,
+incl. COLMAP+CUDA)** entregues — 15 commits em `main`, da baseline
+**1176 → 1298 passed / 10 skipped**. Pendências do plano: item 4 da Fase 5
+(solvers externos) e Fases 7–13 (14–16 opcionais).
+
+**Estado da máquina ao fim do dia (importante):**
+- Driver GPU: install `.run` 580.76.05 é o driver real (módulo carregado). O
+  acidente apt da Fase 6 foi **totalmente recuperado**: compute CUDA validado,
+  Docker `--gpus all` validado, `nvidia-smi` restaurado (extraído do `.run`
+  oficial, versão exata). Instalador guardado em
+  `/var/tmp/NVIDIA-Linux-x86_64-580.76.05.run` (~400 MB, apagar se quiser).
+- **Regra crítica (quirk 18):** NUNCA apt install/remove em pacotes
+  nvidia/driver/libcuda nesta máquina — sempre `apt-get install -s` antes.
+- Toolchain GPU: nvcc 12.4 (apt), COLMAP+CUDA em `/usr/local/colmap-cuda/bin/`,
+  nvidia-container-toolkit 1.20.3.
+- COLMAP CPU (apt) e OpenMVS 2.4.0 intactos para o caminho sem GPU.
 
 ---
 
@@ -256,7 +280,7 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
   heritage segue o mesmo padrão por consistência), mensagens de erro PT, extras
   opcionais com guard `HAS_X`, sem novas deps no núcleo C++ (STL puro).
 - Rodar `.venv/bin/python -m pytest tests/ -q` da raiz antes de commitar
-  (baseline: 1180 passed / 10 skipped). GUI: `QT_QPA_PLATFORM=offscreen` nos testes.
+  (baseline: 1298 passed / 10 skipped). GUI: `QT_QPA_PLATFORM=offscreen` nos testes.
 - Subagentes codificadores fazem o trabalho pesado com briefs precisos; validação
   de execução real (não só testes mockados) pegou 2 bugs nesta sessão (multiple
   models + look-at) — **fotogrametria e GUI 3D sempre validadas de verdade com
