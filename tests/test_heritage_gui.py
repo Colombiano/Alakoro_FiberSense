@@ -747,3 +747,74 @@ def test_classificacao_ml_sugere_com_revisao_e_aceita(
     janela._aceitar_classificacao()
     assert (janela._mapa_material == "madeira_conifera").all()
     assert janela._sugestao_classificacao is None
+
+
+# ─── Fase 4 — Relatório PDF/SVG e tiling gigapixel ───────────────────────────
+
+
+def _prepara_rota(janela, ortofoto_caminho, qtbot):
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    _detectar(janela, qtbot)
+    _planejar(janela, qtbot)
+
+
+def test_exportar_relatorio_svg(janela, ortofoto_caminho, tmp_path, qtbot):
+    """Relatório SVG: contém ortofoto embutida, rota e legenda com métricas."""
+    _prepara_rota(janela, ortofoto_caminho, qtbot)
+    saida = janela._gerar_relatorio("svg", str(tmp_path / "relatorio.svg"))
+    assert saida is not None and saida.is_file()
+    conteudo = saida.read_text(encoding="utf-8")
+    assert conteudo.startswith("<svg xmlns=")
+    assert "data:image/png;base64," in conteudo
+    assert "<polyline" in conteudo
+    assert "Comprimento da fibra / Fiber length" in conteudo
+    assert "passo_m / step" in conteudo
+
+
+def test_exportar_relatorio_pdf_nao_vazio(
+    janela, ortofoto_caminho, tmp_path, qtbot
+):
+    """Relatório PDF: header %PDF e conteúdo não trivial."""
+    _prepara_rota(janela, ortofoto_caminho, qtbot)
+    saida = janela._gerar_relatorio("pdf", str(tmp_path / "relatorio.pdf"))
+    assert saida is not None and saida.is_file()
+    dados = saida.read_bytes()
+    assert dados.startswith(b"%PDF")
+    assert len(dados) > 1000
+
+
+def test_ortofoto_grande_usa_tiling(janela, tmp_path, monkeypatch, qtbot):
+    """Imagem > LIMITE_DIRETO → item tiled com pirâmide em cache; pequena → direto."""
+    from PIL import Image as _Img
+
+    from alakoro.heritage.tiling import LIMITE_DIRETO
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+
+    grande = tmp_path / "grande.png"
+    _Img.fromarray(
+        np.random.default_rng(4).integers(0, 256, (LIMITE_DIRETO + 200, 3000), dtype=np.uint8)
+    ).save(grande)
+    info = janela._carregar_ortofoto(str(grande), gsd_m_px=0.01)
+    assert info is not None
+    assert janela._item_tiled is not None, "imagem grande deveria usar tiling"
+    assert janela._item_tiled.boundingRect().width() == 3000.0
+    assert janela._item_tiled.boundingRect().height() == LIMITE_DIRETO + 200
+    assert (tmp_path / "cache" / "alakoro" / "piramides").is_dir()
+
+    # caminho pequeno: nova cena → fluxo direto sem tiled (regressão)
+    pequena = tmp_path / "pequena.png"
+    _Img.fromarray(np.zeros((120, 160), dtype=np.uint8)).save(pequena)
+    janela._carregar_ortofoto(str(pequena), gsd_m_px=0.01)
+    assert janela._item_tiled is None
+    assert janela._item_ortofoto.image is not None
+
+
+def test_exportar_relatorio_sem_ortofoto_avisa(janela, monkeypatch):
+    """Exportar relatório sem cena → aviso PT."""
+    avisos = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
+    )
+    janela._exportar_relatorio()
+    assert avisos and "ortofoto" in avisos[0]

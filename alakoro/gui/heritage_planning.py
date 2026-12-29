@@ -17,6 +17,7 @@ Uso offscreen nos testes: QT_QPA_PLATFORM=offscreen.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -24,7 +25,8 @@ import numpy as np
 
 try:
     import pyqtgraph as pg
-    from PySide6.QtCore import QObject, Qt, QThread, Signal
+    from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QThread, Signal
+    from PySide6 import QtGui
     from PySide6.QtWidgets import (
         QCheckBox,
         QComboBox,
@@ -69,6 +71,13 @@ from ..heritage.georef import (
     grava_geotiff,
 )
 from ..heritage.classificacao import classifica_fachada
+from ..heritage.relatorio import gera_svg_relatorio, metricas_para_legenda
+from ..heritage.tiling import (
+    LIMITE_DIRETO,
+    carrega_tile,
+    constroi_piramide,
+    tiles_visiveis,
+)
 from ..heritage.regioes import (
     PESOS_REGIAO,
     carrega_mascara_geotiff,
@@ -319,6 +328,73 @@ _CORES_MATERIAL: Dict[str, Tuple[int, int, int]] = {
 }
 
 
+class _ItemOrtofotoTiled(pg.GraphicsObject):
+    """QGraphicsItem que pinta só os tiles visíveis da pirâmide (Fase 4).
+
+    Para ortofotos gigapixel (> `LIMITE_DIRETO` px no maior lado): decodifica
+    apenas os tiles que intersectam a câmera atual (cache em memória limitado
+    a `_MAX_TILES_MEM`), com nível de zoom escolhido por
+    `alakoro.heritage.tiling.tiles_visiveis`. Imagens menores seguem o
+    `ImageItem` direto existente (sem regressão de fluxo).
+    """
+
+    _MAX_TILES_MEM = 64
+
+    def __init__(
+        self, raiz_piramide: Path, meta: Dict[str, Any], parent=None
+    ):
+        super().__init__(parent)
+        self._raiz = Path(raiz_piramide)
+        self._meta = meta
+        self._cache: Dict[tuple, "QtGui.QImage"] = {}
+        self._visivel = True
+
+    def boundingRect(self):  # noqa: N802 (assinatura Qt)
+        altura, largura = self._meta["shape_original"]
+        return QRectF(0.0, 0.0, float(largura), float(altura))
+
+    def setVisible(self, visivel: bool):  # noqa: N802 (assinatura Qt)
+        self._visivel = visivel
+        super().setVisible(visivel)
+
+    def paint(self, p, option, widget):  # noqa: N802 (assinatura Qt)
+        if not self._visivel or self.scene() is None or not self.scene().views():
+            return
+        view = self.scene().views()[0]
+        try:
+            rect = view.viewRect()
+            escala = abs(view.viewportTransform().m11()) or 1e-9
+        except Exception:  # noqa: BLE001 - vista ainda não exposta: nada a pintar
+            return
+        pedidos = tiles_visiveis(
+            self._meta,
+            float(rect.left()),
+            float(rect.top()),
+            float(rect.right()),
+            float(rect.bottom()),
+            escala,
+        )
+        for nivel, linha, coluna in pedidos:
+            chave = (nivel, linha, coluna)
+            img = self._cache.get(chave)
+            if img is None:
+                if len(self._cache) >= self._MAX_TILES_MEM:
+                    self._cache.pop(next(iter(self._cache)))
+                dados = carrega_tile(self._raiz, nivel, linha, coluna)
+                altura, largura = dados.shape
+                img = QtGui.QImage(
+                    dados.data, largura, altura, largura,
+                    QtGui.QImage.Format.Format_Grayscale8,
+                ).copy()
+                self._cache[chave] = img
+            fator = 2 ** nivel
+            destino = QRectF(
+                coluna * 256 * fator, linha * 256 * fator,
+                img.width() * fator, img.height() * fator,
+            )
+            p.drawImage(destino, img)
+
+
 class _WorkerHeritage(QObject):
     """Executa uma tarefa do pipeline heritage fora da thread da UI.
 
@@ -442,6 +518,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._item_ortofoto = pg.ImageItem()
         self._item_ortofoto.setZValue(-10)
         canvas.addItem(self._item_ortofoto)
+        self._item_tiled: Optional[_ItemOrtofotoTiled] = None  # Fase 4 (gigapixel)
         self._item_esqueleto = pg.ImageItem()
         self._item_esqueleto.setZValue(10)
         canvas.addItem(self._item_esqueleto)
@@ -805,6 +882,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             "🌐 Exportar georreferenciado (GDAL) / Export georeferenced (GDAL)..."
         )
         acao_geo.triggered.connect(lambda: self._exportar_georreferenciado())
+        acao_relatorio = toolbar.addAction("📄 Exportar relatório / Export report...")
+        acao_relatorio.triggered.connect(lambda: self._exportar_relatorio())
         acao_lua = toolbar.addAction("🌙 Gerar cenário MSE (Lua) / Generate MSE scenario (Lua)...")
         acao_lua.triggered.connect(lambda: self._gerar_cenario_lua())
         acao_limpar = toolbar.addAction("🧹 Limpar rota / Clear route")
@@ -908,7 +987,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._rotulo_detecao.setText("Fissuras / Cracks: —")
         self._rotulo_rota.setText("Rota / Route: —")
 
-        self._item_ortofoto.setImage(self._cinza, levels=(0.0, 1.0))
+        self._atualizar_item_ortofoto()
         linhas, colunas = self._cinza.shape
         self._view.limpar()
         self._view._canvas.setRange(
@@ -927,6 +1006,44 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             f"({colunas}×{linhas}, GSD {self._gsd:.4f} m/px"
             f"{f', CRS {self._crs}' if self._crs else ''})"
         )
+
+    def _atualizar_item_ortofoto(self) -> None:
+        """Exibe a ortofoto: direta (pequena) ou tiled (gigapixel, Fase 4).
+
+        Imagens com max(shape) <= `LIMITE_DIRETO` px usam o `ImageItem`
+        existente (fluxo sem regressão); maiores constroem/reusam a pirâmide
+        de tiles no cache em disco e usam `_ItemOrtofotoTiled` — só os tiles
+        visíveis na câmera são decodificados.
+        """
+        if self._item_tiled is not None:
+            self._view._canvas.removeItem(self._item_tiled)
+            self._item_tiled = None
+        if self._cinza is None:
+            return
+        if max(self._cinza.shape) <= LIMITE_DIRETO:
+            self._item_ortofoto.setImage(self._cinza, levels=(0.0, 1.0))
+            self._item_ortofoto.setRect(0, 0, self._cinza.shape[1], self._cinza.shape[0])
+            return
+        try:
+            dados = np.round(
+                np.clip(np.nan_to_num(self._cinza, nan=0.0), 0.0, 1.0) * 255.0
+            ).astype(np.uint8)
+            cache = Path(
+                os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
+            ) / "alakoro" / "piramides"
+            meta = constroi_piramide(dados, cache, nome=f"cena_{dados.shape[0]}x{dados.shape[1]}")
+            self._item_tiled = _ItemOrtofotoTiled(
+                cache / f"cena_{dados.shape[0]}x{dados.shape[1]}", meta
+            )
+            self._item_tiled.setZValue(-10)
+            self._view._canvas.addItem(self._item_tiled)
+            self._item_ortofoto.clear()
+        except (TypeError, ValueError, OSError) as exc:
+            self._item_ortofoto.setImage(self._cinza, levels=(0.0, 1.0))
+            self.statusBar().showMessage(
+                f"Tiling indisponível ({exc}); usando imagem direta / "
+                f"direct image fallback"
+            )
 
     def _carregar_termal(
         self,
@@ -2569,6 +2686,163 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             return None
         self.statusBar().showMessage(f"GeoPackage exportado / Exported: {saida}")
         return saida
+
+    # ── Fase 4 — Relatório do projeto (PDF via Qt / SVG puro) ───────────────
+
+    def _exportar_relatorio(self) -> None:
+        """Diálogo de exportação do relatório (PDF ou SVG)."""
+        if self._cinza is None or self._gsd is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto antes de exportar o relatório / "
+                "Open an orthophoto before exporting the report",
+            )
+            return
+        formato, ok = QInputDialog.getItem(
+            self, "Formato do relatório / Report format",
+            "Formato / Format:", ["PDF", "SVG"], 0, False,
+        )
+        if not ok:
+            return
+        extensao = formato.lower()
+        caminho, _ = QFileDialog.getSaveFileName(
+            self, "Exportar relatório / Export report",
+            f"relatorio_heritage.{extensao}",
+            f"{formato} (*.{extensao})",
+        )
+        if not caminho:
+            return
+        self._gerar_relatorio(extensao, caminho)
+
+    def _parametros_relatorio(self) -> Dict[str, Any]:
+        """Parâmetros atuais do painel para a legenda do relatório."""
+        return {
+            "passo_m / step": f"{self._spin_passo.value():.4g}",
+            "raio_min_curvatura_m / min bend radius":
+                f"{self._spin_raio.value():.4g}",
+            "peso_criticidade / criticality weight":
+                f"{self._spin_peso_crit.value():.4g}",
+            "peso_perpendicularidade / perp. weight":
+                f"{self._spin_peso_perp.value():.4g}",
+        }
+
+    def _metricas_relatorio(self) -> Dict[str, str]:
+        """Métricas atuais do planejamento para a legenda do relatório."""
+        criticidade_max = (
+            float(np.nanmax(self._criticidade)) if self._criticidade is not None else None
+        )
+        return metricas_para_legenda(
+            comprimento_m=float((self._plano or {}).get("comprimento_m", 0.0)),
+            n_pontos_osp=(
+                len(self._pontos_modal_uv) if self._pontos_modal_uv is not None else None
+            ),
+            criticidade_max=criticidade_max,
+            n_regioes=(
+                len(self._regioes_desenhadas) if self._regioes_desenhadas else None
+            ),
+        )
+
+    def _gerar_relatorio(
+        self, formato: str, caminho: Union[str, Path]
+    ) -> Optional[Path]:
+        """Gera o relatório (SVG puro ou PDF via QPdfWriter) e grava em disco."""
+        rota = (self._plano or {}).get("pontos_m")
+        parametros = self._parametros_relatorio()
+        metricas = self._metricas_relatorio()
+        try:
+            if formato == "svg":
+                gera_svg_relatorio(
+                    self._cinza, rota, float(self._gsd), parametros, metricas, caminho
+                )
+            elif formato == "pdf":
+                self._render_pdf(caminho, rota, parametros, metricas)
+            else:
+                raise ValueError(f"formato inválido: {formato!r} (use 'pdf' ou 'svg')")
+        except (TypeError, ValueError, OSError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao exportar relatório: {exc}"
+            )
+            return None
+        self.statusBar().showMessage(f"Relatório exportado / Report exported: {caminho}")
+        return Path(caminho)
+
+    def _render_pdf(
+        self,
+        caminho: Union[str, Path],
+        rota_m: Optional[np.ndarray],
+        parametros: Dict[str, Any],
+        metricas: Dict[str, str],
+    ) -> None:
+        """Renderiza o relatório em PDF com QPdfWriter (A4, 150 dpi).
+
+        A ortofoto é reduzida a no máximo ~1600 px no maior lado (a página A4
+        a 150 dpi tem ~1240×1754 px); a rota é desenhada em coordenadas de
+        pixel da página (escala = px da página / px da imagem reduzida).
+        """
+        dados = np.round(
+            np.clip(np.nan_to_num(self._cinza, nan=0.0), 0.0, 1.0) * 255.0
+        ).astype(np.uint8)
+        maior = max(dados.shape)
+        if maior > 1600:
+            fator = 1600.0 / maior
+            from PIL import Image as _Img
+
+            dados = np.asarray(
+                _Img.fromarray(dados).resize(
+                    (
+                        max(1, int(round(dados.shape[1] * fator))),
+                        max(1, int(round(dados.shape[0] * fator))),
+                    ),
+                    _Img.BILINEAR,
+                )
+            )
+        escritor = QtGui.QPdfWriter(str(caminho))
+        escritor.setPageSize(QtGui.QPageSize(QtGui.QPageSize.PageSizeId.A4))
+        escritor.setResolution(150)
+        pintor = QtGui.QPainter(escritor)
+        try:
+            pagina = pintor.window()
+            margem = 24
+            area_w = pagina.width() - 2 * margem
+            # Ortofoto (largura total da área útil, altura proporcional)
+            escala = area_w / dados.shape[1]
+            img_altura = int(dados.shape[0] * escala)
+            altura, largura = dados.shape
+            imagem = QtGui.QImage(
+                dados.data, largura, altura, largura,
+                QtGui.QImage.Format.Format_Grayscale8,
+            ).copy()
+            pintor.drawImage(QRectF(margem, margem, area_w, img_altura), imagem)
+            y = margem + img_altura + 30
+            # Rota (pixels de página; y cresce para baixo → inverte v)
+            if rota_m is not None and len(rota_m) >= 2:
+                rota = np.asarray(rota_m, dtype=float)
+                gsd = float(self._gsd)
+                pontos = [
+                    QPointF(
+                        margem + p[0] / gsd * escala,
+                        margem + (dados.shape[0] - p[1] / gsd) * escala,
+                    )
+                    for p in rota
+                ]
+                pena = QtGui.QPen(QtGui.QColor(60, 220, 60))
+                pena.setWidth(2)
+                pintor.setPen(pena)
+                for a, b in zip(pontos, pontos[1:]):
+                    pintor.drawLine(a, b)
+            # Legenda
+            pintor.setPen(QtGui.QColor(40, 40, 40))
+            fonte = QtGui.QFont("sans-serif", 10)
+            pintor.setFont(fonte)
+            for nome, valor in parametros.items():
+                pintor.drawText(margem, y, f"{nome}: {valor}")
+                y += 16
+            y += 8
+            for nome, valor in metricas.items():
+                pintor.drawText(margem, y, f"{nome}: {valor}")
+                y += 16
+        finally:
+            pintor.end()
 
     def _gerar_cenario_lua(self, caminho: Optional[str] = None) -> Optional[str]:
         """Converte a rota em `GeometriaEstrutura` MSE e salva o cenário Lua.
