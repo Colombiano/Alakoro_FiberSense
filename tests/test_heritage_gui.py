@@ -502,3 +502,59 @@ def test_modal_aplicar_sem_pontos_nem_deteccao_avisa(janela, ortofoto_caminho, m
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     janela._ao_aplicar_regioes_modal()  # sem pontos
     assert any("Calcule os pontos ótimos" in a for a in avisos)
+
+
+# ─── Exportação georreferenciada (Fase 2: GeoTIFF/GeoPackage via GDAL) ───────
+
+from alakoro.heritage.georef import HAS_GDAL  # noqa: E402
+
+precisa_gdal_gui = pytest.mark.skipif(not HAS_GDAL, reason="GDAL não instalado")
+
+
+@precisa_gdal_gui
+def test_exportar_geotiff_da_cena(janela, ortofoto_caminho, tmp_path):
+    """Exportar a ortofoto da cena como GeoTIFF e reler (GSD/CRS) de verdade."""
+    from alakoro.heritage.io_ortofoto import carrega_ortofoto
+
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    saida = janela._exportar_geotiff_atual(str(tmp_path / "cena.tif"), "EPSG:31983")
+    assert saida is not None and Path(saida).is_file()
+    info = carrega_ortofoto(saida)
+    assert info["gsd_m_px"] == pytest.approx(GSD, abs=1e-9)
+    assert info["crs"] == "EPSG:31983"
+    assert info["imagem"].shape == (120, 160)
+    assert "GeoTIFF" in janela.statusBar().currentMessage()
+
+
+@precisa_gdal_gui
+def test_exportar_geopackage_da_rota(janela, ortofoto_caminho, tmp_path, qtbot):
+    """Planejar e exportar a rota como GeoPackage (relê via OGR)."""
+    from osgeo import ogr
+
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    _detectar(janela, qtbot)
+    _planejar(janela, qtbot)
+    saida = janela._exportar_geopackage_rota(str(tmp_path / "rota.gpkg"), "EPSG:31983")
+    assert saida is not None and Path(saida).is_file()
+    fonte = ogr.Open(str(saida))
+    camada = fonte.GetLayerByName("rota_fibra")
+    assert camada.GetFeatureCount() == 1
+    assert camada.GetSpatialRef().GetAuthorityCode(None) == "31983"
+    fonte = None
+    assert "GeoPackage" in janela.statusBar().currentMessage()
+
+
+def test_exportar_georreferenciado_sem_gdal_avisa_pt(
+    janela, ortofoto_caminho, monkeypatch
+):
+    """GDAL ausente (mock) → diálogo de exportação avisa PT orientando instalar."""
+    import alakoro.gui.heritage_planning as gui_hp
+
+    monkeypatch.setattr(gui_hp, "HAS_GDAL", False)
+    avisos = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
+    )
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    janela._exportar_georreferenciado()
+    assert avisos and "GDAL" in avisos[0]

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -37,6 +37,7 @@ try:
         QGroupBox,
         QInputDialog,
         QLabel,
+        QLineEdit,
         QMainWindow,
         QMessageBox,
         QProgressDialog,
@@ -60,6 +61,12 @@ from ..heritage.fotogrametria import (
     gera_ortofoto_da_malha,
     gerar_reconstrucao_colmap,
     valida_fotos,
+)
+from ..heritage.georef import (
+    HAS_GDAL,
+    _MENSAGEM_GDAL,
+    grava_geopackage,
+    grava_geotiff,
 )
 from ..heritage.io_ortofoto import carrega_ortofoto
 from ..heritage.modal import (
@@ -675,6 +682,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
         acao_exportar = toolbar.addAction("🗺️ Exportar GeoJSON / Export GeoJSON...")
         acao_exportar.triggered.connect(lambda: self._exportar_geojson())
+        acao_geo = toolbar.addAction(
+            "🌐 Exportar georreferenciado (GDAL) / Export georeferenced (GDAL)..."
+        )
+        acao_geo.triggered.connect(lambda: self._exportar_georreferenciado())
         acao_lua = toolbar.addAction("🌙 Gerar cenário MSE (Lua) / Generate MSE scenario (Lua)...")
         acao_lua.triggered.connect(lambda: self._gerar_cenario_lua())
         acao_limpar = toolbar.addAction("🧹 Limpar rota / Clear route")
@@ -1907,6 +1918,143 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         )
         self.statusBar().showMessage(f"GeoJSON exportado / Exported: {caminho}")
         return dados
+
+    # ── Exportação georreferenciada (GDAL: GeoTIFF da cena, GeoPackage da rota)
+
+    def _exportar_georreferenciado(self) -> None:
+        """Diálogo de exportação georreferenciada (Fase 2): conteúdo + CRS.
+
+        Oferece "Ortofoto (GeoTIFF)" quando há cena carregada e "Rota
+        (GeoPackage)" quando há rota planejada; pede o CRS (default o da
+        ortofoto, senão EPSG:31983 — SIRGAS 2000 / UTM 23S).
+        """
+        if not HAS_GDAL:
+            QMessageBox.warning(self, "Aviso / Warning", _MENSAGEM_GDAL)
+            return
+        opcoes = []
+        if self._cinza is not None:
+            opcoes.append("Ortofoto (GeoTIFF)")
+        if self._plano is not None:
+            opcoes.append("Rota (GeoPackage)")
+        if not opcoes:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto e/ou planeje a rota antes de exportar / "
+                "Open an orthophoto and/or plan the route before exporting",
+            )
+            return
+
+        dialogo = QDialog(self)
+        dialogo.setWindowTitle(
+            "🌐 Exportar georreferenciado / Export georeferenced (GDAL)"
+        )
+        forma = QFormLayout(dialogo)
+        combo = QComboBox()
+        combo.addItems(opcoes)
+        forma.addRow("Conteúdo / Content:", combo)
+        edicao_crs = QLineEdit(self._crs or "EPSG:31983")
+        edicao_crs.setToolTip(
+            "Sistema de referência de saída / Output CRS "
+            "(SIRGAS 2000 / UTM 23S = EPSG:31983)"
+        )
+        forma.addRow("CRS (ex.: EPSG:31983):", edicao_crs)
+        botoes = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        botoes.accepted.connect(dialogo.accept)
+        botoes.rejected.connect(dialogo.reject)
+        forma.addRow(botoes)
+        if dialogo.exec() != QDialog.DialogCode.Accepted:
+            return
+        crs = edicao_crs.text().strip() or "EPSG:31983"
+        if combo.currentText().startswith("Ortofoto"):
+            caminho, _ = QFileDialog.getSaveFileName(
+                self, "Exportar GeoTIFF / Export GeoTIFF",
+                "ortofoto.tif", "GeoTIFF (*.tif *.tiff)",
+            )
+            if caminho:
+                self._exportar_geotiff_atual(caminho, crs)
+        else:
+            caminho, _ = QFileDialog.getSaveFileName(
+                self, "Exportar GeoPackage / Export GeoPackage",
+                "rota_fibra.gpkg", "GeoPackage (*.gpkg)",
+            )
+            if caminho:
+                self._exportar_geopackage_rota(caminho, crs)
+
+    def _exportar_geotiff_atual(
+        self, caminho: Union[str, Path], crs: str
+    ) -> Optional[Path]:
+        """Grava a ortofoto/nuvem da cena como GeoTIFF (transformacao atual).
+
+        Parameters
+        ----------
+        caminho : str | Path
+            Arquivo ``.tif`` de saída.
+        crs : str
+            CRS de saída (ex.: "EPSG:31983").
+
+        Returns
+        -------
+        Path | None
+            Caminho gravado, ou None em falha (aviso PT exibido).
+        """
+        transf = self._transformacao_atual()
+        if self._cinza is None or transf is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de exportar / "
+                "Open an orthophoto or cloud before exporting",
+            )
+            return None
+        try:
+            saida = grava_geotiff(self._cinza, transf, crs, caminho)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao exportar GeoTIFF: {exc}"
+            )
+            return None
+        self.statusBar().showMessage(f"GeoTIFF exportado / Exported: {saida}")
+        return saida
+
+    def _exportar_geopackage_rota(
+        self, caminho: Union[str, Path], crs: str
+    ) -> Optional[Path]:
+        """Grava a rota planejada como GeoPackage vetorial (LineString).
+
+        Parameters
+        ----------
+        caminho : str | Path
+            Arquivo ``.gpkg`` de saída.
+        crs : str
+            CRS de saída (ex.: "EPSG:31983").
+
+        Returns
+        -------
+        Path | None
+            Caminho gravado, ou None em falha (aviso PT exibido).
+        """
+        if self._plano is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Planeje a rota antes de exportar / Plan the route before exporting"
+            )
+            return None
+        dados = rota_para_geojson(
+            self._plano["pontos_m"], sistema_referencia=crs
+        )
+        dados["features"][0]["properties"]["comprimento_m"] = float(
+            self._plano["comprimento_m"]
+        )
+        try:
+            saida = grava_geopackage(dados, crs, caminho)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao exportar GeoPackage: {exc}"
+            )
+            return None
+        self.statusBar().showMessage(f"GeoPackage exportado / Exported: {saida}")
+        return saida
 
     def _gerar_cenario_lua(self, caminho: Optional[str] = None) -> Optional[str]:
         """Converte a rota em `GeometriaEstrutura` MSE e salva o cenário Lua.
