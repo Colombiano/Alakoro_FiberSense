@@ -3,14 +3,15 @@
 **Data do plano:** 2026-12-28 (noite)
 **Propósito:** mapa de retomada para as pendências listadas a partir de
 `docs/planejamento_heritage_ortofotos.md` (§7), `docs/technical_audit_das_dts_dss.md`
-(§7) e `docs/estado_sessao_2026-12-28.md`. **Ao retomar qualquer item, leia
-primeiro `docs/estado_sessao_2026-12-28.md`** (quirks do ambiente e convenções)
+(§7) e `docs/estado_sessao_2026-12-29.md`. **Ao retomar qualquer item, leia
+primeiro `docs/estado_sessao_2026-12-29.md`** (quirks do ambiente e convenções)
 e este plano.
 
-**Estado atual da base:** suíte 1176 passed / 9 skipped; venv editável
-(`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); as três
-frentes de retomada (4.1 picking 3D, 4.2 ortofoto da malha, 4.3 FEA modal)
-estão **concluídas e pushadas em `main`**.
+**Estado atual da base:** suíte 1180 passed / 10 skipped; venv editável
+(`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fase 1a
+(ortofoto da malha na GUI) **concluída em 2026-12-29** (commit `9f131d5`,
+ver §1a); as três frentes de retomada (4.1 picking 3D, 4.2 ortofoto da
+malha, 4.3 FEA modal) estão **concluídas e pushadas em `main`**.
 
 **Legenda de esforço:** P = ~1 sessão (até 4 h), M = 2–5 sessões, G = semana+.
 
@@ -48,7 +49,7 @@ independentes do eixo principal — 16 casa naturalmente com a Fase 12 (CI/CD);
 
 ## Fase 1 — GUI: integrar na interface o que já existe na API
 
-### 1a. Ortofoto da malha na GUI (P)
+### 1a. Ortofoto da malha na GUI (P) — ✅ CONCLUÍDA em 2026-12-29 (commit `9f131d5`)
 
 **Contexto:** `gera_ortofoto_da_malha(cfg)` (`alakoro/heritage/fotogrametria.py`)
 já gera ortofoto sem Docker a partir do `scene_dense_mesh_texture.ply`, mas a
@@ -57,20 +58,29 @@ só oferece "auto/odm/colmap" — e "colmap" encerra com o `RuntimeError` de
 assimetria que **mudou** (agora orienta usar `gera_ortofoto_da_malha`).
 
 **Passos:**
-1. No diálogo de geração, adicionar opção de método "ortofoto da malha
+1. ~~No diálogo de geração, adicionar opção de método "ortofoto da malha
    (sem Docker)" que: roda `gerar_reconstrucao_colmap(cfg, executar=True)`
    com `cfg.texturizar=True`, depois `gera_ortofoto_da_malha(cfg,
-   resolucao_m_px=gsd_solicitado)`, e carrega o PNG via `_aplicar_ortofoto`.
-2. Atualizar o `RuntimeError` de assimetria em `gera_ortofoto` (texto já
-   menciona a malha — conferir se a GUI traduz bem).
-3. Mensagens PT bilíngues, mesmo padrão do `_WorkerHeritage`/progresso.
+   resolucao_m_px=gsd_solicitado)`, e carrega o PNG via `_aplicar_ortofoto`.~~ ✅
+2. ~~Atualizar o `RuntimeError` de assimetria em `gera_ortofoto` (texto já
+   menciona a malha — conferir se a GUI traduz bem).~~ ✅ (mensagem agora
+   cita a opção 'malha' da GUI como o caminho sem Docker)
+3. ~~Mensagens PT bilíngues, mesmo padrão do `_WorkerHeritage`/progresso.~~ ✅
 
-**Validação:** E2E real com `examples/gera_fotos_fachada_sintetica.py` +
+**Validação:** ✅ E2E real com `examples/gera_fotos_fachada_sintetica.py` +
 `QT_QPA_PLATFORM=offscreen` nos testes + screenshot no display real (quirk 8 do
 estado de sessão: esperar paint antes de `grabFramebuffer`).
 
-**Testes:** estender `tests/test_heritage_gui.py` (diálogo com método malha,
-subprocess mockado como `test_heritage_geracao.py` já faz).
+**Testes:** ✅ `tests/test_heritage_gui.py` estendido (diálogo com método
+malha, subprocess/executáveis externos mockados como
+`test_heritage_geracao.py` já faz).
+
+**Bugs reais encontrados na validação de execução (corrigidos no mesmo
+commit):** (1) `colmap mapper` com `multiple_models=1` gravava o modelo BOM em
+`sparse/1` e deixava um modelo degenerado (0 pontos) em `sparse/0`, quebrando o
+`InterfaceCOLMAP` com `std::bad_alloc` → `--Mapper.multiple_models 0`; (2) o
+exemplo sintético renderizava as câmeras sem rotação (translação pura) e o SfM
+triangulava 0 pontos → câmeras com look-at para o centro da parede.
 
 ### 1b. OSP modal na GUI (M)
 
