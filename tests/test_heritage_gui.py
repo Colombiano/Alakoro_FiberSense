@@ -471,6 +471,45 @@ def test_modal_dimensoes_com_e_sem_cena(janela, ortofoto_caminho):
     assert altura == pytest.approx(120 * GSD)
 
 
+def test_modal_contorno_da_nuvem_e_criterio_curvatura(
+    janela, ortofoto_caminho, qtbot, monkeypatch
+):
+    """Checkbox 'contorno da nuvem' passa a máscara de domínio; critério vai na chamada."""
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    # nuvem simulada: máscara 'valida' com uma abertura
+    valida = np.ones((60, 80), dtype=bool)
+    valida[24:36, 32:48] = False
+    janela._imagem_nuvem = {
+        "valida": valida,
+        "profundidade": np.zeros((60, 80)),
+        "transformacao": {"umin": 0.0, "vmin": 0.0, "resolucao_m_px": GSD},
+    }
+    fake = _fake_analise_modal()
+    monkeypatch.setattr(
+        "alakoro.gui.heritage_planning.analise_modal_fachada", fake
+    )
+    janela._check_modal_contorno.setChecked(True)
+    janela._combo_modal_criterio.setCurrentText("curvatura")
+
+    with qtbot.waitSignal(janela.modal_concluido, timeout=15000):
+        janela._ao_clicar_calcular_modal()
+
+    chamada = fake.chamadas[0]
+    assert chamada["criterio"] == "curvatura"
+    assert chamada["mascara_dominio"].shape == (19, 25)
+    assert chamada["mascara_dominio"].dtype == bool
+    assert not chamada["mascara_dominio"].all()  # abertura presente
+
+    # sem nuvem e com o check marcado → aviso e nada roda
+    janela._imagem_nuvem = None
+    avisos = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
+    )
+    assert janela._ao_clicar_calcular_modal() is None
+    assert any("nuvem" in a for a in avisos)
+
+
 def test_modal_erro_analise_mostra_warning_pt(
     janela, ortofoto_caminho, qtbot, monkeypatch
 ):

@@ -93,6 +93,7 @@ from ..heritage.io_ortofoto import carrega_ortofoto
 from ..heritage.modal import (
     CATÁLOGO_MECÂNICO,
     analise_modal_fachada,
+    mascara_dominio_da_valida,
     mascara_regioes_prioritarias,
 )
 from ..heritage.mse_integracao import gera_cenario_lua, rota_para_geometria
@@ -694,6 +695,21 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             "Gauge length do DAS/DSS (0 desativa a detectabilidade) / DAS/DSS "
             "gauge length (0 disables detectability)"
         )
+        self._combo_modal_criterio = QComboBox()
+        self._combo_modal_criterio.addItems(["deslocamento", "curvatura"])
+        self._combo_modal_criterio.setToolTip(
+            "Observável do EffI: deslocamento (acelerômetro) ou ‖κx‖ "
+            "(curvatura, DAS puro) / EffI observable: displacement "
+            "(accelerometer) or ‖κx‖ (curvature, pure DAS)"
+        )
+        self._check_modal_contorno = QCheckBox(
+            "usar contorno da nuvem / use cloud outline"
+        )
+        self._check_modal_contorno.setToolTip(
+            "Domínio mascarado pela 'valida' da projeção da nuvem (furos e "
+            "contorno real) / Masked domain from the cloud projection "
+            "('valida'): openings and real outline"
+        )
         self._spin_modal_raio = self._criar_spin(0.5, 0.01, 100.0, 2, " m")
         self._spin_modal_raio.setToolTip(
             "Raio de influência de cada ponto ao virar região prioritária / "
@@ -705,6 +721,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         form_placa.addRow("nº pontos / points:", self._spin_modal_n_sensores)
         form_placa.addRow("nº modos / modes:", self._spin_modal_n_modos)
         form_placa.addRow("gauge_length:", self._spin_modal_gauge)
+        form_placa.addRow("critério / criterion:", self._combo_modal_criterio)
+        form_placa.addRow(self._check_modal_contorno)
         form_placa.addRow("raio_região / region radius:", self._spin_modal_raio)
         forma_modal.addWidget(grupo_placa)
 
@@ -1781,7 +1799,20 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             n_sensores=int(self._spin_modal_n_sensores.value()),
             n_modos=int(self._spin_modal_n_modos.value()),
             gauge_length_m=self._spin_modal_gauge.value(),
+            criterio=self._combo_modal_criterio.currentText(),
         )
+        if self._check_modal_contorno.isChecked():
+            if self._imagem_nuvem is None:
+                QMessageBox.warning(
+                    self, "Aviso / Warning",
+                    "Abra uma nuvem de pontos antes de usar o contorno / "
+                    "Open a point cloud before using the outline",
+                )
+                return None
+            valida = np.asarray(self._imagem_nuvem["valida"], dtype=bool)
+            kwargs["mascara_dominio"] = mascara_dominio_da_valida(
+                valida, 24, 18
+            )
         thread = self._iniciar_worker(
             tarefa=lambda: analise_modal_fachada(**kwargs),
             ao_finalizar=self._ao_modal_concluido,
