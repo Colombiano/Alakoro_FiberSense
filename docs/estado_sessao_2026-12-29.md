@@ -20,7 +20,7 @@ Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS ou COLMAP+OpenMVS→m
 → ortofoto/nuvem → detecção + térmica + regiões OSP → criticidade → rota 2D
 ou 3D → GeoJSON + cenário Lua MSE**, com editor Qt, picking 3D e OSP modal.
 
-**Suíte de testes:** 1231 passed / 10 skipped (10 skips = protobuf indisponível
+**Suíte de testes:** 1257 passed / 10 skipped (10 skips = protobuf indisponível
 no build local + docker/colmap presentes + PDAL não instalado + cenário "sem
 GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 
@@ -110,6 +110,16 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
    classificação da ortofoto real → alvenaria (52%), máscara PNG roundtrip,
    screenshots offscreen e display :0 (`/var/tmp/fase3_e2e/`).
    - **Suíte:** 1204/10 → **1231 passed / 10 skipped**.
+7. **Fase 4 — tiling gigapixel + relatório PDF/SVG** (mesma madrugada):
+   `alakoro/heritage/tiling.py` (pirâmide 256² PNG no cache em disco,
+   ~4/3 de n em tiles; `_ItemOrtofotoTiled` pinta só os tiles da câmera,
+   LRU 64; imagens ≤ 4096 px seguem o ImageItem direto), `relatorio.py`
+   (SVG XML puro com ortofoto base64 + rota + legenda; PDF via QPdfWriter
+   A4 150 dpi) e ação "📄 Exportar relatório..." na toolbar. +26 testes.
+   **Validação E2E real:** SVG 218 KB / PDF 90 KB (rota 4,00 m da ortofoto
+   da Fase 1a), pirâmide 21 MPix em 1,5 s, 16 tiles visíveis no canto
+   (`/var/tmp/fase4_e2e/`).
+   - **Suíte:** 1231/10 → **1257 passed / 10 skipped**.
 
 ## 3. Estado do ambiente (máquina do usuário) — herda 2026-12-28
 
@@ -167,11 +177,10 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 ## 5. Ao retornar: frentes restantes
 
 1. **Plano de pendências (`docs/plano_implementacao_pendencias.md`):**
-   Fases 1a, 1b, 2 e 3 concluídas — a próxima da fila é a **Fase 4 (Tiling
-   gigapixel + exportação PDF/SVG, M; deep = G)**: pirâmide de tiles com
-   cache para ortofotos grandes (hoje o canvas carrega a imagem inteira,
-   limite ~50–100 MPix) e relatório PDF/SVG (SVG manual + PDF via Qt
-   `QPdfWriter`, sem deps novas). Depois Fases 5–13 conforme o plano
+   Fases 1a, 1b, 2, 3 e 4 concluídas — a próxima da fila é a **Fase 5
+   (Evoluções da FEA modal, M/G)**: geometria não retangular (extrusão da
+   malha OpenMVS), EffI sobre curvatura (observável DAS), BC de contato real,
+   solvers externos como extras. Depois Fases 6–13 conforme o plano
    (14–16 opcionais).
 2. **Etapas futuras da linha modal** (conforme 2026-12-28): geometria não
    retangular/extrusão da malha OpenMVS; EffI sobre curvatura (observável DAS

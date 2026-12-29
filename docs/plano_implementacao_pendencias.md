@@ -7,14 +7,14 @@
 primeiro `docs/estado_sessao_2026-12-29.md`** (quirks do ambiente e convenções)
 e este plano.
 
-**Estado atual da base:** suíte 1231 passed / 10 skipped; venv editável
+**Estado atual da base:** suíte 1257 passed / 10 skipped; venv editável
 (`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fases 1a
 (ortofoto da malha na GUI, commit `9f131d5`), 1b (OSP modal na GUI,
-`5acbf41`), 2 (escrita georreferenciada GDAL, `89eec40`) e **3 (regiões
-desenhadas + mapa de materiais + classificação ML)** **concluídas em
-2026-12-29** (ver §1a/§1b/§2); as três frentes de retomada (4.1 picking 3D,
-4.2 ortofoto da malha, 4.3 FEA modal) estão **concluídas e pushadas em
-`main`**.
+`5acbf41`), 2 (escrita georreferenciada GDAL, `89eec40`), 3 (regiões
+desenhadas + mapa de materiais + classificação ML, `42ed9cd`) e **4 (tiling
+gigapixel + relatório PDF/SVG)** **concluídas em 2026-12-29** (ver §1a/§1b/§2);
+as três frentes de retomada (4.1 picking 3D, 4.2 ortofoto da malha, 4.3 FEA
+modal) estão **concluídas e pushadas em `main`**.
 
 **Legenda de esforço:** P = ~1 sessão (até 4 h), M = 2–5 sessões, G = semana+.
 
@@ -180,19 +180,29 @@ máscara, screenshots em `/var/tmp/fase3_e2e/`).
 
 ---
 
-## Fase 4 — Tiling gigapixel + exportação PDF/SVG (M; deep = G)
+## Fase 4 — Tiling gigapixel + exportação PDF/SVG (M; deep = G) — ✅ CONCLUÍDA em 2026-12-29
 
 **Passos:**
-1. Tiling: pirâmide de tiles (zoom levels) em `QGraphicsView` com cache em
-   disco para ortofotos grandes; hoje o canvas carrega a imagem inteira em
-   memória (limite prático ~50–100 MPix).
-2. Exportação do projeto: relatório PDF/SVG (ortofoto + rota + legenda +
-   parâmetros + métricas) — reportlab/svgwrite seriam deps novas: preferir
-   gerar SVG manual (XML puro) + PNGs embutidos; PDF via Qt
-   (`QPrinter`/`QPdfWriter`, já disponível com PySide6 — sem dep nova).
+1. ~~Tiling: pirâmide de tiles (zoom levels) com cache em disco para ortofotos
+   grandes; o canvas só decodifica os tiles visíveis; fallback para o caminho
+   atual em imagens pequenas (ex.: < 4096 px no maior lado).~~ ✅
+   (`alakoro/heritage/tiling.py` — NumPy/PIL puro; tiles 256² PNG em
+   `$XDG_CACHE_HOME/alakoro/piramides`; `_ItemOrtofotoTiled` no GUI pinta só
+   os tiles da câmera, LRU 64; imagens ≤ 4096 px seguem o `ImageItem` direto,
+   sem regressão)
+2. ~~Exportação do projeto: relatório PDF/SVG (ortofoto + rota + legenda +
+   parâmetros + métricas) — SVG manual (XML puro) + PNGs embutidos; PDF via
+   Qt (`QPdfWriter`, sem dep nova).~~ ✅ (`alakoro/heritage/relatorio.py` —
+   SVG puro testável sem Qt; `QPdfWriter` A4 150 dpi; ação "📄 Exportar
+   relatório..." na toolbar)
 
-**Testes:** geração de SVG com rota/cores corretas; PDF não vazio; tiling com
-ortofoto sintética grande (montar pirâmide e conferir zoom levels).
+**Validação:** ✅ E2E offscreen com a ortofoto da Fase 1a: SVG 218 KB / PDF
+90 KB com a rota de 4,00 m; pirâmide de 21 MPix em 1,5 s (16 tiles visíveis
+no canto); screenshots em `/var/tmp/fase4_e2e/`.
+
+**Testes:** ✅ 26 novos — tiling (13), relatório SVG (9) e GUI (4: SVG/PDF
+gerados, imagem grande usa tiling + regressão do caminho pequeno, aviso sem
+cena).
 
 ---
 
