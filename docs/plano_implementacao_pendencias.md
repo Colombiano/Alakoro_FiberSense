@@ -7,11 +7,12 @@
 primeiro `docs/estado_sessao_2026-12-29.md`** (quirks do ambiente e convenções)
 e este plano.
 
-**Estado atual da base:** suíte 1180 passed / 10 skipped; venv editável
-(`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fase 1a
-(ortofoto da malha na GUI) **concluída em 2026-12-29** (commit `9f131d5`,
-ver §1a); as três frentes de retomada (4.1 picking 3D, 4.2 ortofoto da
-malha, 4.3 FEA modal) estão **concluídas e pushadas em `main`**.
+**Estado atual da base:** suíte 1185 passed / 10 skipped; venv editável
+(`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fases 1a
+(ortofoto da malha na GUI, commit `9f131d5`) e **1b (OSP modal na GUI)**
+**concluídas em 2026-12-29** (ver §1a/§1b); as três frentes de retomada
+(4.1 picking 3D, 4.2 ortofoto da malha, 4.3 FEA modal) estão **concluídas e
+pushadas em `main`**.
 
 **Legenda de esforço:** P = ~1 sessão (até 4 h), M = 2–5 sessões, G = semana+.
 
@@ -82,32 +83,36 @@ commit):** (1) `colmap mapper` com `multiple_models=1` gravava o modelo BOM em
 exemplo sintético renderizava as câmeras sem rotação (translação pura) e o SfM
 triangulava 0 pontos → câmeras com look-at para o centro da parede.
 
-### 1b. OSP modal na GUI (M)
+### 1b. OSP modal na GUI (M) — ✅ CONCLUÍDA em 2026-12-29 (commit `5acbf41`)
 
 **Contexto:** `analise_modal_fachada()` (`alakoro/heritage/modal.py`) devolve
 `pontos_otimos_xy` e `mascara_regioes_prioritarias()` rasteriza para
 `combina_criticidade` — hoje só via API.
 
 **Passos:**
-1. Painel "🧊 Modal/OSP" no `JanelaPlanejamentoHeritage` (dock lateral):
+1. ~~Painel "🧊 Modal/OSP" no `JanelaPlanejamentoHeritage` (dock lateral):
    parâmetros (espessura, material, apoios, nº de pontos, gauge) e botão
-   "Calcular pontos ótimos".
-2. Exibir pontos ótimos como overlay no canvas 2D (scatter azul) e como
-   marcadores na vista 3D (reutilizar `_origem_gl`-like items).
-3. Botão "Aplicar como regiões prioritárias" → roda
+   "Calcular pontos ótimos".~~ ✅ (inclui também nº de modos — necessário:
+   o default da API, 10, excedia n_sensores=8 e quebrava a primeira execução
+   real)
+2. ~~Exibir pontos ótimos como overlay no canvas 2D (scatter azul) e como
+   marcadores na vista 3D (reutilizar o padrão dos marcadores de
+   origem/destino existentes).~~ ✅
+3. ~~Botão "Aplicar como regiões prioritárias" → roda
    `mascara_regioes_prioritarias` sobre a `transformacao` atual e recombina a
    criticidade (`_pesos_criticidade` + `combina_criticidade` com
    `regioes_prioritarias=`) — replaneja automaticamente (padrão existente
-   `_replaneja_ao_mudar_parametro`).
-4. Extensões u/v da fachada: usar `self._imagem_nuvem["transformacao"]` quando
-   há nuvem; senão dimensões informadas pelo usuário.
+   `_replaneja_ao_mudar_parametro`).~~ ✅
+4. ~~Extensões u/v da fachada: usar `self._imagem_nuvem["transformacao"]`
+   quando há nuvem; senão dimensões informadas pelo usuário.~~ ✅
+   (ortofoto 2D também fornece a transformação: umin=vmin=0, res=GSD)
 
-**Validação:** E2E offscreen (pontos dentro do domínio, replanejamento
-disparado) + manual no display real.
+**Validação:** ✅ E2E offscreen com análise modal real (pontos dentro do
+domínio, replanejamento disparado) + screenshots no display real (quirk 8;
+quirk 15 só offscreen).
 
-**Testes:** `tests/test_heritage_modal.py` cobre a matemática; adicionar 3–4
-testes GUI em `tests/test_heritage_gui.py` (mock de `modos_placa` para
-rapidez).
+**Testes:** ✅ 5 novos em `tests/test_heritage_gui.py` (mock de
+`analise_modal_fachada` para rapidez).
 
 ---
 

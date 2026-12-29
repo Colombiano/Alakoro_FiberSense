@@ -8,19 +8,19 @@ pronto, o estado do ambiente e as frentes pendentes.
 
 ## 1. Onde paramos
 
-**Fase 1a do plano de pendências CONCLUÍDA** (commit `9f131d5`): a GUI do
-planejamento heritage agora gera ortofoto **pela malha texturizada, sem
-Docker** — o diálogo "📷 Gerar ortofoto das fotos" ganhou o método "malha"
-(`gerar_reconstrucao_colmap` com `texturizar=True` + `gera_ortofoto_da_malha`
-na resolução solicitada, 0 = 0,02 m/px), no `_WorkerHeritage` com progresso
-por sinal, carregando o PNG no canvas pelo mesmo caminho do ODM.
+**Fases 1a e 1b do plano de pendências CONCLUÍDAS** (commits `9f131d5` e
+`5acbf41`, ver §2): a GUI do planejamento heritage gera ortofoto **pela malha
+texturizada, sem Docker** (diálogo 📷, método "malha") **e** faz
+**posicionamento ótimo de sensores (OSP modal MAC/EffI)** no fluxo visual —
+dock "🧊 Modal/OSP" calcula os pontos ótimos, exibe no canvas 2D e na vista
+3D e aplica como regiões prioritárias que recombem a criticidade e replanejam
+a rota da fibra automaticamente.
 
 Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS ou COLMAP+OpenMVS→malha)
-→ ortofoto/nuvem → detecção + térmica → criticidade → rota 2D ou 3D → GeoJSON +
-cenário Lua MSE**, com editor Qt (`Ferramentas → 🏛️ Planejamento Heritage`),
-picking 3D e, agora, geração de ortofoto sem Docker ponta-a-ponta na GUI.
+→ ortofoto/nuvem → detecção + térmica + regiões OSP → criticidade → rota 2D
+ou 3D → GeoJSON + cenário Lua MSE**, com editor Qt, picking 3D e OSP modal.
 
-**Suíte de testes:** 1180 passed / 10 skipped (10 skips = protobuf indisponível
+**Suíte de testes:** 1185 passed / 10 skipped (10 skips = protobuf indisponível
 no build local + docker/colmap presentes + PDAL não instalado + cenário "sem
 GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 
@@ -64,6 +64,23 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
    (`screenshot_gui_offscreen.png` e `screenshot_display_real.png` no :0 —
    tijolos, janela e rachaduras visíveis).
 4. **Suíte:** 1175/10 (baseline GDAL ativo) → **1180 passed / 10 skipped**.
+5. **Fase 1b — OSP modal na GUI** (mesma madrugada): dock "🧊 Modal/OSP" no
+   `JanelaPlanejamentoHeritage` — parâmetros da placa (espessura, material,
+   apoios, nº de pontos, **nº de modos**, gauge, raio de influência), dimensões
+   u/v da transformação da cena (ortofoto ou nuvem) ou dos spins; "Calcular
+   pontos ótimos" roda `analise_modal_fachada` no `_WorkerHeritage`; pontos
+   como scatter azul no canvas 2D e marcadores 3D colados na nuvem
+   (`cola_na_superficie`); "Aplicar como regiões prioritárias" rasteriza
+   `mascara_regioes_prioritarias` e recombina `combina_criticidade`
+   replanejando automaticamente. +5 testes GUI.
+   - **Bug real de primeira execução:** o painel não passava `n_modos` e o
+     default da API (10) excedia n_sensores (8) → `ValueError`. Painel ganhou
+     o spin "nº modos" (default 6).
+   - **Validação E2E real:** análise modal verdadeira em ~0,2 s (8 pontos,
+     1º modo 36–41 Hz conforme o domínio u/v da cena), replanejamento pós-OSP
+     em ~0,9 s, screenshots offscreen e no display :0 com marcadores 2D e 3D
+     visíveis (artefatos em `/var/tmp/fase1b_e2e/`).
+   - **Suíte:** 1180/10 → **1185 passed / 10 skipped**.
 
 ## 3. Estado do ambiente (máquina do usuário) — herda 2026-12-28
 
@@ -110,14 +127,21 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
     platform offscreen (`ctx.format() < 2.1`). Para screenshotar a vista 2D
     offscreen, remova a vista 3D antes (`setParent(None)` + `deleteLater()`);
     no display real basta esperar o paint (quirk 8).
+16. **(novo, 2026-12-29)** `grabFramebuffer` do `GLViewWidget` falha com
+    "Framebuffer incomplete attachment / Failed to create wrapper texture"
+    quando o dock 3D está esmagado (altura ≈ 0 — FBO inválido); além disso
+    `QWidget.grab()` da janela renderiza a área de `QOpenGLWidget` PRETA
+    (não compõe o backbuffer). Para capturar a vista 3D: dock flutuante com
+    altura real (`setFloating(True)` + `resize()`) + esperar o paint
+    (quirk 8) + `grabFramebuffer()`.
 
 ## 5. Ao retornar: frentes restantes
 
 1. **Plano de pendências (`docs/plano_implementacao_pendencias.md`):**
-   Fase **1b (OSP modal na GUI, M)** é a próxima da fila — API pronta
-   (`analise_modal_fachada` / `mascara_regioes_prioritarias`), falta o painel
-   🧊 Modal/OSP no `JanelaPlanejamentoHeritage`. Depois Fases 2–13 conforme o
-   plano (14–16 opcionais).
+   Fases 1a e 1b concluídas — a próxima da fila é a **Fase 2 (Escrita
+   georreferenciada GDAL, M)**: gravar GeoTIFF/GeoPackage em SIRGAS 2000
+   (roundtrip com `carrega_ortofoto`). Depois Fases 3–13 conforme o plano
+   (14–16 opcionais).
 2. **Etapas futuras da linha modal** (conforme 2026-12-28): geometria não
    retangular/extrusão da malha OpenMVS; EffI sobre curvatura (observável DAS
    direto); solvers externos (Code_Aster/CalculiX) como extras.
