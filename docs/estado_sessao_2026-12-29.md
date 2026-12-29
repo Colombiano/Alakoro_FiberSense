@@ -20,7 +20,7 @@ Pipeline completo hoje: **fotos → (ODM ou COLMAP+OpenMVS ou COLMAP+OpenMVS→m
 → ortofoto/nuvem → detecção + térmica + regiões OSP → criticidade → rota 2D
 ou 3D → GeoJSON + cenário Lua MSE**, com editor Qt, picking 3D e OSP modal.
 
-**Suíte de testes:** 1185 passed / 10 skipped (10 skips = protobuf indisponível
+**Suíte de testes:** 1204 passed / 10 skipped (10 skips = protobuf indisponível
 no build local + docker/colmap presentes + PDAL não instalado + cenário "sem
 GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 
@@ -81,6 +81,19 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
      em ~0,9 s, screenshots offscreen e no display :0 com marcadores 2D e 3D
      visíveis (artefatos em `/var/tmp/fase1b_e2e/`).
    - **Suíte:** 1180/10 → **1185 passed / 10 skipped**.
+5. **Fase 2 — escrita georreferenciada GDAL** (mesma madrugada): módulo novo
+   `alakoro/heritage/georef.py` — `grava_geotiff` (GeoTransform origin =
+   (umin, vmin + H·res), pixel (res, −res), CRS via `osr.SetFromUserInput`,
+   uint8 preservado byte-a-byte) e `grava_geopackage` (rota como camada
+   `rota_fibra`, LineString XY/Z, campos tipados); ação "🌐 Exportar
+   georreferenciado (GDAL)..." na toolbar (diálogo conteúdo + CRS, default
+   EPSG:31983). Semântica honesta documentada: sem GCP o sistema local u/v é
+   exportado assumindo coincidência com o CRS (não é posicionamento absoluto).
+   +19 testes (roundtrip real relido por `carrega_ortofoto`/OGR, guards sem
+   GDAL, validações, integração GUI). **Validação E2E real:** GeoTIFF da
+   ortofoto da Fase 1a relido (GSD 0,0100, EPSG:31983) + GeoPackage da rota
+   (81 vértices, EPSG:31983) em < 0,1 s cada. Artefatos em `/var/tmp/fase2_e2e/`.
+   - **Suíte:** 1185/10 → **1204 passed / 10 skipped**.
 
 ## 3. Estado do ambiente (máquina do usuário) — herda 2026-12-28
 
@@ -138,10 +151,11 @@ GDAL" que pula por design com GDAL ativo, por design). Zero falhas.
 ## 5. Ao retornar: frentes restantes
 
 1. **Plano de pendências (`docs/plano_implementacao_pendencias.md`):**
-   Fases 1a e 1b concluídas — a próxima da fila é a **Fase 2 (Escrita
-   georreferenciada GDAL, M)**: gravar GeoTIFF/GeoPackage em SIRGAS 2000
-   (roundtrip com `carrega_ortofoto`). Depois Fases 3–13 conforme o plano
-   (14–16 opcionais).
+   Fases 1a, 1b e 2 concluídas — a próxima da fila é a **Fase 3 (Regiões
+   prioritárias e mapa de materiais interativos, M; ML = G)**: ferramenta de
+   desenho (polígono/lasso no canvas 2D → máscara 0/1 com pesos), mapa de
+   material paint brush e classificação automática conservadora. Depois
+   Fases 4–13 conforme o plano (14–16 opcionais).
 2. **Etapas futuras da linha modal** (conforme 2026-12-28): geometria não
    retangular/extrusão da malha OpenMVS; EffI sobre curvatura (observável DAS
    direto); solvers externos (Code_Aster/CalculiX) como extras.

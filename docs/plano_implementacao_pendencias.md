@@ -7,12 +7,12 @@
 primeiro `docs/estado_sessao_2026-12-29.md`** (quirks do ambiente e convenções)
 e este plano.
 
-**Estado atual da base:** suíte 1185 passed / 10 skipped; venv editável
+**Estado atual da base:** suíte 1204 passed / 10 skipped; venv editável
 (`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fases 1a
-(ortofoto da malha na GUI, commit `9f131d5`) e **1b (OSP modal na GUI)**
-**concluídas em 2026-12-29** (ver §1a/§1b); as três frentes de retomada
-(4.1 picking 3D, 4.2 ortofoto da malha, 4.3 FEA modal) estão **concluídas e
-pushadas em `main`**.
+(ortofoto da malha na GUI, commit `9f131d5`), **1b (OSP modal na GUI,
+`5acbf41`) e 2 (escrita georreferenciada GDAL)** **concluídas em 2026-12-29**
+(ver §1a/§1b/§2); as três frentes de retomada (4.1 picking 3D, 4.2 ortofoto
+da malha, 4.3 FEA modal) estão **concluídas e pushadas em `main`**.
 
 **Legenda de esforço:** P = ~1 sessão (até 4 h), M = 2–5 sessões, G = semana+.
 
@@ -116,26 +116,31 @@ quirk 15 só offscreen).
 
 ---
 
-## Fase 2 — Escrita georreferenciada (GDAL) (M)
+## Fase 2 — Escrita georreferenciada (GDAL) (M) — ✅ CONCLUÍDA em 2026-12-29 (commit `89eec40`)
 
 **Contexto:** leitura de GeoTIFF com GSD/CRS automáticos já existe
 (`alakoro/heritage/io_ortofoto.py`, guard `HAS_GDAL`); a escrita é só GeoJSON
 local. Falta gravar GeoTIFF/GeoPackage em SIRGAS 2000 (ex.: EPSG:31983).
 
 **Passos:**
-1. Em `io_ortofoto.py` (ou novo `alakoro/heritage/georef.py`): função
+1. ~~Em `io_ortofoto.py` (ou novo `alakoro/heritage/georef.py`): função
    `grava_geotiff(imagem, transformacao, crs, caminho)` usando osarra/GDAL
    quando `HAS_GDAL` — criar de perfil GTiff com GeoTransform
    (origin = umin/vmax, pixel = res, −res) e CRS via EPSG.
-   GeoPackage vectorial: `grava_geopackage(geojson, crs, caminho)` para a rota.
-2. GUI: nas exportações (GeoJSON 2D/3D), oferecer "GeoTIFF/GeoPackage (GDAL)"
-   quando disponível; pedir CRS (default EPSG:31983) se a ortofoto não trouxe.
-3. Erro PT orientando instalar GDAL quando ausente (padrão `_MENSAGEM_GL`).
+   GeoPackage vectorial: `grava_geopackage(geojson, crs, caminho)` para a rota.~~ ✅
+   (módulo novo `alakoro/heritage/georef.py` escolhido — par simétrico do
+   `io_ortofoto`)
+2. ~~GUI: nas exportações (GeoJSON 2D/3D), oferecer "GeoTIFF/GeoPackage (GDAL)"
+   quando disponível; pedir CRS (default EPSG:31983) se a ortofoto não trouxe.~~ ✅
+3. ~~Erro PT orientando instalar GDAL quando ausente (padrão `_MENSAGEM_GL`).~~ ✅
 
-**Validação:** roundtrip — gravar GeoTIFF e reler com `carrega_ortofoto`,
-conferindo GSD/CRS (teste de integração, pula sem GDAL).
+**Validação:** ✅ roundtrip real executado — GeoTIFF gravado e relido com
+`carrega_ortofoto` (GSD/CRS conferidos) e GeoPackage da rota relido via OGR;
+E2E na GUI com a ortofoto da Fase 1a (GDAL 3.10.3 ativo).
 
-**Testes:** ≥ 6 (roundtrip, transform, CRS, guard sem GDAL, validações).
+**Testes:** ✅ 19 novos (`tests/test_heritage_georef.py` + integração GUI em
+`tests/test_heritage_gui.py`) — roundtrip, GeoTransform, uint8 exato,
+GeoPackage, guard sem GDAL, validações.
 
 ---
 
