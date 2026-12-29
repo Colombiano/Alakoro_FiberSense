@@ -68,6 +68,18 @@ from ..heritage.georef import (
     grava_geopackage,
     grava_geotiff,
 )
+from ..heritage.classificacao import classifica_fachada
+from ..heritage.regioes import (
+    PESOS_REGIAO,
+    carrega_mascara_geotiff,
+    carrega_mascara_png,
+    grava_mascara_geotiff,
+    grava_mascara_png,
+    mascara_com_peso,
+    poligono_para_mascara,
+    une_mascaras,
+)
+from ..mse.materials import CATALOGO_MATERIAIS
 from ..heritage.io_ortofoto import carrega_ortofoto
 from ..heritage.modal import (
     CATÁLOGO_MECÂNICO,
@@ -296,6 +308,17 @@ class HeritagePlanningView(QWidget):
             )
 
 
+# Paleta fixa do overlay de mapa de materiais (RGB) — Fase 3.
+_CORES_MATERIAL: Dict[str, Tuple[int, int, int]] = {
+    "tijolo": (215, 95, 60),
+    "pedra": (150, 150, 155),
+    "argamassa": (205, 190, 150),
+    "concreto": (120, 135, 160),
+    "madeira_conifera": (190, 145, 85),
+    "madeira_tropical": (125, 80, 40),
+}
+
+
 class _WorkerHeritage(QObject):
     """Executa uma tarefa do pipeline heritage fora da thread da UI.
 
@@ -374,6 +397,14 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._pontos_modal_uv: Optional[np.ndarray] = None
         self._resultado_modal: Optional[Dict[str, Any]] = None
         self._regioes_prioritarias: Optional[np.ndarray] = None
+        self._mascara_osp: Optional[np.ndarray] = None
+        # Fase 3 — regiões desenhadas, mapa de materiais e classificação ML:
+        self._modo_edicao: Optional[str] = None  # "regiao" | "material" | None
+        self._regioes_desenhadas: List[Dict[str, Any]] = []
+        self._mascara_regioes_desenhadas: Optional[np.ndarray] = None
+        self._vertices_em_desenho: List[Tuple[int, int]] = []
+        self._mapa_material: Optional[np.ndarray] = None
+        self._sugestao_classificacao: Optional[Dict[str, Any]] = None
         self._ocupado = False
         self._em_atualizacao = False  # guard contra cascata de spins
 
@@ -426,6 +457,22 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         )
         self._marcadores_modal_2d.setZValue(22)
         canvas.addItem(self._marcadores_modal_2d)
+        # Fase 3 — preenchimento translúcido das regiões desenhadas,
+        # overlay RGBA do mapa de materiais e da sugestão de classificação:
+        self._item_regioes = pg.ImageItem()
+        self._item_regioes.setZValue(12)
+        canvas.addItem(self._item_regioes)
+        self._item_materiais = pg.ImageItem()
+        self._item_materiais.setZValue(13)
+        canvas.addItem(self._item_materiais)
+        self._item_sugestao = pg.ImageItem()
+        self._item_sugestao.setZValue(14)
+        canvas.addItem(self._item_sugestao)
+        # Linha de prévia do polígono em desenho (Fase 3a):
+        self._curva_desenho = self._view._canvas.plot(
+            pen=pg.mkPen((255, 170, 40), width=2, style=Qt.PenStyle.DashLine)
+        )
+        self._curva_desenho.setZValue(24)
 
         self._view.celula_clicada.connect(self._ao_clique_celula)
         proxy = pg.SignalProxy(
@@ -602,6 +649,78 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self.tabifyDockWidget(self._dock_params, self._dock_modal)
         self._dock_params.raise_()
 
+        # Dock Regiões & Materiais (Fase 3): desenho de regiões prioritárias,
+        # paint brush de material e classificação automática (regras, MVP).
+        painel_rm = QWidget()
+        forma_rm = QVBoxLayout(painel_rm)
+        forma_rm.setContentsMargins(8, 8, 8, 8)
+
+        grupo_reg = QGroupBox("🖌️ Regiões prioritárias / Priority regions")
+        form_reg = QFormLayout(grupo_reg)
+        self._combo_peso_regiao = QComboBox()
+        self._combo_peso_regiao.addItems([f"{p:.1f}" for p in PESOS_REGIAO])
+        self._combo_peso_regiao.setCurrentText("1.0")
+        form_reg.addRow("peso / weight:", self._combo_peso_regiao)
+        self._botao_regiao_desenhar = QPushButton("➕ Desenhar região / Draw region")
+        self._botao_regiao_concluir = QPushButton("✔ Concluir região / Finish region")
+        self._botao_regiao_concluir.setEnabled(False)
+        self._botao_regiao_limpar = QPushButton("🧹 Limpar regiões / Clear regions")
+        self._botao_regiao_salvar = QPushButton("💾 Salvar máscara... / Save mask...")
+        self._botao_regiao_carregar = QPushButton("📂 Carregar máscara... / Load mask...")
+        for botao in (
+            self._botao_regiao_desenhar, self._botao_regiao_concluir,
+            self._botao_regiao_limpar, self._botao_regiao_salvar,
+            self._botao_regiao_carregar,
+        ):
+            form_reg.addRow(botao)
+        self._rotulo_regioes = QLabel("Regiões / Regions: 0")
+        self._rotulo_regioes.setWordWrap(True)
+        form_reg.addRow(self._rotulo_regioes)
+        forma_rm.addWidget(grupo_reg)
+
+        grupo_mat = QGroupBox("🧱 Mapa de materiais / Material map")
+        form_mat = QFormLayout(grupo_mat)
+        self._combo_material = QComboBox()
+        self._combo_material.addItems(sorted(CATALOGO_MATERIAIS))
+        self._combo_material.setCurrentText("tijolo")
+        form_mat.addRow("material:", self._combo_material)
+        self._spin_brush_raio = self._criar_spin(0.3, 0.01, 100.0, 2, " m")
+        form_mat.addRow("raio do pincel / brush radius:", self._spin_brush_raio)
+        self._botao_material_pintar = QPushButton("🖌 Pintar / Paint")
+        self._botao_material_limpar = QPushButton("🧹 Limpar pintura / Clear paint")
+        form_mat.addRow(self._botao_material_pintar)
+        form_mat.addRow(self._botao_material_limpar)
+        self._botao_classificar = QPushButton("🔎 Classificar (ML) / Classify")
+        self._botao_classificar.setToolTip(
+            "Sugestão por regras de textura (GLCM/LBP) — NÃO é modelo treinado; "
+            "exige revisão antes de virar mapa / Rule-based texture suggestion "
+            "(not a trained model); requires review before applying"
+        )
+        self._botao_classificar_aceitar = QPushButton(
+            "✅ Aceitar sugestão / Accept suggestion"
+        )
+        self._botao_classificar_aceitar.setEnabled(False)
+        form_mat.addRow(self._botao_classificar)
+        form_mat.addRow(self._botao_classificar_aceitar)
+        forma_rm.addWidget(grupo_mat)
+        forma_rm.addStretch(1)
+
+        self._dock_regioes = QDockWidget("🎨 Regiões & Materiais", self)
+        self._dock_regioes.setWidget(painel_rm)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._dock_regioes)
+        self.tabifyDockWidget(self._dock_params, self._dock_regioes)
+        self._dock_params.raise_()
+
+        self._botao_regiao_desenhar.clicked.connect(self._iniciar_desenho_regiao)
+        self._botao_regiao_concluir.clicked.connect(self._concluir_desenho_regiao)
+        self._botao_regiao_limpar.clicked.connect(self._limpar_regioes)
+        self._botao_regiao_salvar.clicked.connect(self._salvar_mascara_regioes)
+        self._botao_regiao_carregar.clicked.connect(self._carregar_mascara_regioes)
+        self._botao_material_pintar.clicked.connect(self._alternar_modo_pintura)
+        self._botao_material_limpar.clicked.connect(self._limpar_mapa_material)
+        self._botao_classificar.clicked.connect(self._classificar_material_ml)
+        self._botao_classificar_aceitar.clicked.connect(self._aceitar_classificacao)
+
         # Vista 3D (extra heritage3d/PyOpenGL) — ausente: degradação graciosa.
         self._dock_3d: Optional[QDockWidget] = None
         if HAS_GL:
@@ -776,6 +895,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._origem = None
         self._destino = None
         self._limpar_resultado_modal()
+        self._limpar_edicao_fase3()
         self._atualizar_campos_modal()
 
         self._em_atualizacao = True
@@ -1494,14 +1614,36 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._spin_modal_altura.setEnabled(not tem_cena)
 
     def _limpar_resultado_modal(self) -> None:
-        """Descarta pontos/máscara do OSP modal (nova cena carregada)."""
+        """Descarta pontos/máscara do OSP modal (mantém regiões desenhadas)."""
         self._pontos_modal_uv = None
         self._resultado_modal = None
+        self._mascara_osp = None
         self._regioes_prioritarias = None
         self._botao_aplicar_modal.setEnabled(False)
         self._rotulo_modal.setText("Pontos / Points: —")
         self._marcadores_modal_2d.setData([], [])
+        self._recalcula_regioes_prioritarias()
         self._atualizar_vista_3d()
+
+    def _limpar_edicao_fase3(self) -> None:
+        """Descarta regiões desenhadas, mapa de materiais e sugestão ML."""
+        self._modo_edicao = None
+        self._vertices_em_desenho = []
+        self._curva_desenho.setData([], [])
+        self._botao_regiao_concluir.setEnabled(False)
+        for regiao in self._regioes_desenhadas:
+            item = regiao.get("item")
+            if item is not None and item is not self._curva_desenho:
+                self._view._canvas.removeItem(item)
+        self._regioes_desenhadas = []
+        self._mascara_regioes_desenhadas = None
+        self._item_regioes.clear()
+        self._rotulo_regioes.setText("Regiões / Regions: 0")
+        self._mapa_material = None
+        self._item_materiais.clear()
+        self._item_sugestao.clear()
+        self._sugestao_classificacao = None
+        self._botao_classificar_aceitar.setEnabled(False)
 
     def _ao_clicar_calcular_modal(self) -> Optional[QThread]:
         """Roda `analise_modal_fachada` em thread de trabalho (não trava a UI)."""
@@ -1600,7 +1742,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             return
         densidade = np.asarray(self._resultado_deteccao["densidade"])
         try:
-            self._regioes_prioritarias = mascara_regioes_prioritarias(
+            self._mascara_osp = mascara_regioes_prioritarias(
                 self._pontos_modal_uv,
                 transf,
                 n_linhas=densidade.shape[0],
@@ -1613,18 +1755,390 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 f"Falha ao rasterizar regiões prioritárias: {exc}",
             )
             return
-        self._atualizar_criticidade()
+        self._recalcula_regioes_prioritarias()
         self._atualizar_overlays()
+        self.statusBar().showMessage(
+            f"Regiões do OSP aplicadas / OSP regions applied: "
+            f"{int(self._mascara_osp.sum())} células / cells"
+        )
+
+    # ── Fase 3a — Regiões prioritárias desenhadas (polígono no canvas) ──────
+
+    def _recalcula_regioes_prioritarias(self) -> None:
+        """Junta as fontes de regiões (desenhadas + OSP modal) e recombina.
+
+        Cada fonte é uma máscara float em [0, 1] (pesos/2 normalizados); a
+        combinação é clip(soma, 0, 1) — sobreposição não acumula contribuição.
+        Replaneja automaticamente se origem/destino estiverem definidos.
+        """
+        fontes = [
+            m
+            for m in (self._mascara_regioes_desenhadas, self._mascara_osp)
+            if m is not None
+        ]
+        self._regioes_prioritarias = (
+            une_mascaras(fontes) if fontes else None
+        )
+        self._atualizar_criticidade()
         if self._origem is not None:
             self._planejar(mostrar_progresso=False)
+
+    def _iniciar_desenho_regiao(self) -> None:
+        """Entra no modo de desenho: cliques no canvas adicionam vértices."""
+        if self._cinza is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de desenhar / "
+                "Open an orthophoto or cloud before drawing",
+            )
+            return
+        self._modo_edicao = "regiao"
+        self._vertices_em_desenho = []
+        self._botao_regiao_concluir.setEnabled(True)
         self.statusBar().showMessage(
-            f"Regiões prioritárias aplicadas / Priority regions applied: "
-            f"{int(self._regioes_prioritarias.sum())} células / cells"
+            "Clique no canvas para adicionar vértices da região / "
+            "Click the canvas to add region vertices"
+        )
+
+    def _atualizar_preview_desenho(self) -> None:
+        """Atualiza a linha de prévia do polígono em desenho."""
+        if not self._vertices_em_desenho:
+            self._curva_desenho.setData([], [])
+            return
+        lins = [l + 0.5 for l, _ in self._vertices_em_desenho]
+        cols = [c + 0.5 for _, c in self._vertices_em_desenho]
+        if len(self._vertices_em_desenho) > 2:
+            lins = lins + [lins[0]]
+            cols = cols + [cols[0]]
+        self._curva_desenho.setData(cols, lins)
+
+    def _concluir_desenho_regiao(self) -> None:
+        """Rasteriza o polígono, adiciona como região ponderada e recombina."""
+        if len(self._vertices_em_desenho) < 3:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "A região precisa de pelo menos 3 vértices / "
+                "The region needs at least 3 vertices",
+            )
+            return
+        peso = float(self._combo_peso_regiao.currentText().replace(",", "."))
+        try:
+            mascara = poligono_para_mascara(
+                self._vertices_em_desenho, *self._cinza.shape
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Erro / Error", f"Polígono inválido: {exc}")
+            return
+        if not mascara.any():
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "O polígono não cobre nenhuma célula da cena / "
+                "The polygon covers no scene cell",
+            )
+            return
+        nova = mascara_com_peso(mascara, peso)
+        self._mascara_regioes_desenhadas = (
+            nova
+            if self._mascara_regioes_desenhadas is None
+            else une_mascaras([self._mascara_regioes_desenhadas, nova])
+        )
+        fechada = self._vertices_em_desenho + [self._vertices_em_desenho[0]]
+        item = self._view._canvas.plot(
+            [c + 0.5 for _, c in fechada],
+            [l + 0.5 for l, _ in fechada],
+            pen=pg.mkPen((255, 170, 40), width=2),
+        )
+        item.setZValue(23)
+        self._regioes_desenhadas.append(
+            {"vertices": list(self._vertices_em_desenho), "peso": peso, "item": item}
+        )
+        self._modo_edicao = None
+        self._vertices_em_desenho = []
+        self._curva_desenho.setData([], [])
+        self._botao_regiao_concluir.setEnabled(False)
+        self._atualizar_overlay_regioes()
+        pesos = ", ".join(f"{r['peso']:.1f}" for r in self._regioes_desenhadas)
+        self._rotulo_regioes.setText(
+            f"Regiões / Regions: {len(self._regioes_desenhadas)} "
+            f"(pesos / weights: {pesos})"
+        )
+        self._recalcula_regioes_prioritarias()
+        self.statusBar().showMessage(
+            f"Região adicionada / Region added: peso / weight {peso:.1f}, "
+            f"{int(mascara.sum())} células / cells"
+        )
+
+    def _atualizar_overlay_regioes(self) -> None:
+        """Preenche o overlay translúcido com a máscara combinada de regiões."""
+        if self._mascara_regioes_desenhadas is None:
+            self._item_regioes.clear()
+            return
+        mascara = np.asarray(self._mascara_regioes_desenhadas, dtype=float)
+        rgba = np.zeros((*mascara.shape, 4), dtype=np.uint8)
+        rgba[..., 0] = 255
+        rgba[..., 1] = 170
+        rgba[..., 3] = (np.clip(mascara, 0.0, 1.0) * 90).astype(np.uint8)
+        self._item_regioes.setImage(rgba, levels=(0, 255))
+        self._item_regioes.setRect(0, 0, mascara.shape[1], mascara.shape[0])
+
+    def _limpar_regioes(self) -> None:
+        """Remove todas as regiões desenhadas (mantém as do OSP modal)."""
+        for regiao in self._regioes_desenhadas:
+            self._view._canvas.removeItem(regiao["item"])
+        self._regioes_desenhadas = []
+        self._mascara_regioes_desenhadas = None
+        self._item_regioes.clear()
+        self._rotulo_regioes.setText("Regiões / Regions: 0")
+        self._recalcula_regioes_prioritarias()
+        self.statusBar().showMessage("Regiões removidas / Regions cleared")
+
+    def _salvar_mascara_regioes(self) -> None:
+        """Persiste a máscara combinada de regiões (PNG uint8 ou GeoTIFF)."""
+        mascara = (
+            self._regioes_prioritarias
+            if self._regioes_prioritarias is not None
+            else self._mascara_regioes_desenhadas
+        )
+        if mascara is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Desenhe regiões ou aplique o OSP modal antes de salvar / "
+                "Draw regions or apply modal OSP before saving",
+            )
+            return
+        filtro = "PNG (*.png);;GeoTIFF (*.tif)" if HAS_GDAL else "PNG (*.png)"
+        caminho, selecionado = QFileDialog.getSaveFileName(
+            self, "Salvar máscara de regiões / Save regions mask",
+            "regioes_prioritarias.png", filtro,
+        )
+        if not caminho:
+            return
+        try:
+            if selecionado.startswith("GeoTIFF"):
+                transf = self._transformacao_atual()
+                if transf is None:
+                    raise ValueError("cena sem transformacao (u/v [m])")
+                crs, ok = QInputDialog.getText(
+                    self, "CRS da máscara / Mask CRS",
+                    "Sistema de referência / Reference system:",
+                    text=self._crs or "EPSG:31983",
+                )
+                if not ok:
+                    return
+                saida = grava_mascara_geotiff(mascara, transf, crs.strip(), caminho)
+            else:
+                saida = grava_mascara_png(mascara, caminho)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao salvar máscara: {exc}"
+            )
+            return
+        self.statusBar().showMessage(f"Máscara salva / Mask saved: {saida}")
+
+    def _carregar_mascara_regioes(self) -> None:
+        """Carrega uma máscara (PNG/GeoTIFF) como regiões ponderadas (peso 1,0)."""
+        if self._cinza is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de carregar / "
+                "Open an orthophoto or cloud before loading",
+            )
+            return
+        filtro = "Máscaras / Masks (*.png *.tif *.tiff)" if HAS_GDAL else "PNG (*.png)"
+        caminho, _ = QFileDialog.getOpenFileName(
+            self, "Carregar máscara de regiões / Load regions mask", "", filtro
+        )
+        if not caminho:
+            return
+        try:
+            if str(caminho).lower().endswith((".tif", ".tiff")):
+                mascara, _ = carrega_mascara_geotiff(caminho)
+                if mascara.shape != self._cinza.shape:
+                    from PIL import Image as _Img
+
+                    mascara = (
+                        np.asarray(
+                            _Img.fromarray(
+                                (np.clip(mascara, 0, 1) * 255).astype(np.uint8)
+                            ).resize(
+                                (self._cinza.shape[1], self._cinza.shape[0]),
+                                _Img.NEAREST,
+                            ),
+                            dtype=float,
+                        )
+                        / 255.0
+                    )
+            else:
+                mascara = carrega_mascara_png(caminho, *self._cinza.shape)
+        except (TypeError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(
+                self, "Erro / Error", f"Falha ao carregar máscara: {exc}"
+            )
+            return
+        self._mascara_regioes_desenhadas = (
+            np.clip(mascara, 0.0, 1.0)
+            if self._mascara_regioes_desenhadas is None
+            else une_mascaras([self._mascara_regioes_desenhadas, mascara])
+        )
+        self._regioes_desenhadas.append(
+            {"vertices": [], "peso": 1.0, "item": self._curva_desenho}
+        )
+        self._atualizar_overlay_regioes()
+        self._recalcula_regioes_prioritarias()
+        self.statusBar().showMessage(f"Máscara carregada / Mask loaded: {caminho}")
+
+    # ── Fase 3b/3c — Mapa de materiais (brush) e classificação (ML honesto) ──
+
+    def _alternar_modo_pintura(self) -> None:
+        """Liga/desliga o modo pintura (cliques pintam células do mapa)."""
+        if self._modo_edicao == "material":
+            self._modo_edicao = None
+            self._botao_material_pintar.setText("🖌 Pintar / Paint")
+            return
+        if self._cinza is None or self._gsd is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de pintar / "
+                "Open an orthophoto or cloud before painting",
+            )
+            return
+        self._modo_edicao = "material"
+        self._botao_material_pintar.setText("🖌 Pintando… (clique para pintar)")
+
+    def _pintar_material(self, linha: int, coluna: int) -> None:
+        """Pinta um círculo de raio configurado com o material selecionado."""
+        if self._cinza is None or self._gsd is None:
+            return
+        material = self._combo_material.currentText()
+        raio_px = max(1, int(round(self._spin_brush_raio.value() / self._gsd)))
+        if self._mapa_material is None:
+            self._mapa_material = np.full(
+                self._cinza.shape, "", dtype=object
+            )
+        linhas, colunas = np.ogrid[: self._cinza.shape[0], : self._cinza.shape[1]]
+        circulo = (linhas - linha) ** 2 + (colunas - coluna) ** 2 <= raio_px**2
+        self._mapa_material[circulo] = material
+        self._atualizar_overlay_materiais()
+        self.statusBar().showMessage(
+            f"Material pintado / Painted: {material} em ({linha}, {coluna})"
+        )
+
+    def _atualizar_overlay_materiais(self) -> None:
+        """Overlay RGBA do mapa de materiais (paleta fixa, alfa 110)."""
+        if self._mapa_material is None:
+            self._item_materiais.clear()
+            return
+        rgba = np.zeros((*self._mapa_material.shape, 4), dtype=np.uint8)
+        for nome, cor in _CORES_MATERIAL.items():
+            selecao = self._mapa_material == nome
+            rgba[..., 0][selecao] = cor[0]
+            rgba[..., 1][selecao] = cor[1]
+            rgba[..., 2][selecao] = cor[2]
+            rgba[..., 3][selecao] = 110
+        self._item_materiais.setImage(rgba, levels=(0, 255))
+        self._item_materiais.setRect(0, 0, rgba.shape[1], rgba.shape[0])
+
+    def _limpar_mapa_material(self) -> None:
+        self._mapa_material = None
+        self._item_materiais.clear()
+        self.statusBar().showMessage("Pintura de materiais limpa / Paint cleared")
+
+    def _classificar_material_ml(self) -> Optional[QThread]:
+        """Sugere o material por regras de textura (worker; NÃO promove sozinho).
+
+        A sugestão é exibida como overlay + QMessageBox com confiança e o
+        aviso de falso positivo (Feng et al. 2026); "Aceitar" é o que promove.
+        """
+        if self._cinza is None:
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Abra uma ortofoto antes de classificar / "
+                "Open an orthophoto before classifying",
+            )
+            return None
+        imagem = np.asarray(self._cinza, dtype=float)
+        return self._iniciar_worker(
+            tarefa=lambda: classifica_fachada(imagem),
+            ao_finalizar=self._ao_classificacao_concluida,
+            titulo_progresso="Classificando material (textura) / "
+                             "Classifying material (texture)...",
+            titulo_erro="Falha na classificação de material",
+            mostrar_progresso=True,
+        )
+
+    def _ao_classificacao_concluida(self, resultado: Dict[str, Any]) -> None:
+        """Exibe a sugestão (overlay + diálogo) e habilita 'Aceitar'."""
+        self._sugestao_classificacao = resultado
+        rotulo = resultado["rotulo"]
+        confianca = float(resultado["confianca"])
+        self._atualizar_overlay_sugestao(rotulo)
+        self._botao_classificar_aceitar.setEnabled(rotulo != "indeterminado")
+        QMessageBox.information(
+            self, "Classificação sugerida / Suggested classification",
+            f"Material sugerido / Suggested material: {rotulo}\n"
+            f"Confiança / Confidence: {confianca:.0%}\n\n"
+            "Heurística de textura (GLCM/LBP), NÃO modelo treinado — texturas "
+            "de junta/veio podem gerar falsos positivos (Feng et al. 2026). "
+            "Revise antes de aceitar. / Rule-based heuristic, not a trained "
+            "model — review before accepting.",
+        )
+        self.statusBar().showMessage(
+            f"Classificação sugerida / Suggested: {rotulo} "
+            f"({confianca:.0%} de confiança / confidence)"
+        )
+
+    def _atualizar_overlay_sugestao(self, rotulo: str) -> None:
+        """Overlay verde (alvenaria) ou marrom (madeira) sobre toda a cena."""
+        if self._cinza is None:
+            return
+        cor = {"alvenaria": (220, 90, 60), "madeira": (150, 100, 40)}.get(rotulo)
+        if cor is None:
+            self._item_sugestao.clear()
+            return
+        rgba = np.zeros((*self._cinza.shape, 4), dtype=np.uint8)
+        rgba[..., 0], rgba[..., 1], rgba[..., 2] = cor
+        rgba[..., 3] = 40
+        self._item_sugestao.setImage(rgba, levels=(0, 255))
+        self._item_sugestao.setRect(0, 0, rgba.shape[1], rgba.shape[0])
+
+    def _aceitar_classificacao(self) -> None:
+        """Promove a sugestão (após revisão do usuário) em mapa de materiais."""
+        sugestao = self._sugestao_classificacao
+        if sugestao is None or sugestao["rotulo"] == "indeterminado":
+            QMessageBox.warning(
+                self, "Aviso / Warning",
+                "Sem sugestão promovível — classifique novamente ou pinte "
+                "manualmente / Nothing to accept — classify again or paint manually",
+            )
+            return
+        if self._cinza is None:
+            return
+        material = (
+            "tijolo" if sugestao["rotulo"] == "alvenaria" else "madeira_conifera"
+        )
+        self._mapa_material = np.full(self._cinza.shape, material, dtype=object)
+        self._item_sugestao.clear()
+        self._sugestao_classificacao = None
+        self._botao_classificar_aceitar.setEnabled(False)
+        self._atualizar_overlay_materiais()
+        self.statusBar().showMessage(
+            f"Sugestão aceita / Suggestion applied: {material} "
+            "(revise o mapa / review the map)"
         )
 
     # ── Interação (origem/destino por clique) ───────────────────────────────
 
     def _ao_clique_celula(self, linha: int, coluna: int) -> None:
+        if self._cinza is None:
+            return
+        # Fase 3 — modos de edição têm prioridade sobre origem/destino:
+        if self._modo_edicao == "regiao":
+            self._vertices_em_desenho.append((linha, coluna))
+            self._atualizar_preview_desenho()
+            return
+        if self._modo_edicao == "material":
+            self._pintar_material(linha, coluna)
+            return
         if self._criticidade is None:
             self.statusBar().showMessage(
                 "Detecte as fissuras antes de definir a rota / "
@@ -2085,6 +2599,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 gsd_m_px=float(self._gsd),
                 passo_m=cfg.passo_m,
                 mapa_criticidade=self._criticidade,
+                mapa_material=self._mapa_material,
             )
             codigo = gera_cenario_lua(geometria)
             try:

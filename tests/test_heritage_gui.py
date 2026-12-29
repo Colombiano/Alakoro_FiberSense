@@ -558,3 +558,192 @@ def test_exportar_georreferenciado_sem_gdal_avisa_pt(
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     janela._exportar_georreferenciado()
     assert avisos and "GDAL" in avisos[0]
+
+
+# ─── Fase 3 — Regiões desenhadas, mapa de materiais e classificação ML ───────
+
+
+_VERTICES_REGIAO = [(20, 20), (20, 90), (90, 90), (90, 20)]
+
+
+def _desenhar_regiao(janela):
+    """Simula o desenho de uma região: modo + 4 cliques + concluir."""
+    janela._combo_peso_regiao.setCurrentText("2.0")
+    janela._iniciar_desenho_regiao()
+    assert janela._modo_edicao == "regiao"
+    for linha, coluna in _VERTICES_REGIAO:
+        janela._ao_clique_celula(linha, coluna)
+    janela._concluir_desenho_regiao()
+
+
+def test_regiao_desenhada_recombina_criticidade_e_replaneja(
+    janela, ortofoto_caminho, qtbot
+):
+    """Polígono desenhado vira máscara ponderada, recombina e replaneja."""
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    _detectar(janela, qtbot)
+    _planejar(janela, qtbot)
+    plano_antes = janela._plano
+    criticidade_antes = janela._criticidade.copy()
+
+    plano = {}
+    janela.planejamento_concluido.connect(lambda r: plano.update({"r": r}))
+    _desenhar_regiao(janela)
+    qtbot.waitUntil(lambda: bool(plano), timeout=30000)
+
+    assert janela._modo_edicao is None
+    assert janela._mascara_regioes_desenhadas is not None
+    assert janela._mascara_regioes_desenhadas.max() == pytest.approx(1.0)  # peso 2/2
+    assert janela._regioes_prioritarias is not None
+    assert janela._regioes_prioritarias[50, 50] == pytest.approx(1.0)
+    assert not np.allclose(janela._criticidade, criticidade_antes)
+    assert janela._plano is not plano_antes
+    assert "Regiões / Regions: 1" in janela._rotulo_regioes.text()
+
+
+def test_regioes_osp_e_desenhadas_coexistem(
+    janela, ortofoto_caminho, qtbot, monkeypatch
+):
+    """Máscara final = OSP modal + regiões desenhadas (clip da soma)."""
+    from alakoro.heritage.modal import mascara_regioes_prioritarias
+
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    _detectar(janela, qtbot)
+    monkeypatch.setattr(
+        "alakoro.gui.heritage_planning.analise_modal_fachada",
+        _fake_analise_modal(pontos=np.array([[0.5, 0.4]])),
+    )
+    with qtbot.waitSignal(janela.modal_concluido, timeout=15000):
+        janela._ao_clicar_calcular_modal()
+    janela._spin_modal_raio.setValue(0.1)
+    janela._ao_aplicar_regioes_modal()
+    osp = janela._mascara_osp.copy()
+    assert osp.any()
+
+    _desenhar_regiao(janela)
+    combinada = janela._regioes_prioritarias
+    assert combinada is not None
+    # ambas as fontes presentes na máscara combinada
+    assert (combinada[osp] > 0).any()
+    assert combinada[50, 50] > 0
+    assert combinada.max() <= 1.0
+
+
+def test_salvar_e_carregar_mascara_png(
+    janela, ortofoto_caminho, tmp_path, monkeypatch
+):
+    """Persistência: salvar a máscara (PNG), limpar e carregar de volta."""
+    from PySide6.QtWidgets import QFileDialog
+
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    _desenhar_regiao(janela)
+    mascara_antes = janela._mascara_regioes_desenhadas.copy()
+
+    png = tmp_path / "regioes.png"
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName",
+        staticmethod(lambda *a, **k: (str(png), "PNG (*.png)")),
+    )
+    janela._salvar_mascara_regioes()
+    assert png.is_file()
+
+    janela._limpar_regioes()
+    assert janela._mascara_regioes_desenhadas is None
+
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName",
+        staticmethod(lambda *a, **k: (str(png), "PNG (*.png)")),
+    )
+    janela._carregar_mascara_regioes()
+    assert janela._mascara_regioes_desenhadas is not None
+    assert np.max(np.abs(janela._mascara_regioes_desenhadas - mascara_antes)) <= (
+        1.0 / 255.0 + 1e-12
+    )
+
+
+def test_pintar_material_entra_na_geometria_mse(
+    janela, ortofoto_caminho, tmp_path, qtbot, monkeypatch
+):
+    """Paint brush pinta a rota; o cenário Lua recebe o mapa de materiais."""
+    import alakoro.gui.heritage_planning as gui_hp
+    from alakoro.heritage.mse_integracao import rota_para_geometria as real
+
+    capturado = {}
+    def _espia(*args, **kwargs):
+        capturado.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(gui_hp, "rota_para_geometria", _espia)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+    _detectar(janela, qtbot)
+    _planejar(janela, qtbot)
+
+    # pinta sobre a rota (linha 60) com raio 0,35 m = 35 px
+    janela._spin_brush_raio.setValue(0.35)
+    janela._alternar_modo_pintura()
+    assert janela._modo_edicao == "material"
+    janela._ao_clique_celula(60, 80)
+    assert janela._mapa_material is not None
+    assert janela._mapa_material[60, 80] == "tijolo"
+
+    janela._combo_material.setCurrentText("madeira_tropical")
+    janela._ao_clique_celula(60, 100)
+    assert janela._mapa_material[60, 100] == "madeira_tropical"
+
+    saida = janela._gerar_cenario_lua(str(tmp_path / "cenario.lua"))
+    assert saida is not None
+    assert capturado["mapa_material"] is janela._mapa_material
+    assert "madeira_tropical" in capturado["mapa_material"]
+
+
+def test_classificacao_ml_sugere_com_revisao_e_aceita(
+    janela, ortofoto_caminho, qtbot, monkeypatch
+):
+    """ML nunca promove sozinho: sugere com confiança; 'Aceitar' é o que aplica."""
+    avisos, infos = [], []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
+    )
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: infos.append(a))
+    janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
+
+    def _fake_classifica(cinza):
+        return {
+            "rotulo": "indeterminado",
+            "confianca": 0.10,
+            "scores": {"alvenaria": 0.03, "madeira": 0.02},
+            "features": {},
+        }
+
+    import alakoro.gui.heritage_planning as gui_hp
+
+    monkeypatch.setattr(gui_hp, "classifica_fachada", _fake_classifica)
+    janela._classificar_material_ml()
+    qtbot.waitUntil(lambda: janela._sugestao_classificacao is not None, timeout=15000)
+    # ambíguo → nada promovível
+    assert not janela._botao_classificar_aceitar.isEnabled()
+    janela._aceitar_classificacao()
+    assert janela._mapa_material is None
+    assert any("Nada para aceitar" in a or "Nothing to accept" in a for a in avisos)
+
+    # agora uma sugestão confiante de madeira
+    def _fake_classifica2(cinza):
+        return {
+            "rotulo": "madeira",
+            "confianca": 0.90,
+            "scores": {"alvenaria": 0.02, "madeira": 0.40},
+            "features": {},
+        }
+
+    monkeypatch.setattr(gui_hp, "classifica_fachada", _fake_classifica2)
+    janela._classificar_material_ml()
+    qtbot.waitUntil(
+        lambda: (janela._sugestao_classificacao or {}).get("rotulo") == "madeira",
+        timeout=15000,
+    )
+    assert janela._botao_classificar_aceitar.isEnabled()
+    assert infos, "diálogo de confiança/aviso de falso positivo exibido"
+    janela._aceitar_classificacao()
+    assert (janela._mapa_material == "madeira_conifera").all()
+    assert janela._sugestao_classificacao is None
