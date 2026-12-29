@@ -38,7 +38,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .io_ortofoto import HAS_GDAL, _gdal_deriva_georreferencia
 
@@ -99,6 +99,7 @@ class ConfigFotogrametria:
     qualidade: str = "medium"
     usar_gpu: bool = False
     texturizar: bool = False
+    colmap_bin: Optional[str] = None  # executável alternativo (ex.: build CUDA)
 
     def __post_init__(self) -> None:
         self.dir_fotos = Path(self.dir_fotos)
@@ -114,6 +115,54 @@ def dependencias_disponiveis() -> Dict[str, bool]:
         "colmap": shutil.which("colmap") is not None,
         "openmvs": shutil.which("DensifyPointCloud") is not None,
     }
+
+
+def detecta_cuda_no_binario(executavel: str) -> bool:
+    """Heurística de suporte CUDA: strings "CUDA" no binário + executável válido.
+
+    Parameters
+    ----------
+    executavel : str
+        Caminho do executável COLMAP (ou nome no PATH).
+
+    Returns
+    -------
+    bool
+        True se o binário existe e contém referências CUDA (build com CUDA).
+    """
+    caminho = shutil.which(executavel) or executavel
+    try:
+        with open(caminho, "rb") as arquivo:
+            conteudo = arquivo.read()
+        return b"CUDA" in conteudo
+    except OSError:
+        return False
+
+
+def escolhe_binario_colmap(cfg: ConfigFotogrametria) -> Tuple[str, bool]:
+    """Escolhe o executável COLMAP, preferindo uma build CUDA quando houver.
+
+    Ordem de preferência: ``cfg.colmap_bin`` (explícito) → ``colmap-cuda`` no
+    PATH → ``colmap``. O caminho CPU-only atual é preservado quando não há
+    build CUDA — a detecção nunca quebra o fluxo existente.
+
+    Parameters
+    ----------
+    cfg : ConfigFotogrametria
+        Configuração (usa ``cfg.colmap_bin`` quando informado).
+
+    Returns
+    -------
+    (str, bool)
+        Executável a usar e True se ele tem suporte CUDA (heurística de
+        strings; ver :func:`detecta_cuda_no_binario`).
+    """
+    if cfg.colmap_bin:
+        return cfg.colmap_bin, detecta_cuda_no_binario(cfg.colmap_bin)
+    candidato_cuda = shutil.which("colmap-cuda")
+    if candidato_cuda and detecta_cuda_no_binario(candidato_cuda):
+        return candidato_cuda, True
+    return "colmap", detecta_cuda_no_binario("colmap")
 
 
 def comandos_odm(cfg: ConfigFotogrametria) -> List[List[str]]:
@@ -175,16 +224,17 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
     saida = cfg.dir_saida.resolve()
     esparsa = saida / "colmap"
     densa = saida / "mvs"
-    gpu = "1" if cfg.usar_gpu else "0"
+    binario, cuda = escolhe_binario_colmap(cfg)
+    gpu = "1" if (cfg.usar_gpu and cuda) else "0"
     cmds = [
-        ["colmap", "feature_extractor",
+        [binario, "feature_extractor",
          "--database_path", str(esparsa / "database.db"),
          "--image_path", str(fotos),
          "--SiftExtraction.use_gpu", gpu],
-        ["colmap", "exhaustive_matcher",
+        [binario, "exhaustive_matcher",
          "--database_path", str(esparsa / "database.db"),
          "--SiftMatching.use_gpu", gpu],
-        ["colmap", "mapper",
+        [binario, "mapper",
          "--database_path", str(esparsa / "database.db"),
          "--image_path", str(fotos),
          "--output_path", str(esparsa / "sparse"),
@@ -195,7 +245,7 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
          # (bad_alloc). Modelo único: reinicializações descartam o modelo
          # ruim e o último (bem-sucedido) permanece em sparse/0.
          "--Mapper.multiple_models", "0"],
-        ["colmap", "image_undistorter",
+        [binario, "image_undistorter",
          "--image_path", str(fotos),
          "--input_path", str(esparsa / "sparse" / "0"),
          "--output_path", str(densa),

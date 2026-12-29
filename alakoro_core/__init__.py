@@ -103,6 +103,8 @@ from ._alakoro_core import (
     spatial_median_filter_d,
     planeja_rota_heranca,
     comprimento_polilinha,
+    BenchmarkCronometro,
+    benchmark_estatisticas_d,
     serialize_avro,
     serialize_protobuf,
 )
@@ -276,6 +278,8 @@ __all__ = [
     "spatial_median_filter_d",
     "planeja_rota_heranca",
     "comprimento_polilinha",
+    "BenchmarkCronometro",
+    "benchmark_estatisticas_d",
     "serialize_avro",
     "serialize_protobuf",
 ]

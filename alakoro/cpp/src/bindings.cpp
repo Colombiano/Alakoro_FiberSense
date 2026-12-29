@@ -8,6 +8,7 @@
  */
 
 #include "alakoro/adaptive.hpp"
+#include "alakoro/benchmark.hpp"
 #include "alakoro/core.hpp"
 #include "alakoro/decomposition.hpp"
 #include "alakoro/decoupling.hpp"
@@ -1512,6 +1513,49 @@ PYBIND11_MODULE(_alakoro_core, m) {
           },
           py::arg("pontos"),
           "Comprimento [m] de polilinha plana (soma das distâncias euclidianas entre vértices).");
+
+    // ── Benchmark (Fase 6): cronômetro RAII move-only + estatísticas ─────────
+    py::class_<alakoro::benchmark::Cronometro>(m, "BenchmarkCronometro")
+        .def(py::init<>())
+        .def("reinicia", &alakoro::benchmark::Cronometro::reinicia)
+        .def("pausa", &alakoro::benchmark::Cronometro::pausa)
+        .def("retoma", &alakoro::benchmark::Cronometro::retoma)
+        .def("rodando", &alakoro::benchmark::Cronometro::rodando)
+        .def("decorrido_s", [](const alakoro::benchmark::Cronometro& c) {
+            return c.decorrido<alakoro::benchmark::Segundos>();
+        })
+        .def("decorrido_ms", [](const alakoro::benchmark::Cronometro& c) {
+            return c.decorrido<alakoro::benchmark::Milissegundos>();
+        })
+        .def("decorrido_min", [](const alakoro::benchmark::Cronometro& c) {
+            return c.decorrido<alakoro::benchmark::Minutos>();
+        })
+        .def("__enter__", [](alakoro::benchmark::Cronometro& c) { return &c; })
+        .def("__exit__", [](alakoro::benchmark::Cronometro& c, py::args) { c.pausa(); },
+             py::return_value_policy::reference_internal)
+        .doc() = "Cronômetro monotônico RAII (move-only; inicia no construtor; pausa/retoma acumulam).";
+
+    m.def("benchmark_estatisticas_d",
+          [](CContigArrayHeritageD amostras) {
+              auto buf = amostras.request();
+              if (buf.ndim != 1 || buf.shape[0] == 0) {
+                  throw std::invalid_argument(
+                      "benchmark_estatisticas_d: amostras deve ter shape (N>=1,)");
+              }
+              const auto n = static_cast<std::size_t>(buf.shape[0]);
+              alakoro::benchmark::Estatisticas est(
+                  std::span<const double>(static_cast<const double*>(buf.ptr), n));
+              py::dict saida;
+              saida["media"] = est.media;
+              saida["desvio_padrao"] = est.desvio_padrao;
+              saida["minimo"] = est.minimo;
+              saida["maximo"] = est.maximo;
+              saida["n"] = est.n;
+              return saida;
+          },
+          py::arg("amostras"),
+          "Estatísticas descritivas de tempos (N>=1): média, desvio-padrão amostral "
+          "(n−1; 0 para n<2), mínimo, máximo e n.");
 
     // Re-exporta os nomes MSE e da Onda 2 como atributos do pacote
     // `alakoro_core`. O __init__.py do pacote mantém uma lista fixa de
