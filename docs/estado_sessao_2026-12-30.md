@@ -9,14 +9,18 @@ registra o que está pronto, o estado do ambiente e as frentes pendentes.
 
 ## 0. Ponto de parada — fim da sessão de 2026-12-30
 
-**Balanço do dia:** **Fase 7 (Inversão térmica DTS) CONCLUÍDA** — núcleo
-C++20 + wrapper Python + integração ao `DTSThermalProcessor` + config Lua +
-43 testes novos. Suíte: **1341 passed / 10 skipped** (baseline 1298 → 1341).
+**Balanço do dia:** **Fases 7 e 9 CONCLUÍDAS.** Fase 7: inversão térmica
+DTS (núcleo C++20 + wrapper Python + integração ao `DTSThermalProcessor` +
+config Lua, 43 testes). Fase 9: FIP + water breakthrough (`detect_fip` C++20,
+regras `FractureInitiationPressure`/`WaterBreakthrough` no
+`CanonicalInferenceEngine` — 19 eventos, campos aditivos —, eventos
+ontológicos, `DetectorFIP`, geradores sintéticos, calibração Lua, 46 testes).
+Suíte: **1387 passed / 10 skipped** (1298 → 1341 → 1387).
 
 **Próxima da fila (plano `docs/plano_implementacao_pendencias.md`):**
-Fase 8 (geomecânica acoplada, G — só depois das Fases 7 e 9 estáveis) ou
-Fase 9 (FIP + water breakthrough, M) ou Fase 10 (ML híbrido, M/G). Item 4
-da Fase 5 (solvers externos Code_Aster/CalculiX) segue pendente.
+Fase 8 (geomecânica acoplada, G — agora 7 e 9 estão estáveis) ou Fase 10
+(ML híbrido físico-guidado, M/G). Item 4 da Fase 5 (solvers externos
+Code_Aster/CalculiX) segue pendente.
 
 **Estado da máquina:** inalterado em relação a 2026-12-29 (ver §0 e §3
 daquele arquivo). Regra crítica segue válida: **NUNCA apt install/remove em
@@ -65,6 +69,41 @@ de Tikhonov `min ‖Gm − d‖² + λ²‖Lm‖²` com λ por curva L.
 
 ---
 
+## 1.5 Fase 9 — FIP + water breakthrough (entregue 2026-12-30, tarde)
+
+Fecha os achados **F-03** (FIP: piecewise 2-segmentos em Q×P downhole) e
+**F-04** (ΔT/xf por cluster térmico) da auditoria, integrados ao
+`CanonicalInferenceEngine` como regras ontológicas (padrão aditivo CL-09/CL-12).
+
+- **C++20**: header novo `alakoro/cpp/include/alakoro/fracture_pressure.hpp`
+  (`alakoro::frac_pressure::detect_fip` — varredura do joelho por somas
+  prefixo, O(n); `ResultadoFIP` por valor/move) + `inference_engine.hpp`:
+  eventos `FractureInitiationPressure`/`WaterBreakthrough` AO FINAL do
+  enum (19 eventos), campos aditivos em `InferenceResult`
+  (`fip_pressure_mpa`, `fip_flow_m3_min`, `delta_t_over_xf`,
+  `cluster_width_m`), vetores `pressao_mpa`/`vazao_m3_min` em
+  `InferenceMetadata` (vazios = regra silenciosa), `FIPRule` (try/catch
+  interno — corrotina não pode propagar exceção) e `WaterBreakthroughRule`
+  (port de `ml/features.py:389` + persistência ≥ 50% dos instantes).
+  Bindings `detect_fip_d` + kwargs `pressao_mpa`/`vazao_m3_min` em
+  `infer`/`infer_events_d`.
+- **Python**: `FractureInitiationPressureEvent`/`WaterBreakthroughEvent`
+  (ontologia, 6 datatype properties), `_EVENT_CLASS_MAP`/`_result_to_event`
+  atualizados (`cluster_depth_range_m` derivado de depth_md ∓ largura/2 —
+  campo não existe no C++; documentado), `DetectorFIP` (fallback NumPy
+  **bit a bit** vs C++, calibrável via Lua), geradores
+  `generate_water_breakthrough`/`generate_fip_pressurization`,
+  `examples/calibracao_fip_water_breakthrough.lua`.
+  **+46 testes** (`tests/test_fip_water_breakthrough.py`). Suíte 1341 →
+  **1387 passed / 10 skipped**.
+- **Quirk 21 (novo, Fase 9):** a `WaterBreakthroughRule` exige desvio
+  **positivo** ≥ 50% do pico em ≥ 50% dos instantes — anomalia fria pura
+  (água fria em produtor) NUNCA dispara. O gerador sintético usa núcleo
+  frio + halo quente oposto (0,6×) para satisfazer o critério; limitação
+  documentada na docstring. Melhoria futura: critério bipolar na regra.
+
+---
+
 ## 2. Quirks novos (não re-descobrir!)
 
 19. **(2026-12-30, Fase 7)** A matriz do sistema implícito do forward 1D
@@ -78,6 +117,11 @@ de Tikhonov `min ‖Gm − d‖² + λ²‖Lm‖²` com λ por curva L.
     de ruído e o "λ ótimo" cai no extremo. Dimensionar a grade de λ pela
     norma das colunas de G, não por palpite. Monotonicidade clássica
     (Hansen 1992): ρ não-decresce e η não-cresce com λ — não inverter.
+21. **(2026-12-30, Fase 9)** Corrotinas C++ (`co_yield` das regras do motor
+    de inferência) **não podem propagar exceções** — terminate se escapar.
+    Regras que chamam funções que lançam (ex.: `detect_fip`) precisam de
+    try/catch interno. Detalhe da WaterBreakthroughRule: critério de
+    desvio positivo puro — ver §1.5.
 
 ---
 

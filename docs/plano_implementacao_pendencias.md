@@ -7,7 +7,7 @@
 primeiro `docs/estado_sessao_2026-12-30.md`** (quirks do ambiente e convenções)
 e este plano.
 
-**Estado atual da base:** suíte 1341 passed / 10 skipped; venv editável
+**Estado atual da base:** suíte 1387 passed / 10 skipped; venv editável
 (`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fases 1a
 (ortofoto da malha na GUI, commit `9f131d5`), 1b (OSP modal na GUI,
 `5acbf41`), 2 (escrita georreferenciada GDAL, `89eec40`), 3 (regiões
@@ -31,7 +31,7 @@ Fase 5 (Evoluções da FEA modal) ................ item 5           [M/G]
 Fase 6 (GPU) ................................... item 6           [P]
 Fase 7 (Inversão térmica DTS) .................. item 7           [G] ✅ CONCLUÍDA em 2026-12-30
 Fase 8 (Geomecânica acoplada) .................. item 8           [G]
-Fase 9 (FIP + water breakthrough) .............. item 9           [M]
+Fase 9 (FIP + water breakthrough) .............. item 9           [M] ✅ CONCLUÍDA em 2026-12-30
 Fase 10 (ML híbrido físico-guidado) ............ item 10          [M/G]
 Fase 11 (Notebooks de benchmark de campo) ...... item 11          [M]
 Fase 12 (CI/CD com build C++) .................. item 12          [P/M]
@@ -315,12 +315,47 @@ Validação contra soluções analíticas KGD/Sneddon para fraturas hidráulicas
 acoplamento com as assinaturas de fraturamento da CL-09. É o item mais pesado
 da lista — só depois das Fases 7 e 9 estarem estáveis.
 
-## Fase 9 — FIP + water breakthrough (M)
+## Fase 9 — FIP + water breakthrough (M) — ✅ CONCLUÍDA em 2026-12-30
 
 Integrar `detect_fip` e `delta_T_over_xf` (já referenciados na auditoria) ao
 `MotorInferenciaMSE`/`CanonicalInferenceEngine` como regras ontológicas
 (eventos novos ou campos aditivos — padrão aditivo das CL-09/CL-12), com
 calibração Lua e testes sintéticos determinísticos.
+
+**Entregue (fecha F-03 e F-04 da auditoria):**
+- ~~`detect_fip`~~ ✅ (não existia — criado): header C++20
+  `alakoro/cpp/include/alakoro/fracture_pressure.hpp`,
+  `alakoro::frac_pressure::detect_fip` — ajuste piecewise de 2 segmentos
+  P×Q por somas prefixo (O(n)), joelho de menor SSE, confiança = redução
+  relativa de SSE vs linha única; binding `detect_fip_d`.
+- ~~`delta_T_over_xf`~~ ✅ portado de `alakoro/ml/features.py:389` para a
+  regra `WaterBreakthroughRule` (cluster contíguo ≥ 50% do pico, X_f =
+  largura×Δz, persistência ≥ 50% dos instantes) — o `MotorInferenciaMSE`
+  é de edifícios/SHM; o motor correto para poços é o
+  `CanonicalInferenceEngine` (19 eventos, valores do enum preservados).
+- **Padrão aditivo CL-09/CL-12:** campos novos AO FINAL de
+  `InferenceResult` (`fip_pressure_mpa`, `fip_flow_m3_min`,
+  `delta_t_over_xf`, `cluster_width_m` — NaN default); vetores
+  `pressao_mpa`/`vazao_m3_min` em `InferenceMetadata` (vazios = regra
+  silenciosa, molde `FractureMorphologyRule`); eventos ontológicos
+  `FractureInitiationPressureEvent`/`WaterBreakthroughEvent` (6 datatype
+  properties; `cluster_depth_range_m` derivado de depth_md ∓ largura/2 no
+  wrapper — campo inexistente no C++, documentado).
+- **Calibração Lua** ✅ `examples/calibracao_fip_water_breakthrough.lua`
+  (`thresholds.limiar_delta_t_xf`, `fip_confianca_minima`,
+  `min_pontos_segmento` — aplicados via `aplica_calibracao` por
+  introspecção de atributos de classe).
+- **Geradores sintéticos determinísticos** ✅
+  `generate_water_breakthrough` / `generate_fip_pressurization` em
+  `alakoro/simulation/signature_generator.py` (seeds fixas).
+- **Validação:** FIP sem ruído joelho exato (Q=3,995 de 4,0; r²=1,0), com
+  ruído σ=0,3 MPa confiança 0,96; breakthrough δT/X_f ≈ 0,2 °C/m, centro
+  ±2 m, severity High; paridade C++ vs fallback NumPy bit a bit.
+  **+46 testes** (`tests/test_fip_water_breakthrough.py`).
+  Suíte: 1341/10 → **1387 passed / 10 skipped**.
+- **Quirk 21:** corrotinas de regra não propagam exceção (try/catch
+  interno no `FIPRule`); regra de breakthrough tem critério de desvio
+  positivo puro (anomalia fria pura não dispara — ver estado de sessão).
 
 ## Fase 10 — ML híbrido físico-guidado (M/G)
 
