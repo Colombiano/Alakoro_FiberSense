@@ -33,7 +33,7 @@ Fase 7 (Inversão térmica DTS) .................. item 7           [G] ✅ CONC
 Fase 8 (Geomecânica acoplada) .................. item 8           [G] ✅ CONCLUÍDA em 2026-12-30 (MVP lumped)
 Fase 9 (FIP + water breakthrough) .............. item 9           [M] ✅ CONCLUÍDA em 2026-12-30
 Fase 10 (ML híbrido físico-guidado) ............ item 10          [M/G] ✅ CONCLUÍDA em 2026-12-30
-Fase 11 (Notebooks de benchmark de campo) ...... item 11          [M]
+Fase 11 (Notebooks de benchmark de campo) ...... item 11          [M] ✅ CONCLUÍDA em 2026-12-30
 Fase 12 (CI/CD com build C++) .................. item 12          [P/M]
 Fase 13 (Validação de campo) ................... item 13          [não-código, contínuo]
 Fase 14 (Interrogador próprio — open hardware) . opcional         [G, análise → protótipo]
@@ -430,11 +430,34 @@ positivos antes/depois no `SignatureValidator`.
 - **+42 testes** (`tests/test_ml_physics_guard.py`). Suíte: 1432/10 →
   **1474 passed / 10 skipped**.
 
-## Fase 11 — Notebooks de benchmark de campo (M)
+## Fase 11 — Notebooks de benchmark de campo (M) — ✅ CONCLUÍDA em 2026-12-30
 
 Notebooks em `docs/`/`examples/` reproduzindo os cenários da auditoria
 (Culzean, White Tiger, Neuquén, Trident, Montney) sobre o simulador — sem
 dados reais ainda, padronizando os casos para quando os dados chegarem.
+
+**Entregue (fecha H-03 da auditoria):**
+- **Subpacote `alakoro/benchmarks/`** (`casos_campo.py`): 5 `CasoCampo`
+  dataclasses com parâmetros realistas das fontes SPE (traço DTS 10 min do
+  Culzean, LF-DAS 2 s do White Tiger, gauge 5 m do Neuquén, leak a
+  1914,0 m do Trident, E=38,6 GPa/ν=0,22 do Montney), fases dos surveys,
+  nota do que cada campo real detectou (ground truth de comparação para a
+  Fase 13) e `gera_caso()` determinístico (seed `SEMENTE_PADRAO`).
+  Escalas reduzidas honestas, documentadas.
+- **5 notebooks executáveis** `docs/benchmark_*.ipynb` (H1 bilíngue,
+  disclaimer de dados 100% sintéticos, troca futura só na fonte):
+  culzean → inversão térmica (Fase 7); white_tiger → guarda física
+  (Fase 10); neuquen → gradiente térmico por fase; trident → FIP
+  (Fase 9); montney → morfologia frac + KGD/Sneddon (Fase 8). Todos
+  encadeiam: gerar → validar (SignatureValidator) → inferir
+  (InferenceEngine, 20 eventos) → métricas. Taxas de validação nos
+  notebooks: 91–100 %.
+- **Testes com execução real** (`tests/test_benchmarks_campo.py`, 13) —
+  os 5 notebooks rodados de ponta a ponta via nbclient no pytest
+  (~21 s total); notebooks versionados sem outputs.
+- Sem C++ nesta fase (orquestração/notebooks — decisão documentada) e
+  sem deps novas (nbclient/nbformat/matplotlib já no venv).
+- Suíte: 1474/10 → **1487 passed / 10 skipped**. README atualizado.
 
 ## Fase 12 — CI/CD com build C++ (P/M)
 

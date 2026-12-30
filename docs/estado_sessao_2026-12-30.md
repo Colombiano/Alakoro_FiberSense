@@ -9,19 +9,19 @@ registra o que está pronto, o estado do ambiente e as frentes pendentes.
 
 ## 0. Ponto de parada — fim da sessão de 2026-12-30
 
-**Balanço do dia:** **Fases 7, 9, 8 e 10 CONCLUÍDAS.** Fase 7: inversão
-térmica DTS (43 testes). Fase 9: FIP + water breakthrough (46). Fase 8:
-geomecânica KGD lumped (45). Fase 10: ML híbrido físico-guidado —
-`alakoro::ml_physics` C++20 (velocidade ≤ som na fibra, gradiente térmico
-plausível, contraste local), `GuardaFisica`, métricas de falsos positivos
-antes/depois no `SignatureValidator` (42 testes; fecha D-04 da auditoria).
-Suíte: **1474 passed / 10 skipped** (1298 → 1341 → 1387 → 1432 → 1474).
+**Balanço do dia:** **Fases 7, 9, 8, 10 e 11 CONCLUÍDAS.** Fase 7:
+inversão térmica DTS (43 testes). Fase 9: FIP + water breakthrough (46).
+Fase 8: geomecânica KGD lumped (45). Fase 10: ML híbrido físico-guidado —
+`alakoro::ml_physics`, `GuardaFisica`, métricas de falsos positivos (42;
+fecha D-04). Fase 11: notebooks de benchmark de campo — subpacote
+`alakoro.benchmarks` (5 casos realistas com fontes SPE), 5 notebooks
+executáveis via nbclient no pytest, fecha H-03. Suíte:
+**1487 passed / 10 skipped** (1298 → 1341 → 1387 → 1432 → 1474 → 1487).
 
 **Próxima da fila (plano `docs/plano_implementacao_pendencias.md`):**
-Fase 11 (notebooks de benchmark de campo, M) ou Fase 12 (CI/CD com build
-C++, P/M). Item 4 da Fase 5 (solvers externos Code_Aster/CalculiX) segue
-pendente. Stretch pós-MVP da Fase 8 (solver PDE de lubrificação) registrado
-no plano.
+Fase 12 (CI/CD com build C++ no GitHub Actions, P/M — casa com a 16,
+PyPI). Item 4 da Fase 5 (solvers externos Code_Aster/CalculiX) segue
+pendente. Stretch pós-MVP da Fase 8 registrado no plano.
 
 **Estado da máquina:** inalterado em relação a 2026-12-29 (ver §0 e §3
 daquele arquivo). Regra crítica segue válida: **NUNCA apt install/remove em

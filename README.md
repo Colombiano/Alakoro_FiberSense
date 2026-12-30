@@ -440,6 +440,11 @@ from alakoro.simulation import SignatureGenerator, WellGeometry, AcquisitionConf
 | [docs/Alakoro_Demo.ipynb](docs/Alakoro_Demo.ipynb) | Notebook de demonstração de poços |
 | [docs/Alakoro_GUI_Demo.ipynb](docs/Alakoro_GUI_Demo.ipynb) | Notebook de demonstração da GUI |
 | [docs/Alakoro_MSE_Demo.ipynb](docs/Alakoro_MSE_Demo.ipynb) | Notebook MSE / Heritage (igreja histórica) |
+| [docs/benchmark_culzean.ipynb](docs/benchmark_culzean.ipynb) | Benchmark de campo: Culzean (HPHT, inversão térmica DTS) |
+| [docs/benchmark_white_tiger.ipynb](docs/benchmark_white_tiger.ipynb) | Benchmark de campo: White Tiger (gas lift, guarda física) |
+| [docs/benchmark_neuquen.ipynb](docs/benchmark_neuquen.ipynb) | Benchmark de campo: Neuquén (SAP, gradiente térmico por fase) |
+| [docs/benchmark_trident.ipynb](docs/benchmark_trident.ipynb) | Benchmark de campo: Trident (vazamento 1914 m, FIP) |
+| [docs/benchmark_montney.ipynb](docs/benchmark_montney.ipynb) | Benchmark de campo: Montney (morfologia de fratura + KGD) |
 | [examples/](examples/) | Scripts Python e cenários/calibrações em Lua |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Como contribuir |
 | [CHANGELOG.md](CHANGELOG.md) | Histórico de versões e Ondas 1–3 da auditoria |
