@@ -47,6 +47,11 @@ Módulo de Processamento / Processing Module
       :members:
       :undoc-members:
 
+.. automodule:: alakoro.processing.dts_inversion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Interface Gráfica / Graphical User Interface
 ---------------------------------------------
 
