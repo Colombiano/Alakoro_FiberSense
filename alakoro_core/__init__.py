@@ -17,6 +17,10 @@ from ._alakoro_core import (
     CanonicalInferenceEngine,
     infer_events_d,
     detect_fip_d,
+    propaga_kgd_d,
+    valida_kgd_d,
+    abertura_sneddon_d,
+    comprimento_kgd_analitico_d,
     DASData_f,
     DASData_d,
     DTSData_f,
@@ -124,6 +128,12 @@ DSSData = DSSData_d
 # Alias Fase 9 (CL-12): detecção de FIP em precisão double
 detect_fip = detect_fip_d
 
+# Aliases Fase 8: geomecânica acoplada / propagador KGD em precisão double
+propaga_kgd = propaga_kgd_d
+valida_kgd = valida_kgd_d
+abertura_sneddon = abertura_sneddon_d
+comprimento_kgd_analitico = comprimento_kgd_analitico_d
+
 # Aliases de processadores padrão: precisão double (DAS/DTS genérico quando existe)
 detrend = detrend_d
 demean = demean_d
@@ -174,6 +184,14 @@ __all__ = [
     "infer_events_d",
     "detect_fip",
     "detect_fip_d",
+    "propaga_kgd",
+    "propaga_kgd_d",
+    "valida_kgd",
+    "valida_kgd_d",
+    "abertura_sneddon",
+    "abertura_sneddon_d",
+    "comprimento_kgd_analitico",
+    "comprimento_kgd_analitico_d",
     "DASData",
     "DTSData",
     "DSSData",

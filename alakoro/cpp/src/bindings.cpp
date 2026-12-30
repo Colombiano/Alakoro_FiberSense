@@ -20,6 +20,7 @@
 #include "alakoro/fk_filter.hpp"
 #include "alakoro/fft.hpp"
 #include "alakoro/fracture_morphology.hpp"
+#include "alakoro/geomecanica.hpp"
 #include "alakoro/heritage_survey.hpp"
 #include "alakoro/inference_engine.hpp"
 #include "alakoro/mse.hpp"
@@ -1182,6 +1183,17 @@ PYBIND11_MODULE(_alakoro_core, m) {
                       "CL-12/Fase 9: razão ΔT/X_f do cluster térmico [°C/m]; NaN = não aplicável")
         .def_readonly("cluster_width_m", &InferenceResult::cluster_width_m,
                       "CL-12/Fase 9: largura X_f do cluster térmico [m]; NaN = não aplicável")
+        .def_readonly("frac_half_length_m", &InferenceResult::frac_half_length_m,
+                      "Fase 8: half-length por asa da fratura KGD modelada L(t_f) [m]; "
+                      "NaN = não aplicável")
+        .def_readonly("frac_net_pressure_pa", &InferenceResult::frac_net_pressure_pa,
+                      "Fase 8: pressão líquida de entrada modelada p̄(t_f) [Pa]; "
+                      "NaN = não aplicável")
+        .def_readonly("frac_max_width_m", &InferenceResult::frac_max_width_m,
+                      "Fase 8: abertura máxima modelada w_max(t_f) [m]; NaN = não aplicável")
+        .def_readonly("frac_regime", &InferenceResult::frac_regime,
+                      "Fase 8: regime de propagação modelado "
+                      "('tenacidade' | 'viscosidade'); 'none' = não aplicável")
         .def("__repr__", [](const InferenceResult& r) {
             std::ostringstream oss;
             oss << "InferenceResult(" << r.event_type
@@ -1215,7 +1227,10 @@ PYBIND11_MODULE(_alakoro_core, m) {
                        "CL-12/Fase 9: pressão downhole [MPa] para a FIPRule (F-03); "
                        "vazio = regra silenciosa")
         .def_readwrite("vazao_m3_min", &InferenceMetadata::vazao_m3_min,
-                       "CL-12/Fase 9: vazão de injeção [m³/min] pareada com pressao_mpa");
+                       "CL-12/Fase 9: vazão de injeção [m³/min] pareada com pressao_mpa")
+        .def_readwrite("tem_geomec", &InferenceMetadata::tem_geomec,
+                       "Fase 8: true quando os parâmetros geomecânicos foram "
+                       "fornecidos (kwarg geomec); false = GeomecModelRule silenciosa");
 
     // =============================================================================
     // CL-09 — Morfologia de fraturamento em strain geomecânico (LF-DAS / DSS)
@@ -1421,16 +1436,235 @@ PYBIND11_MODULE(_alakoro_core, m) {
           "gauge_length_m e shutin_time_s de metadata. Retorna lista de dicts com "
           "pattern, confidence, depth_md, time_s, width_m, height_m, top_md, bottom_md.");
 
+    // =============================================================================
+    // Fase 8 — Geomecânica acoplada: propagador KGD lumped (fratura hidráulica)
+    // =============================================================================
+    namespace gmc = alakoro::geomecanica;
+
+    // Extrai um double obrigatório do dict de parâmetros (erros PT).
+    // `ctx` identifica o ponto de entrada nas mensagens ("propaga_kgd_d" |
+    // "geomec") — o mesmo validador serve ao binding livre e ao kwarg `geomec`
+    // da engine de inferência.
+    auto dict_req_double = [](const py::dict& d, const char* chave,
+                              const char* ctx) -> double {
+        if (!d.contains(chave)) {
+            throw std::invalid_argument(
+                std::string(ctx) + ": chave obrigatoria '" + chave + "' ausente");
+        }
+        const py::handle v = d[chave];
+        if (!py::isinstance<py::float_>(v) && !py::isinstance<py::int_>(v)) {
+            throw std::invalid_argument(
+                std::string(ctx) + ": '" + chave + "' deve ser um numero real");
+        }
+        const double x = py::cast<double>(v);
+        if (!std::isfinite(x)) {
+            throw std::invalid_argument(
+                std::string(ctx) + ": '" + chave + "' deve ser finito (sem NaN/Inf)");
+        }
+        return x;
+    };
+
+    // Extrai um inteiro size_t obrigatório do dict de parâmetros (erros PT).
+    auto dict_req_size = [](const py::dict& d, const char* chave,
+                            const char* ctx) -> std::size_t {
+        if (!d.contains(chave)) {
+            throw std::invalid_argument(
+                std::string(ctx) + ": chave obrigatoria '" + chave + "' ausente");
+        }
+        const py::handle v = d[chave];
+        if (!py::isinstance<py::int_>(v)) {
+            throw std::invalid_argument(
+                std::string(ctx) + ": '" + chave + "' deve ser um inteiro");
+        }
+        const auto x = py::cast<long long>(v);
+        if (x < 0) {
+            throw std::invalid_argument(
+                std::string(ctx) + ": '" + chave + "' deve ser >= 0");
+        }
+        return static_cast<std::size_t>(x);
+    };
+
+    // Monta ParametrosGeomec a partir do dict Python com validação PT em C++.
+    auto parametros_from_dict = [&](const py::dict& d, gmc::RegimeFratura regime,
+                                    gmc::Leakoff leakoff, const char* ctx) {
+        if (!py::isinstance<py::dict>(d)) {
+            throw std::invalid_argument(std::string(ctx) + ": parametros deve ser um dict");
+        }
+        gmc::ParametrosGeomec p;
+        p.e_pascal = dict_req_double(d, "e_pascal", ctx);
+        p.poisson = dict_req_double(d, "poisson", ctx);
+        p.k1c_pam_sqrt = dict_req_double(d, "k1c_pam_sqrt", ctx);
+        p.viscosidade_pa_s = dict_req_double(d, "viscosidade_pa_s", ctx);
+        p.vazao_m3_s = dict_req_double(d, "vazao_m3_s", ctx);
+        p.altura_m = dict_req_double(d, "altura_m", ctx);
+        p.tempo_total_s = dict_req_double(d, "tempo_total_s", ctx);
+        p.n_passos = dict_req_size(d, "n_passos", ctx);
+        p.n_x = dict_req_size(d, "n_x", ctx);
+        p.leakoff_m_s_sqrt = d.contains("leakoff_m_s_sqrt")
+                                 ? dict_req_double(d, "leakoff_m_s_sqrt", ctx)
+                                 : 0.0;
+        p.regime = regime;
+        p.leakoff = leakoff;
+        return p;
+    };
+
+    // Extrai string opcional do dict de parâmetros geomecânicos (erros PT).
+    auto dict_opt_str = [](const py::dict& d, const char* chave,
+                           const char* ctx, std::string& dst) {
+        if (!d.contains(chave)) return;
+        const py::handle v = d[chave];
+        if (!py::isinstance<py::str>(v)) {
+            throw std::invalid_argument(
+                std::string(ctx) + ": '" + chave + "' deve ser uma string");
+        }
+        dst = py::cast<std::string>(v);
+    };
+
+    // Preenche `meta_local.parametros_geomec`/`tem_geomec` a partir do kwarg
+    // opcional `geomec` (dict) da engine de inferência. Ausente = silencioso
+    // (tem_geomec false, resultado idêntico ao anterior à Fase 8).
+    auto geomec_from_kwarg = [&](const std::optional<py::dict>& geomec,
+                                 InferenceMetadata& meta_local) {
+        if (!geomec.has_value()) return;
+        constexpr const char* ctx = "geomec";
+        const py::dict& d = *geomec;
+        std::string regime_str = "tenacidade";
+        std::string leakoff_str = "nenhum";
+        dict_opt_str(d, "regime", ctx, regime_str);
+        dict_opt_str(d, "leakoff", ctx, leakoff_str);
+        // regime/leakoff desconhecidos: exceção PT do núcleo (quirk: propaga
+        // std::invalid_argument → ValueError no Python).
+        const gmc::RegimeFratura rg = gmc::regime_fratura_from_string(regime_str);
+        const gmc::Leakoff lk = gmc::leakoff_from_string(leakoff_str);
+        meta_local.parametros_geomec = parametros_from_dict(d, rg, lk, ctx);
+        meta_local.tem_geomec = true;
+    };
+
+    m.def("propaga_kgd_d",
+          [&](py::dict parametros, std::string regime, std::string leakoff) {
+              const gmc::RegimeFratura rg = gmc::regime_fratura_from_string(regime);
+              const gmc::Leakoff lk = gmc::leakoff_from_string(leakoff);
+              const gmc::ParametrosGeomec p = parametros_from_dict(
+                  parametros, rg, lk, "propaga_kgd_d");
+
+              gmc::ResultadoGeomec<double> r =
+                  (rg == gmc::RegimeFratura::Tenacidade)
+                      ? gmc::propaga_kgd<double, gmc::RegimeFratura::Tenacidade>(p)
+                      : gmc::propaga_kgd<double, gmc::RegimeFratura::Viscosidade>(p);
+
+              py::dict out;
+              out["tempos_s"] = vector_to_numpy(std::move(r.tempos_s));
+              out["comprimento_m"] = vector_to_numpy(std::move(r.comprimento_m));
+              out["abertura_max_m"] = vector_to_numpy(std::move(r.abertura_max_m));
+              out["pressao_net_pa"] = vector_to_numpy(std::move(r.pressao_net_pa));
+              out["perfil_x_m"] = vector_to_numpy(std::move(r.perfil_x_m));
+              out["perfil_abertura_m"] = vector_to_numpy(std::move(r.perfil_abertura_m));
+              out["e_linha_pa"] = r.e_linha_pa;
+              out["w_max_analitico_m"] = r.w_max_analitico_m;
+              out["p_net_analitico_pa"] = r.p_net_analitico_pa;
+              out["n_passos_efetivos"] = r.n_passos_efetivos;
+              return out;
+          },
+          py::arg("parametros"), py::arg("regime") = "tenacidade",
+          py::arg("leakoff") = "nenhum",
+          "Propaga uma fratura hidráulica KGD lumped pseudo-3D (Fase 8): altura H "
+          "constante, duas asas, elasticidade plano-deformação de Sneddon. Vértices "
+          "de regime: 'tenacidade' (L ∝ t^{2/3}) e 'viscosidade' (K_IC→0, L ∝ t^{4/5}); "
+          "leakoff de Carter opcional ('nenhum'|'carter', padrão desligado). "
+          "`parametros` é um dict com e_pascal, poisson, k1c_pam_sqrt, "
+          "viscosidade_pa_s, vazao_m3_s (TOTAL, q=Q/2 por asa), altura_m, "
+          "tempo_total_s, n_passos (>=50), n_x (>=64) e opcional leakoff_m_s_sqrt "
+          "(2·c_l). Retorna dict com tempos_s, comprimento_m, abertura_max_m, "
+          "pressao_net_pa (entrada), perfil_x_m, perfil_abertura_m, e_linha_pa, "
+          "w_max_analitico_m, p_net_analitico_pa e n_passos_efetivos.");
+
+    m.def("valida_kgd_d",
+          [&](py::dict resultado, py::dict parametros, std::string regime,
+              std::string leakoff) {
+              const gmc::RegimeFratura rg = gmc::regime_fratura_from_string(regime);
+              const gmc::Leakoff lk = gmc::leakoff_from_string(leakoff);
+              const gmc::ParametrosGeomec p = parametros_from_dict(
+                  parametros, rg, lk, "valida_kgd_d");
+
+              auto extrai_array = [&](const char* chave) -> std::vector<double> {
+                  if (!resultado.contains(chave)) {
+                      throw std::invalid_argument(
+                          std::string("valida_kgd_d: chave '") + chave +
+                          "' ausente no dict de resultado");
+                  }
+                  const py::handle v = resultado[chave];
+                  if (!py::isinstance<py::array>(v)) {
+                      throw std::invalid_argument(
+                          std::string("valida_kgd_d: '") + chave +
+                          "' deve ser um numpy array 1D");
+                  }
+                  auto arr = py::cast<py::array_t<double, py::array::c_style |
+                                                             py::array::forcecast>>(v);
+                  auto buf = arr.request();
+                  if (buf.ndim != 1) {
+                      throw std::invalid_argument(
+                          std::string("valida_kgd_d: '") + chave + "' deve ser 1D");
+                  }
+                  const auto n = static_cast<std::size_t>(buf.shape[0]);
+                  const double* ptr = static_cast<const double*>(buf.ptr);
+                  return std::vector<double>(ptr, ptr + n);
+              };
+
+              gmc::ResultadoGeomec<double> r;
+              r.tempos_s = extrai_array("tempos_s");
+              r.comprimento_m = extrai_array("comprimento_m");
+              r.abertura_max_m = extrai_array("abertura_max_m");
+              const gmc::MetricasValidacao<double> mv = gmc::valida_kgd<double>(r, p);
+
+              py::dict out;
+              out["erro_volume"] = mv.erro_volume;
+              out["erro_tenacidade"] = mv.erro_tenacidade;
+              out["expoente_loglog"] = mv.expoente_loglog;
+              out["r2_loglog"] = mv.r2_loglog;
+              return out;
+          },
+          py::arg("resultado"), py::arg("parametros"),
+          py::arg("regime") = "tenacidade", py::arg("leakoff") = "nenhum",
+          "Valida o dict devolvido por propaga_kgd_d contra os fechamentos "
+          "analíticos: erro_volume (fechamento de volume com leakoff Carter), "
+          "erro_tenacidade (|p̄√(πL) − K_IC|/K_IC, NaN no regime viscoso) e "
+          "regressão log-log L×t na janela [0.1, 1.0]·t_total (expoente esperado "
+          "2/3 em 'tenacidade', 4/5 em 'viscosidade'). Retorna dict com erro_volume, "
+          "erro_tenacidade, expoente_loglog e r2_loglog.");
+
+    m.def("abertura_sneddon_d",
+          [](double x, double p_net, double meio_comprimento, double e_linha) {
+              return gmc::abertura_sneddon<double>(p_net, x, meio_comprimento, e_linha);
+          },
+          py::arg("x"), py::arg("p_net"), py::arg("meio_comprimento"),
+          py::arg("e_linha"),
+          "Abertura Sneddon/Griffith w(x) = (4·p_net/E′)·√(L² − x²) [m] de uma asa "
+          "de fratura em plano de deformação. Levanta ValueError se |x| > L.");
+
+    m.def("comprimento_kgd_analitico_d",
+          [](double e_linha, double k1c, double mu, double q_total, double h,
+             double t) {
+              return gmc::comprimento_kgd_analitico<double>(e_linha, k1c, mu, q_total,
+                                                            h, t);
+          },
+          py::arg("e_linha"), py::arg("k1c"), py::arg("mu"), py::arg("q_total"),
+          py::arg("h"), py::arg("t"),
+          "Comprimento analítico do vértice de tenacidade do KGD (sem leakoff): "
+          "L(t) = [Q·E′·t/(4√π·H·K_IC)]^{2/3}, com Q = vazão total das duas asas. "
+          "A constante lumped coincide com a solução clássica (Detournay 2004) em "
+          "~0.3%. 'mu' é validado mas não usado no vértice K.");
+
     py::class_<CanonicalInferenceEngine>(m, "CanonicalInferenceEngine")
         .def(py::init<>())
         .def("infer",
-             [optional_field_2d, optional_field_1d](const CanonicalInferenceEngine& engine,
+             [optional_field_2d, optional_field_1d, geomec_from_kwarg](const CanonicalInferenceEngine& engine,
                                  CContigArrayD dts_array,
                                  std::optional<CContigArrayD> das_array,
                                  const InferenceMetadata& meta,
                                  std::optional<CContigArrayD> strain_array,
                                  std::optional<CContigArrayD> pressao_array,
-                                 std::optional<CContigArrayD> vazao_array) {
+                                 std::optional<CContigArrayD> vazao_array,
+                                 std::optional<py::dict> geomec) {
                  auto dts_buf = dts_array.request();
                  if (dts_buf.ndim != 2) {
                      throw std::invalid_argument("dts must be a 2D array (time, channel)");
@@ -1445,23 +1679,30 @@ PYBIND11_MODULE(_alakoro_core, m) {
                  InferenceMetadata meta_local = meta;
                  optional_field_1d(pressao_array, meta_local.pressao_mpa, "pressao_mpa");
                  optional_field_1d(vazao_array, meta_local.vazao_m3_min, "vazao_m3_min");
+                 // Fase 8: parâmetros geomecânicos opcionais (kwarg geomec → metadata).
+                 geomec_from_kwarg(geomec, meta_local);
                  return engine.infer(dts_span, das_span, n_times, n_channels, meta_local,
                                      strain_span);
              },
              py::arg("dts"), py::arg("das") = py::none(), py::arg("metadata"),
              py::arg("strain") = py::none(),
              py::arg("pressao_mpa") = py::none(), py::arg("vazao_m3_min") = py::none(),
+             py::arg("geomec") = py::none(),
              "Executa as regras canônicas em DTS (e opcionalmente DAS e strain geomecânico "
              "CL-09). CL-12/Fase 9: pressao_mpa/vazao_m3_min (1D, mesmo tamanho) alimentam "
-             "a FIPRule; ausentes = regra silenciosa.");
+             "a FIPRule; ausentes = regra silenciosa. Fase 8: `geomec` (dict com e_pascal, "
+             "poisson, k1c_pam_sqrt, viscosidade_pa_s, vazao_m3_s, altura_m, tempo_total_s, "
+             "n_passos, n_x e opcionais regime/leakoff/leakoff_m_s_sqrt) alimenta a "
+             "GeomecModelRule (evento hydraulic_fracture_growth); ausente = regra silenciosa.");
 
     m.def("infer_events_d",
-          [optional_field_2d, optional_field_1d](CContigArrayD dts_array,
+          [optional_field_2d, optional_field_1d, geomec_from_kwarg](CContigArrayD dts_array,
                               std::optional<CContigArrayD> das_array,
                               const InferenceMetadata& meta,
                               std::optional<CContigArrayD> strain_array,
                               std::optional<CContigArrayD> pressao_array,
-                              std::optional<CContigArrayD> vazao_array) {
+                              std::optional<CContigArrayD> vazao_array,
+                              std::optional<py::dict> geomec) {
               CanonicalInferenceEngine engine;
               auto dts_buf = dts_array.request();
               if (dts_buf.ndim != 2) {
@@ -1477,14 +1718,17 @@ PYBIND11_MODULE(_alakoro_core, m) {
               InferenceMetadata meta_local = meta;
               optional_field_1d(pressao_array, meta_local.pressao_mpa, "pressao_mpa");
               optional_field_1d(vazao_array, meta_local.vazao_m3_min, "vazao_m3_min");
+              // Fase 8: parâmetros geomecânicos opcionais (kwarg geomec → metadata).
+              geomec_from_kwarg(geomec, meta_local);
               return engine.infer(dts_span, das_span, n_times, n_channels, meta_local,
                                   strain_span);
           },
           py::arg("dts"), py::arg("das") = py::none(), py::arg("metadata"),
           py::arg("strain") = py::none(),
           py::arg("pressao_mpa") = py::none(), py::arg("vazao_m3_min") = py::none(),
-          "Função de conveniência: executa CanonicalInferenceEngine.infer() (strain e "
-          "dados de FIP opcionais ao final).");
+          py::arg("geomec") = py::none(),
+          "Função de conveniência: executa CanonicalInferenceEngine.infer() (strain, "
+          "dados de FIP e parâmetros geomecânicos `geomec` opcionais ao final).");
 
     // =============================================================================
     // MSE — Monitoramento da Saúde Estrutural (DFOS em edifícios antigos)
@@ -1847,6 +2091,10 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "compute_strain_rate_d",
                                  "detect_fracture_patterns_d",
                                  "detect_fip_d",
+                                 "propaga_kgd_d",
+                                 "valida_kgd_d",
+                                 "abertura_sneddon_d",
+                                 "comprimento_kgd_analitico_d",
                                  "gauge_length_deconvolve_tikhonov_d",
                                  "dts_forward_model_1d_d",
                                  "monta_operador_g_d",
