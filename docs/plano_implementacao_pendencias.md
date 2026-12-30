@@ -4,10 +4,10 @@
 **Propósito:** mapa de retomada para as pendências listadas a partir de
 `docs/planejamento_heritage_ortofotos.md` (§7), `docs/technical_audit_das_dts_dss.md`
 (§7) e `docs/estado_sessao_2026-12-29.md`. **Ao retomar qualquer item, leia
-primeiro `docs/estado_sessao_2026-12-29.md`** (quirks do ambiente e convenções)
+primeiro `docs/estado_sessao_2026-12-30.md`** (quirks do ambiente e convenções)
 e este plano.
 
-**Estado atual da base:** suíte 1257 passed / 10 skipped; venv editável
+**Estado atual da base:** suíte 1341 passed / 10 skipped; venv editável
 (`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fases 1a
 (ortofoto da malha na GUI, commit `9f131d5`), 1b (OSP modal na GUI,
 `5acbf41`), 2 (escrita georreferenciada GDAL, `89eec40`), 3 (regiões
@@ -29,7 +29,7 @@ Fase 3 (Regiões/materiais interativos) ......... item 3           [M, G na part
 Fase 4 (Tiling gigapixel + PDF/SVG) ............ item 4           [M, G]
 Fase 5 (Evoluções da FEA modal) ................ item 5           [M/G]
 Fase 6 (GPU) ................................... item 6           [P]
-Fase 7 (Inversão térmica DTS) .................. item 7           [G]
+Fase 7 (Inversão térmica DTS) .................. item 7           [G] ✅ CONCLUÍDA em 2026-12-30
 Fase 8 (Geomecânica acoplada) .................. item 8           [G]
 Fase 9 (FIP + water breakthrough) .............. item 9           [M]
 Fase 10 (ML híbrido físico-guidado) ............ item 10          [M/G]
@@ -263,22 +263,51 @@ f1 41,1 → 74,7 Hz). GUI: combo critério + checkbox "usar contorno da nuvem".
 
 ---
 
-## Fase 7 — Inversão térmica DTS (G)
+## Fase 7 — Inversão térmica DTS (G) — ✅ CONCLUÍDA em 2026-12-30
 
 **Contexto (auditoria, longo prazo):** modelo direto 1D com termo fonte por
 intervalo perfurado + regularização Tikhonov.
 
 **Passos:**
-1. Módulo novo `alakoro/processing/dts_inversion.py`: forward model
+1. ~~Módulo novo `alakoro/processing/dts_inversion.py`: forward model
    (condução 1D + transientes) matricial; inversão
-   `min ‖Gm − d‖² + λ²‖Lm‖²` com escolha de λ por curva L.
-2. Reusar padrões da CL-01 (guards `np.isfinite`, `quality_flags`) e CL-10
+   `min ‖Gm − d‖² + λ²‖Lm‖²` com escolha de λ por curva L.~~ ✅
+   (núcleo C++20 novo `alakoro/cpp/include/alakoro/dts_inversion.hpp` —
+   namespace `alakoro::dts_inversion`: `FatoracaoTridiagonal` move-only,
+   forward 1D Euler implícito com Neumann espelhado e fatoração única
+   reaproveitada entre fontes/passos, montagem de G por colunas,
+   Tikhonov por normal equations com Cholesky denso e `if constexpr` por
+   ordem de diferença (0/1/2), curva L com curvatura de Hansen —
+   `inverte_perfil_termico`; wrapper Python com fallback NumPy espelhado
+   e guard `ImportError` padrão do projeto; bindings `_d` +
+   re-export em `alakoro_core`)
+2. ~~Reusar padrões da CL-01 (guards `np.isfinite`, `quality_flags`) e CL-10
    (Tikhonov já existe em `gauge_length_deconvolve_tikhonov` — estudar reuso
-   do solver em `alakoro/cpp/include/alakoro/adaptive.hpp`).
-3. Integrar ao `DTSThermalProcessor` como etapa opcional (`inverter=True`).
+   do solver em `alakoro/cpp/include/alakoro/adaptive.hpp`).~~ ✅
+   (CL-01 aplicado; o solver CL-10 é FFT espectral e NÃO serve para o
+   problema denso — solver Cholesky denso escrito do zero, documentado)
+3. ~~Integrar ao `DTSThermalProcessor` como etapa opcional (`inverter=True`).~~ ✅
+   (`inverter`, `inversion_intervalos`, `inversion_cfg`; sanitização NaN
+   por interpolação antes de inverter; saída ganha `flow_profile` e
+   `metadata["inversion_enabled"]`; config Lua
+   `examples/inversao_dts.lua` + `carrega_config_inversao`, padrão
+   benchmark_fotogrametria)
 
-**Validação:** sintético com fonte conhecida (o gerador MSE já produz
-anomalias térmicas) — erro de inversão < limiar no caso sem ruído.
+**Validação:** ✅ sintético com fonte conhecida (G montado, m_verdade
+recuperado com erro relativo 0,004% sem ruído; com ruído σ=1% recupera
+qualitativamente com λ da curva L; paridade C++ vs NumPy ~4e-16; E2E real
+via `examples/inversao_dts.lua` — backend cpp, erro 3,7e-5).
++43 testes (`tests/test_dts_inversion.py`, `TestDocstringsProcessing`).
+Suíte: 1298/10 → **1341 passed / 10 skipped**.
+
+**Notas reais da implementação:** (1) a matriz do sistema implícito precisa
+ser simétrica com coeficiente da subdiagonal dobrado nas DUAS extremidades —
+no fallback NumPy a versão assimétrica divergia ~1% em 120 passos (o C++ já
+usava um único vetor off-diagonal para ambos os lados); (2) a curva L é
+degenerada quando λ não regulariza nada na faixa dada — problema
+bem-condicionado tem "piso de ruído" plano; grades de λ devem ser
+dimensionadas pela norma das colunas de G; (3) monotonicidade clássica:
+ρ=‖Gmλ−d‖ não-decresce e η=‖Lmλ‖ não-cresce com λ (Hansen 1992).
 
 ## Fase 8 — Geomecânica acoplada fluxo-geomecânica (G)
 
