@@ -52,6 +52,11 @@ Módulo de Processamento / Processing Module
    :undoc-members:
    :show-inheritance:
 
+.. automodule:: alakoro.processing.geomecanica
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 .. automodule:: alakoro.processing.fip_detector
    :members:
    :undoc-members:

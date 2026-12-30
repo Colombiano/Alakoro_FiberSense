@@ -30,7 +30,7 @@ Fase 4 (Tiling gigapixel + PDF/SVG) ............ item 4           [M, G]
 Fase 5 (Evoluções da FEA modal) ................ item 5           [M/G]
 Fase 6 (GPU) ................................... item 6           [P]
 Fase 7 (Inversão térmica DTS) .................. item 7           [G] ✅ CONCLUÍDA em 2026-12-30
-Fase 8 (Geomecânica acoplada) .................. item 8           [G]
+Fase 8 (Geomecânica acoplada) .................. item 8           [G] ✅ CONCLUÍDA em 2026-12-30 (MVP lumped)
 Fase 9 (FIP + water breakthrough) .............. item 9           [M] ✅ CONCLUÍDA em 2026-12-30
 Fase 10 (ML híbrido físico-guidado) ............ item 10          [M/G]
 Fase 11 (Notebooks de benchmark de campo) ...... item 11          [M]
@@ -309,11 +309,51 @@ bem-condicionado tem "piso de ruído" plano; grades de λ devem ser
 dimensionadas pela norma das colunas de G; (3) monotonicidade clássica:
 ρ=‖Gmλ−d‖ não-decresce e η=‖Lmλ‖ não-cresce com λ (Hansen 1992).
 
-## Fase 8 — Geomecânica acoplada fluxo-geomecânica (G)
+## Fase 8 — Geomecânica acoplada fluxo-geomecânica (G) — ✅ CONCLUÍDA em 2026-12-30 (MVP lumped)
 
 Validação contra soluções analíticas KGD/Sneddon para fraturas hidráulicas;
 acoplamento com as assinaturas de fraturamento da CL-09. É o item mais pesado
 da lista — só depois das Fases 7 e 9 estarem estáveis.
+
+**Entregue (MVP lumped pseudo-3D; solver PDE de lubrificação = stretch
+pós-MVP registrado):**
+- **Núcleo C++20** `alakoro/cpp/include/alakoro/geomecanica.hpp`
+  (`alakoro::geomecanica`): propagador KGD com altura constante e duas
+  asas — Sneddon (`w = 4p̄√(L²−x²)/E′`, `K_I = p̄√(πL)`), dois vértices
+  de regime (`FractureRegimeTraits` constexpr + `if constexpr`:
+  Tenacidade p̄ = K_IC/√(πL) → L ∝ t^{2/3}; Viscosidade com Δp_lub →
+  L ∝ t^{4/5}), leakoff Carter opcional (Euler explícito; sem analítica),
+  `ResultadoGeomec` move-only com static_asserts, `valida_kgd`
+  (volume/tenacidade/expoente log-log). Bindings `_d` com dict validado
+  em C++. **Caveat físico documentado:** o vértice viscoso usa a escala
+  t^{4/5} (família PKN/radial) — KGD plano-deformação puro com K_IC=0
+  dá t^{2/3} (Detournay 2004); constante lumped de K confere com a
+  solução clássica em ~0,3%.
+- **Validação analítica:** Sneddon ~1e-12; regime K expoente 2/3 exato
+  (r²=1,0), erro de volume 1,2e-13, erro de tenacidade 0,0; regime M
+  expoente 4/5 exato; determinismo bit a bit.
+- **Wrapper Python** `alakoro/processing/geomecanica.py` — fallback NumPy
+  réplica exata (paridade bit a bit — aprendizado Fase 7), config Lua
+  `examples/calibracao_geomecanica.lua` + `carrega_config_geomecanica`.
+- **Motor de inferência (padrão aditivo):** 20º evento
+  `HydraulicFractureGrowth` (enum preservado), campos aditivos em
+  `InferenceResult` (`frac_half_length_m`, `frac_net_pressure_pa`,
+  `frac_max_width_m`, `frac_regime`), `GeomecModelRule` (try/catch
+  interno — quirk 21), kwarg `geomec=` em `infer`/`infer_events`;
+  ontologia `HydraulicFractureGrowthEvent` (4 datatype properties,
+  conversões Pa→MPa/m→mm no wrapper).
+- **Acoplamento CL-09 (MVP):** regras são corrotinas sem visibilidade
+  mútua — a recommendation carrega o L modelado e orienta a comparação
+  com a morfologia; acoplamento quantitativo (modelo prever o instante
+  do heart_shape) = melhoria futura registrada.
+- **Gerador** `generate_hydraulic_fracture_kgd` (banda DAS com frente
+  seguindo L(t); 18º membro do `EventSignatureType`).
+- **+46 testes** (`tests/test_geomecanica*.py`). Suíte: 1387/10 →
+  **1432 passed / 10 skipped** (45 novos + 1 contagem reutilizada).
+- **Stretch pós-MVP (não feito):** solver FV implícito da equação de
+  lubrificação com elasticidade integral densa (justificaria solver
+  denso novo); regime misto M-K; correção do vértice viscoso para
+  t^{2/3} caso se adote KGD estrito.
 
 ## Fase 9 — FIP + water breakthrough (M) — ✅ CONCLUÍDA em 2026-12-30
 

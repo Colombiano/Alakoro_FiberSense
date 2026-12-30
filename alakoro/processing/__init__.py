@@ -22,6 +22,14 @@ from .edge_reduction import DASReductionPipeline, das_reduction_pipeline
 from .hybrid_pipeline import HybridPipeline
 from .lfdas_processor import LFDASProcessor
 from .fip_detector import DetectorFIP
+from .geomecanica import (
+    abertura_sneddon,
+    carrega_config_geomecanica,
+    comprimento_kgd_analitico,
+    modulo_plano_deformacao,
+    propaga_fratura_kgd,
+    valida_kgd,
+)
 
 __all__ = [
     'HybridPipeline',
@@ -42,4 +50,10 @@ __all__ = [
     'curva_l',
     'invert_thermal_flow_profile',
     'carrega_config_inversao',
+    'modulo_plano_deformacao',
+    'abertura_sneddon',
+    'comprimento_kgd_analitico',
+    'propaga_fratura_kgd',
+    'valida_kgd',
+    'carrega_config_geomecanica',
 ]

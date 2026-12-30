@@ -9,18 +9,18 @@ registra o que está pronto, o estado do ambiente e as frentes pendentes.
 
 ## 0. Ponto de parada — fim da sessão de 2026-12-30
 
-**Balanço do dia:** **Fases 7 e 9 CONCLUÍDAS.** Fase 7: inversão térmica
-DTS (núcleo C++20 + wrapper Python + integração ao `DTSThermalProcessor` +
-config Lua, 43 testes). Fase 9: FIP + water breakthrough (`detect_fip` C++20,
-regras `FractureInitiationPressure`/`WaterBreakthrough` no
-`CanonicalInferenceEngine` — 19 eventos, campos aditivos —, eventos
-ontológicos, `DetectorFIP`, geradores sintéticos, calibração Lua, 46 testes).
-Suíte: **1387 passed / 10 skipped** (1298 → 1341 → 1387).
+**Balanço do dia:** **Fases 7, 9 e 8 CONCLUÍDAS.** Fase 7: inversão térmica
+DTS (43 testes). Fase 9: FIP + water breakthrough (46 testes). Fase 8:
+geomecânica KGD lumped pseudo-3D — núcleo C++20 (Sneddon + dois vértices
+de regime + curva de validação), 20º evento `HydraulicFractureGrowth` no
+motor, ontologia, gerador sintético, Lua (45 testes). Suíte:
+**1432 passed / 10 skipped** (1298 → 1341 → 1387 → 1432).
 
 **Próxima da fila (plano `docs/plano_implementacao_pendencias.md`):**
-Fase 8 (geomecânica acoplada, G — agora 7 e 9 estão estáveis) ou Fase 10
-(ML híbrido físico-guidado, M/G). Item 4 da Fase 5 (solvers externos
-Code_Aster/CalculiX) segue pendente.
+Fase 10 (ML híbrido físico-guidado, M/G) ou Fase 11 (notebooks de
+benchmark de campo, M). Item 4 da Fase 5 (solvers externos
+Code_Aster/CalculiX) segue pendente. Stretch pós-MVP da Fase 8
+(solver PDE de lubrificação) registrado no plano.
 
 **Estado da máquina:** inalterado em relação a 2026-12-29 (ver §0 e §3
 daquele arquivo). Regra crítica segue válida: **NUNCA apt install/remove em
@@ -122,6 +122,12 @@ Fecha os achados **F-03** (FIP: piecewise 2-segmentos em Q×P downhole) e
     Regras que chamam funções que lançam (ex.: `detect_fip`) precisam de
     try/catch interno. Detalhe da WaterBreakthroughRule: critério de
     desvio positivo puro — ver §1.5.
+22. **(2026-12-30, Fase 8)** Expoente do vértice viscoso: para KGD
+    plano-deformação estrito com K_IC=0 a solução clássica (Detournay
+    2004) é L ∝ t^{2/3}; t^{4/5} é da família PKN/radial. O propagador
+    lumped do MVP usa t^{4/5} para o regime "viscosidade" (documentado
+    em destaque no header e no CHANGELOG) — corrigir para 2/3 se se
+    adotar KGD estrito; alternativa stretch: solver PDE de lubrificação.
 
 ---
 

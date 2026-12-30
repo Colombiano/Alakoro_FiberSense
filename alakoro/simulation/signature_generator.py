@@ -6,10 +6,11 @@ Autor/Author: Luiz Paulo Colombiano
 Data/Date: 2026-07-18
 Licença/License: MIT
 
-17 assinaturas: 6 originais + 5 fraturamento/canhoneio/GLV + 4 cimentação/fluxo
+18 assinaturas: 6 originais + 5 fraturamento/canhoneio/GLV + 4 cimentação/fluxo
 cruzado + 1 interferência morfológica de fraturamento em strain (CL-09:
 `FRAC_INTERFERENCE`, com `strain`, `strain_rate`, `metadata` e `ground_truth`)
-+ 1 avanço de água (Fase 9/CL-12: `WATER_BREAKTHROUGH`).
++ 1 avanço de água (Fase 9/CL-12: `WATER_BREAKTHROUGH`) + 1 fratura
+hidráulica KGD acoplada à geomecânica (Fase 8: `HYDRAULIC_FRACTURE_KGD`).
 """
 
 import numpy as np
@@ -76,9 +77,10 @@ class EventSignatureType(Enum):
     estável em `snake_case` (usado em metadados, serialização e validação), o
     rótulo em português e o rótulo em inglês. Abrange as **15 assinaturas
     canônicas originais (M15)** mais a assinatura estendida `FRAC_INTERFERENCE`
-    (CL-09) e `WATER_BREAKTHROUGH` (Fase 9/CL-12), totalizando **17 assinaturas**.
+    (CL-09), `WATER_BREAKTHROUGH` (Fase 9/CL-12) e `HYDRAULIC_FRACTURE_KGD`
+    (Fase 8, geomecânica KGD), totalizando **18 assinaturas**.
 
-    Membros (15 canônicas M15 + 1 estendida CL-09 + 1 Fase 9):
+    Membros (15 canônicas M15 + 1 estendida CL-09 + 1 Fase 9 + 1 Fase 8):
 
     - `JOULE_THOMSON` (`"dipolo_thermal_jt"`): Dipolo Térmico Joule-Thomson.
     - `SLOPE_VELOCITY` (`"slope_velocity_tracking"`): Rastreamento de Inclinação (Velocidade).
@@ -101,6 +103,11 @@ class EventSignatureType(Enum):
     - `WATER_BREAKTHROUGH` (`"water_breakthrough"`): Avanço de Água
       (Water Breakthrough, Fase 9/CL-12 — cluster térmico em dipolo, água
       mais fria avançando sobre a zona de produção).
+    - `HYDRAULIC_FRACTURE_KGD` (`"hydraulic_fracture_kgd"`): Fratura
+      Hidráulica KGD (Fase 8 — banda DAS/strain cuja posição/espalhamento
+      segue o half-length L(t) do propagador geomecânico; inclui a
+      trajetória `frac_half_length_m` [m] e a pressão `frac_net_pressure_pa`
+      [Pa] em `parameters`).
 
     Attributes
     ----------
@@ -129,6 +136,7 @@ class EventSignatureType(Enum):
     CEMENT_CHANNELING = ("cement_channeling", "Canalização de Cimento", "Cement Channeling")
     FRAC_INTERFERENCE = ("frac_interference", "Interferência de Fraturamento (Morfologia em Strain)", "Fracture Interference (Strain Morphology)")
     WATER_BREAKTHROUGH = ("water_breakthrough", "Avanço de Água (Water Breakthrough)", "Water Breakthrough")
+    HYDRAULIC_FRACTURE_KGD = ("hydraulic_fracture_kgd", "Fratura Hidráulica KGD (Geomecânica)", "Hydraulic Fracture KGD (Geomechanics)")
 
     def __init__(self, code, pt, en):
         self.code = code
@@ -297,14 +305,16 @@ class AcquisitionConfig:
 
 
 class SignatureGenerator:
-    """Gerador de assinaturas de poço de petróleo e gás (17 tipadas + séries P × Q da FIP).
+    """Gerador de assinaturas de poço de petróleo e gás (18 tipadas + séries P × Q da FIP).
 
     Sintetiza respostas DTS (temperatura distribuída) e DAS (deformação acústica
     distribuída / LF-DAS) sobre uma grade temporal `(n_times,)` e espacial
     `(n_channels,)`, partindo de um perfil geotérmico linear
     `T_base(z) = T_SURFACE + T_GRADIENT * z`. Inclui as 15 assinaturas canônicas
     originais (M15), `generate_frac_interference` (CL-09), que adiciona campos
-    morfológicos de strain geomecânico, e os geradores de Fase 9/CL-12:
+    morfológicos de strain geomecânico, `generate_hydraulic_fracture_kgd`
+    (Fase 8 — banda de fratura seguindo o half-length KGD L(t)) e os geradores
+    de Fase 9/CL-12:
     `generate_water_breakthrough` (avanço de água) e `generate_fip_pressurization`
     (séries pressão × vazão para a regra FIP — sem campo DTS).
 
@@ -2381,3 +2391,156 @@ class SignatureGenerator:
             'fip_esperado_mpa': float(base + pre_slope_mpa_per_m3min * q_break_m3_min),
             'q_joelho_esperado': float(q_break_m3_min),
         }
+
+    # --- 19. Fratura Hidráulica KGD (Fase 8, geomecânica acoplada) ---
+    def generate_hydraulic_fracture_kgd(self, regime="tenacidade", e_pascal=20e9,
+                                        poisson=0.20, k1c_pam_sqrt=1.5e6,
+                                        viscosidade_pa_s=0.002, vazao_m3_s=0.05,
+                                        altura_m=30.0, tempo_total_s=600.0,
+                                        snr_db=25.0):
+        """Gera a assinatura de fratura hidráulica KGD (Fase 8, geomecânica).
+
+        Acoplamento com o propagador geomecânico KGD lumped do núcleo C++20
+        (Fase 8): obtém a trajetória do half-length L(t) por
+        ``alakoro.processing.geomecanica.propaga_fratura_kgd`` e sintetiza um
+        campo DAS/strain cujo envelope segue a banda da fratura — a posição da
+        frente de propagação e o espalhamento da banda crescem com L(t) ao
+        longo do tempo. O sinal é determinístico; apenas o ruído é sorteado
+        de ``self._rng`` (determinístico pela seed do construtor).
+
+        Generates the KGD hydraulic-fracture signature (Phase 8): a DAS/strain
+        band whose front position and spreading follow the geomechanical KGD
+        half-length L(t) from `propaga_fratura_kgd`.
+
+        Parameters
+        ----------
+        regime : str
+            Vértice de regime do propagador: 'tenacidade' (L ∝ t^{2/3}) ou
+            'viscosidade' (L ∝ t^{4/5}; padrão 'tenacidade').
+        e_pascal : float
+            Módulo de Young da formação [Pa; padrão `20e9` = 20 GPa].
+        poisson : float
+            Coeficiente de Poisson ν [adimensional, `0 <= ν < 0.5`; padrão
+            `0.20`].
+        k1c_pam_sqrt : float
+            Tenacidade K_IC [Pa·m^{1/2}; padrão `1.5e6` = 1.5 MPa·m^0.5].
+        viscosidade_pa_s : float
+            Viscosidade do fluido [Pa·s; padrão `0.002` = 2 cP].
+        vazao_m3_s : float
+            Vazão TOTAL de injeção nas duas asas [m³/s; padrão `0.05`].
+        altura_m : float
+            Altura constante H da fratura [m; padrão `30.0`].
+        tempo_total_s : float
+            Horizonte da propagação L(t) [s, `> 0`; padrão `600.0`]. A
+            trajetória é reamostrada na grade temporal da aquisição
+            (`self.time`); instantes além do horizonte ficam no valor final.
+        snr_db : float
+            Razão sinal-ruído do ruído branco adicionado dentro da banda DAS
+            [dB, `>= 0`; padrão `25.0`]. O ruído é sorteado de ``self._rng``.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em
+            °C — zona resfriada ao redor do poço com largura ∝ L(t)),
+            `'das'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em unidade
+            sintética — envelope gaussiano cuja frente acompanha L(t) com
+            ruído branco na banda), `'signature_type'`
+            (`EventSignatureType.HYDRAULIC_FRACTURE_KGD`) e `'parameters'`
+            (`dict` com os parâmetros de entrada e as trajetórias
+            `frac_half_length_m` [m] e `frac_net_pressure_pa` [Pa], mais as
+            chaves de gauge quando aplicável).
+
+        Raises
+        ------
+        RuntimeError
+            Se o módulo geomecânico (`alakoro.processing.geomecanica`) não
+            estiver disponível (instalação incompleta).
+        ValueError
+            Se os parâmetros do propagador forem inválidos (faixas em
+            `propaga_fratura_kgd`) ou `snr_db` não for finito e >= 0.
+
+        Notes
+        -----
+        - Determinístico: mesma seed do construtor → mesmos arrays; apenas o
+          ruído consome o estado de ``self._rng``.
+        - A banda DAS ocupa uma asa simétrica em torno do centro do trecho
+          monitorado (`0.5·(depth[0] + depth[-1])`) com envelope gaussiano
+          centrado na frente propagada; a largura do envelope cresce com L(t).
+        """
+        try:
+            from alakoro.processing.geomecanica import (
+                propaga_fratura_kgd as _propaga_fratura_kgd,
+            )
+        except ImportError as exc:  # pragma: no cover - instalação incompleta
+            raise RuntimeError(
+                "generate_hydraulic_fracture_kgd requer o módulo "
+                "'alakoro.processing.geomecanica' (camada Python da Fase 8); "
+                "verifique a instalação do pacote alakoro-fibersense."
+            ) from exc
+
+        if not np.isfinite(snr_db) or snr_db < 0.0:
+            raise ValueError(f"snr_db deve ser finito e >= 0, recebido {snr_db!r}")
+
+        propagacao = _propaga_fratura_kgd(
+            regime=regime, e_pascal=e_pascal, poisson=poisson,
+            k1c_pam_sqrt=k1c_pam_sqrt, viscosidade_pa_s=viscosidade_pa_s,
+            vazao_m3_s=vazao_m3_s, altura_m=altura_m,
+            tempo_total_s=float(tempo_total_s), n_passos=600, n_x=128,
+        )
+
+        # Reamostra L(t) e p_net(t) na grade temporal da aquisição.
+        tempos_prop = np.asarray(propagacao["tempos_s"], dtype=np.float64)
+        L_t = np.interp(self.time, tempos_prop,
+                        np.asarray(propagacao["comprimento_m"], dtype=np.float64))
+        p_net_t = np.interp(self.time, tempos_prop,
+                            np.asarray(propagacao["pressao_net_pa"], dtype=np.float64))
+
+        z_centro = 0.5 * (self.depth[0] + self.depth[-1])
+        amp_das = 2.0e-3       # amplitude de pico do envelope DAS [unidade sintética]
+        resfriamento = -15.0   # resfriamento da zona fracturada [°C]
+        fator_ruido = amp_das * 10.0 ** (-float(snr_db) / 20.0)
+
+        # Limita a frente ao trecho monitorado (uma asa de extensão máxima).
+        extensao = self.depth[-1] - self.depth[0]
+        L_t = np.minimum(L_t, 0.5 * extensao)
+
+        dts_data, das_data = self._init_arrays()
+        baseline = self._get_baseline()
+        for i, L_i in enumerate(L_t):
+            temp_profile = baseline.copy()
+            if L_i > 0.0:
+                # Envelope gaussiano da banda: frente em z_centro + L_i,
+                # espalhamento proporcional a L_i (mínimo: 2 canais).
+                sigma = max(0.15 * L_i, 2.0 * self.well.dx_m)
+                envelope = amp_das * np.exp(
+                    -0.5 * ((self.depth - (z_centro + L_i)) / sigma) ** 2
+                )
+                # Limita a banda à região fracturada (poço → frente).
+                envelope[self.depth > z_centro + L_i + 3.0 * sigma] = 0.0
+                envelope[self.depth < z_centro] = 0.0
+                das_data[i, :] = envelope
+                banda = envelope != 0.0
+                if np.any(banda):
+                    das_data[i, banda] += (
+                        fator_ruido * self._rng.standard_normal(int(np.count_nonzero(banda)))
+                    )
+                # Zona resfriada ao redor do poço, largura ∝ L(t).
+                sigma_t = max(0.4 * L_i, 2.0 * self.well.dx_m)
+                zona = (self.depth >= z_centro) & (self.depth <= z_centro + L_i)
+                temp_profile[zona] += resfriamento * np.exp(
+                    -0.5 * ((self.depth[zona] - z_centro) / sigma_t) ** 2
+                )
+            dts_data[i, :] = temp_profile
+
+        return self._finalize(dts_data, das_data,
+                              EventSignatureType.HYDRAULIC_FRACTURE_KGD, {
+            'regime': str(propagacao["metadados"]["regime"]),
+            'e_pascal': float(e_pascal), 'poisson': float(poisson),
+            'k1c_pam_sqrt': float(k1c_pam_sqrt),
+            'viscosidade_pa_s': float(viscosidade_pa_s),
+            'vazao_m3_s': float(vazao_m3_s), 'altura_m': float(altura_m),
+            'tempo_total_s': float(tempo_total_s), 'snr_db': float(snr_db),
+            'frac_half_length_m': L_t.astype(np.float64),
+            'frac_net_pressure_pa': p_net_t.astype(np.float64),
+        })

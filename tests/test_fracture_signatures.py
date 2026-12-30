@@ -90,7 +90,10 @@ class TestEventSignatureTypeCL09:
         assert EventSignatureType.WATER_BREAKTHROUGH.code == "water_breakthrough"
         assert EventSignatureType.WATER_BREAKTHROUGH.pt
         assert EventSignatureType.WATER_BREAKTHROUGH.en
-        assert len(EventSignatureType) == 17
+        assert EventSignatureType.HYDRAULIC_FRACTURE_KGD.code == "hydraulic_fracture_kgd"
+        assert EventSignatureType.HYDRAULIC_FRACTURE_KGD.pt
+        assert EventSignatureType.HYDRAULIC_FRACTURE_KGD.en
+        assert len(EventSignatureType) == 18
 
 
 class TestGeracaoFracInterference:
