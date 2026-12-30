@@ -23,6 +23,7 @@
 #include "alakoro/geomecanica.hpp"
 #include "alakoro/heritage_survey.hpp"
 #include "alakoro/inference_engine.hpp"
+#include "alakoro/ml_physics.hpp"
 #include "alakoro/mse.hpp"
 #include "alakoro/processors.hpp"
 #include "alakoro/serialization.hpp"
@@ -1540,6 +1541,75 @@ PYBIND11_MODULE(_alakoro_core, m) {
         meta_local.tem_geomec = true;
     };
 
+    // ═════════════════════════════════════════════════════════════════════════
+    // Fase 10 — ML híbrido físico-guidado: gate físico pós-modelo (CL-01)
+    // ═════════════════════════════════════════════════════════════════════════
+    namespace mlp = alakoro::ml_physics;
+
+    // Converte um VereditoFisico em dict Python (strings PT de motivos e
+    // nomes das restrições violadas; medidas NaN quando indeterminadas).
+    auto veredito_to_dict = [](const mlp::VereditoFisico<double>& r) {
+        static const char* kNomes[] = {"VelocidadeSom", "VelocidadePlausivel",
+                                       "GradienteTermico", "ContrasteLocal"};
+        py::list violacoes;
+        py::list motivos;
+        std::size_t k = 0;  // motivos é compacto: um por violação, em ordem
+        for (std::size_t i = 0; i < r.violacoes.size(); ++i) {
+            if (r.violacoes[i]) {
+                violacoes.append(kNomes[i]);
+                motivos.append(r.motivos[k++]);
+            }
+        }
+        py::dict out;
+        out["aprovada"] = r.aprovada;
+        out["velocidade_aparente_m_s"] = r.velocidade_aparente_m_s;
+        out["gradiente_local_cpm"] = r.gradiente_local_cpm;
+        out["contraste_sigma"] = r.contraste_sigma;
+        out["violacoes"] = std::move(violacoes);
+        out["motivos"] = std::move(motivos);
+        return out;
+    };
+
+    m.def("avalia_predicao_fisica_d",
+          [&](CContigArrayD dados_2d, double dt_s, double dz_m,
+              std::size_t loc_t, std::size_t loc_z, bool e_termica,
+              std::optional<py::dict> limiares) {
+              auto buf = dados_2d.request();
+              if (buf.ndim != 2 || buf.shape[0] == 0 || buf.shape[1] == 0) {
+                  throw std::invalid_argument(
+                      "avalia_predicao_fisica_d: dados_2d deve ser 2D (tempo, canal) nao vazio");
+              }
+              const auto n_t = static_cast<std::size_t>(buf.shape[0]);
+              const auto n_z = static_cast<std::size_t>(buf.shape[1]);
+              mlp::LimiaresFisicos lim;
+              if (limiares.has_value()) {
+                  constexpr const char* ctx = "avalia_predicao_fisica_d";
+                  const py::dict& d = *limiares;
+                  lim.velocidade_som_fibra_m_s = dict_req_double(d, "velocidade_som_fibra_m_s", ctx);
+                  lim.velocidade_plausivel_max_m_s = dict_req_double(d, "velocidade_plausivel_max_m_s", ctx);
+                  lim.gradiente_termico_min_cpm = dict_req_double(d, "gradiente_termico_min_cpm", ctx);
+                  lim.gradiente_termico_max_cpm = dict_req_double(d, "gradiente_termico_max_cpm", ctx);
+                  lim.contraste_sigma_minimo = dict_req_double(d, "contraste_sigma_minimo", ctx);
+                  lim.janela_canais = dict_req_size(d, "janela_canais", ctx);
+              }
+              auto r = mlp::avalia_predicao<double>(
+                  std::span<const double>(static_cast<const double*>(buf.ptr), n_t * n_z),
+                  n_t, n_z, dt_s, dz_m, loc_t, loc_z, e_termica, lim);
+              return veredito_to_dict(r);
+          },
+          py::arg("dados_2d"), py::arg("dt_s"), py::arg("dz_m"),
+          py::arg("loc_t"), py::arg("loc_z"), py::arg("e_termica"),
+          py::arg("limiares") = py::none(),
+          "Gate fisico pos-modelo (Fase 10): avalia uma predicao de evento contra o "
+          "patch (dados_2d) onde foi detectada. Mede velocidade aparente por "
+          "correlacao cruzada entre canais vizinhos, gradiente termico por "
+          "diferencas centrais (so quando e_termica=True) e contraste local "
+          "robusto (pico vs mediana+MAD da janela). Medidas indeterminadas sao "
+          "NaN e NUNCA violacao. Retorna dict com aprovada, "
+          "velocidade_aparente_m_s, gradiente_local_cpm, contraste_sigma, "
+          "violacoes (lista de nomes) e motivos (lista PT). limiares=None usa os "
+          "defaults de LimiaresFisicos.");
+
     m.def("propaga_kgd_d",
           [&](py::dict parametros, std::string regime, std::string leakoff) {
               const gmc::RegimeFratura rg = gmc::regime_fratura_from_string(regime);
@@ -2091,6 +2161,7 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "compute_strain_rate_d",
                                  "detect_fracture_patterns_d",
                                  "detect_fip_d",
+                                 "avalia_predicao_fisica_d",
                                  "propaga_kgd_d",
                                  "valida_kgd_d",
                                  "abertura_sneddon_d",
