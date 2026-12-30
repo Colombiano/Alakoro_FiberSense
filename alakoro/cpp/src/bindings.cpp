@@ -13,6 +13,7 @@
 #include "alakoro/decomposition.hpp"
 #include "alakoro/decoupling.hpp"
 #include "alakoro/denoising.hpp"
+#include "alakoro/dts_inversion.hpp"
 #include "alakoro/edge_reduction.hpp"
 #include "alakoro/event_detection.hpp"
 #include "alakoro/filters.hpp"
@@ -35,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -596,6 +598,185 @@ PYBIND11_MODULE(_alakoro_core, m) {
           py::arg("regularization") = 0.3, py::arg("diff_order") = 1,
           "Deconvolução espacial de Tikhonov do filtro boxcar de gauge length "
           "(min ||Ax - y||² + λ||D_p x||²; limite de resolução ≈ gauge_length_m).");
+
+    // ─── Fase 7 (F-01): Inversão térmica DTS — modelo direto 1D + Tikhonov + curva L ───
+    using CContigArrayI64 = py::array_t<int64_t, py::array::c_style | py::array::forcecast>;
+    // Lê um array 1D double contíguo, exigindo tamanho mínimo `minimo`.
+    auto le_vetor_1d = [](const py::buffer& arr, const char* nome, std::size_t minimo) {
+        auto buf = arr.request();
+        if (buf.ndim != 1 || static_cast<std::size_t>(buf.shape[0]) < minimo) {
+            throw std::invalid_argument(
+                std::string(nome) + ": deve ser um array 1D com pelo menos " +
+                std::to_string(minimo) + " elemento(s)");
+        }
+        return std::span<const double>(static_cast<const double*>(buf.ptr),
+                                       static_cast<std::size_t>(buf.shape[0]));
+    };
+    // Lê índices int64 1D e converte para std::size_t validando não-negatividade.
+    auto le_indices_i64 = [](CContigArrayI64 arr, const char* nome) {
+        auto buf = arr.request();
+        if (buf.ndim != 1 || buf.shape[0] < 1) {
+            throw std::invalid_argument(std::string(nome) + ": deve ser um array 1D não vazio");
+        }
+        const auto* ptr = static_cast<const int64_t*>(buf.ptr);
+        std::vector<std::size_t> idx(static_cast<std::size_t>(buf.shape[0]));
+        for (py::ssize_t i = 0; i < buf.shape[0]; ++i) {
+            if (ptr[i] < 0) {
+                throw std::invalid_argument(std::string(nome) + ": índices devem ser >= 0");
+            }
+            idx[static_cast<std::size_t>(i)] = static_cast<std::size_t>(ptr[i]);
+        }
+        return idx;
+    };
+    // Lê G 2D (n_obs_total × n_fontes) e devolve (span, n_obs_total, n_fontes).
+    auto le_g_2d = [](CContigGaugeArrayD G_2d, const char* nome) {
+        auto buf = G_2d.request();
+        if (buf.ndim != 2 || buf.shape[0] < 1 || buf.shape[1] < 1) {
+            throw std::invalid_argument(
+                std::string(nome) + ": G_2d deve ser 2D não vazio (n_obs_total, n_fontes)");
+        }
+        const auto n_obs_total = static_cast<std::size_t>(buf.shape[0]);
+        const auto n_fontes = static_cast<std::size_t>(buf.shape[1]);
+        return std::make_tuple(
+            std::span<const double>(static_cast<const double*>(buf.ptr),
+                                    n_obs_total * n_fontes),
+            n_obs_total, n_fontes);
+    };
+
+    m.def("dts_forward_model_1d_d",
+          [le_vetor_1d, le_indices_i64](double z0, std::size_t n_z, double dz, double alpha,
+                                        double dt, std::size_t n_passos,
+                                        CContigGaugeArrayD fonte_centros,
+                                        CContigGaugeArrayD fonte_meias_larguras,
+                                        CContigGaugeArrayD forcas,
+                                        CContigArrayI64 indices_observacao) {
+              auto centros = le_vetor_1d(fonte_centros, "fonte_centros", 1);
+              auto larguras = le_vetor_1d(fonte_meias_larguras, "fonte_meias_larguras", 1);
+              auto forcas_span = le_vetor_1d(forcas, "forcas", 1);
+              if (larguras.size() != centros.size() || forcas_span.size() != centros.size()) {
+                  throw std::invalid_argument(
+                      "dts_forward_model_1d_d: fonte_centros, fonte_meias_larguras e forcas "
+                      "devem ter o mesmo tamanho");
+              }
+              auto idx = le_indices_i64(indices_observacao, "indices_observacao");
+              const std::size_t n_obs = idx.size();
+              auto T = alakoro::dts_inversion::forward_model_1d<double>(
+                  z0, n_z, dz, alpha, dt, n_passos, centros, larguras, forcas_span,
+                  std::span<const std::size_t>(idx));
+              return vector_to_numpy_2d(std::move(T), n_obs, n_z);
+          },
+          py::arg("z0"), py::arg("n_z"), py::arg("dz"), py::arg("alpha"), py::arg("dt"),
+          py::arg("n_passos"), py::arg("fonte_centros"), py::arg("fonte_meias_larguras"),
+          py::arg("forcas"), py::arg("indices_observacao"),
+          "Modelo direto 1D transiente (Euler implícito, Neumann) com fontes boxcar; "
+          "retorna T com shape (n_obs, n_z).");
+
+    m.def("monta_operador_g_d",
+          [le_vetor_1d, le_indices_i64](double z0, std::size_t n_z, double dz, double alpha,
+                                        double dt, std::size_t n_passos,
+                                        CContigGaugeArrayD fonte_centros,
+                                        CContigGaugeArrayD fonte_meias_larguras,
+                                        CContigArrayI64 indices_observacao) {
+              auto centros = le_vetor_1d(fonte_centros, "fonte_centros", 1);
+              auto larguras = le_vetor_1d(fonte_meias_larguras, "fonte_meias_larguras", 1);
+              if (larguras.size() != centros.size()) {
+                  throw std::invalid_argument(
+                      "monta_operador_g_d: fonte_centros e fonte_meias_larguras devem ter o mesmo tamanho");
+              }
+              auto idx = le_indices_i64(indices_observacao, "indices_observacao");
+              const std::size_t n_obs = idx.size();
+              auto G = alakoro::dts_inversion::monta_operador_g<double>(
+                  z0, n_z, dz, alpha, dt, n_passos, centros, larguras,
+                  std::span<const std::size_t>(idx));
+              return vector_to_numpy_2d(std::move(G), n_obs * n_z, centros.size());
+          },
+          py::arg("z0"), py::arg("n_z"), py::arg("dz"), py::arg("alpha"), py::arg("dt"),
+          py::arg("n_passos"), py::arg("fonte_centros"), py::arg("fonte_meias_larguras"),
+          py::arg("indices_observacao"),
+          "Monta o operador direto G (respostas a fontes unitárias), shape "
+          "(n_obs*n_z, n_fontes); tridiagonal fatorada uma única vez.");
+
+    m.def("aplica_operador_g_d",
+          [le_vetor_1d, le_g_2d](CContigGaugeArrayD G_2d, CContigGaugeArrayD forcas) {
+              auto [G, n_obs_total, n_fontes] = le_g_2d(G_2d, "aplica_operador_g_d");
+              auto m_vec = le_vetor_1d(forcas, "forcas", 1);
+              return vector_to_numpy(alakoro::dts_inversion::aplica_operador_g<double>(
+                  G, n_obs_total, n_fontes, m_vec));
+          },
+          py::arg("G_2d"), py::arg("forcas"),
+          "Aplica G às forças (d = G·m); G_2d com shape (n_obs_total, n_fontes).");
+
+    m.def("inversao_tikhonov_d",
+          [le_vetor_1d, le_g_2d](CContigGaugeArrayD G_2d, CContigGaugeArrayD d,
+                                 double lambda, int diff_order) {
+              auto [G, n_obs_total, n_fontes] = le_g_2d(G_2d, "inversao_tikhonov_d");
+              auto d_span = le_vetor_1d(d, "d", 1);
+              if (d_span.size() != n_obs_total) {
+                  throw std::invalid_argument(
+                      "inversao_tikhonov_d: d deve ter tamanho n_obs_total (= n_obs * n_z)");
+              }
+              return vector_to_numpy(alakoro::dts_inversion::inversao_tikhonov_dispatch<double>(
+                  G, n_obs_total, n_fontes, d_span, lambda, diff_order));
+          },
+          py::arg("G_2d"), py::arg("d"), py::arg("lambda"), py::arg("diff_order") = 1,
+          "Inversão de Tikhonov por equações normais (Cholesky denso): resolve "
+          "(GᵀG + λ²LᵀL) m = Gᵀd; diff_order 0, 1 ou 2.");
+
+    m.def("curva_l_d",
+          [le_vetor_1d, le_g_2d](CContigGaugeArrayD G_2d, CContigGaugeArrayD d,
+                                 CContigGaugeArrayD lambdas, int diff_order) {
+              auto [G, n_obs_total, n_fontes] = le_g_2d(G_2d, "curva_l_d");
+              auto d_span = le_vetor_1d(d, "d", 1);
+              auto lambdas_span = le_vetor_1d(lambdas, "lambdas", 3);
+              if (d_span.size() != n_obs_total) {
+                  throw std::invalid_argument(
+                      "curva_l_d: d deve ter tamanho n_obs_total (= n_obs * n_z)");
+              }
+              auto cl = alakoro::dts_inversion::curva_l<double>(
+                  G, n_obs_total, n_fontes, d_span, lambdas_span, diff_order);
+              py::dict saida;
+              saida["lambdas"] = vector_to_numpy(std::move(cl.lambdas));
+              saida["rho"] = vector_to_numpy(std::move(cl.rho));
+              saida["eta"] = vector_to_numpy(std::move(cl.eta));
+              saida["curvaturas"] = vector_to_numpy(std::move(cl.curvaturas));
+              saida["indice_otimo"] = cl.indice_otimo;
+              return saida;
+          },
+          py::arg("G_2d"), py::arg("d"), py::arg("lambdas"), py::arg("diff_order") = 1,
+          "Curva L: ρ=‖Gmλ−d‖₂, η=‖Lmλ‖₂ e curvatura log-log por λ (> 0, crescentes, >= 3); "
+          "retorna dict com lambdas, rho, eta, curvaturas e indice_otimo (argmax).");
+
+    m.def("inverte_perfil_termico_d",
+          [le_vetor_1d, le_g_2d](CContigGaugeArrayD G_2d, CContigGaugeArrayD d,
+                                 int diff_order,
+                                 std::optional<std::pair<double, double>> faixa_lambda,
+                                 std::size_t n_lambdas) {
+              auto [G, n_obs_total, n_fontes] = le_g_2d(G_2d, "inverte_perfil_termico_d");
+              auto d_span = le_vetor_1d(d, "d", 1);
+              if (d_span.size() != n_obs_total) {
+                  throw std::invalid_argument(
+                      "inverte_perfil_termico_d: d deve ter tamanho n_obs_total (= n_obs * n_z)");
+              }
+              std::optional<std::pair<double, double>> faixa;
+              if (faixa_lambda.has_value()) {
+                  faixa = *faixa_lambda;
+              }
+              auto res = alakoro::dts_inversion::inverte_perfil_termico<double>(
+                  G, n_obs_total, n_fontes, d_span, diff_order, faixa, n_lambdas);
+              py::dict saida;
+              saida["forcas"] = vector_to_numpy(std::move(res.forcas));
+              saida["lambda_otimo"] = res.lambda_otimo;
+              saida["indice_lambda_otimo"] = res.indice_lambda_otimo;
+              saida["lambdas"] = vector_to_numpy(std::move(res.lambdas));
+              saida["rho"] = vector_to_numpy(std::move(res.rho));
+              saida["eta"] = vector_to_numpy(std::move(res.eta));
+              return saida;
+          },
+          py::arg("G_2d"), py::arg("d"), py::arg("diff_order") = 1,
+          py::arg("faixa_lambda") = py::none(), py::arg("n_lambdas") = 40,
+          "Inversão térmica completa: grade log de λ (default [1e-4, 1e2], 40 pontos), "
+          "λ ótimo pela curva L; retorna dict com forcas, lambda_otimo, indice_lambda_otimo, "
+          "lambdas, rho e eta.");
 
     // ─── CL-14 (C-02): Filtro 2D f-k / dip-velocity ───
     auto resolver_fs_dz = [](double fs_hz, double dz_m, const AcquisitionMetadata& meta) {
@@ -1583,6 +1764,12 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "compute_strain_rate_d",
                                  "detect_fracture_patterns_d",
                                  "gauge_length_deconvolve_tikhonov_d",
+                                 "dts_forward_model_1d_d",
+                                 "monta_operador_g_d",
+                                 "aplica_operador_g_d",
+                                 "inversao_tikhonov_d",
+                                 "curva_l_d",
+                                 "inverte_perfil_termico_d",
                                  "fk_filter_d",
                                  "fk_filter_d_das",
                                  "fk_filter_d_dts",

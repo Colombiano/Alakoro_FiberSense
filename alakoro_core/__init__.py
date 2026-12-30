@@ -101,6 +101,12 @@ from ._alakoro_core import (
     geothermal_baseline_correction_d,
     thermal_anomaly_detection_d,
     spatial_median_filter_d,
+    dts_forward_model_1d_d,
+    monta_operador_g_d,
+    aplica_operador_g_d,
+    inversao_tikhonov_d,
+    curva_l_d,
+    inverte_perfil_termico_d,
     planeja_rota_heranca,
     comprimento_polilinha,
     BenchmarkCronometro,
@@ -148,6 +154,14 @@ geothermal_baseline_correction = geothermal_baseline_correction_d
 thermal_anomaly_detection = thermal_anomaly_detection_d
 spatial_median_filter = spatial_median_filter_d
 
+# Inversão térmica DTS (Fase 7, F-01): modelo direto 1D + Tikhonov + curva L
+dts_forward_model_1d = dts_forward_model_1d_d
+monta_operador_g = monta_operador_g_d
+aplica_operador_g = aplica_operador_g_d
+inversao_tikhonov = inversao_tikhonov_d
+curva_l = curva_l_d
+inverte_perfil_termico = inverte_perfil_termico_d
+
 __all__ = [
     "AcquisitionMetadata",
     "InferenceResult",
@@ -193,6 +207,12 @@ __all__ = [
     "geothermal_baseline_correction",
     "thermal_anomaly_detection",
     "spatial_median_filter",
+    "dts_forward_model_1d",
+    "monta_operador_g",
+    "aplica_operador_g",
+    "inversao_tikhonov",
+    "curva_l",
+    "inverte_perfil_termico",
     # Exposições específicas por modalidade
     "butterworth_lowpass_d_das",
     "butterworth_lowpass_d_dts",
@@ -276,6 +296,12 @@ __all__ = [
     "geothermal_baseline_correction_d",
     "thermal_anomaly_detection_d",
     "spatial_median_filter_d",
+    "dts_forward_model_1d_d",
+    "monta_operador_g_d",
+    "aplica_operador_g_d",
+    "inversao_tikhonov_d",
+    "curva_l_d",
+    "inverte_perfil_termico_d",
     "planeja_rota_heranca",
     "comprimento_polilinha",
     "BenchmarkCronometro",
