@@ -13,6 +13,7 @@ import pytest
 from alakoro.ml import api as ml_api
 from alakoro.ml import features as ml_features
 from alakoro.ml import models as ml_models
+from alakoro.processing import dts_inversion
 from alakoro.simulation import (
     AcquisitionConfig,
     EventSignatureType,
@@ -169,6 +170,40 @@ class TestDocstringsML:
             _validar_numpy(func, func.__name__, parametros=True, retorno=True, unidade=False)
         assert "0.5" in _doc(ml_api.predict_event)
         assert "m" in _doc(ml_api.predict_flow)
+
+
+class TestDocstringsProcessing:
+    def test_modulo_dts_inversion_documentado(self):
+        texto = inspect.getdoc(dts_inversion) or ""
+        assert texto.strip(), "alakoro.processing.dts_inversion está sem docstring de módulo"
+        assert "DTS" in texto and "°C" in texto
+
+    def test_api_publica_dts_inversion(self):
+        funcoes = (
+            dts_inversion.modelo_direto_1d,
+            dts_inversion.monta_operador_g,
+            dts_inversion.aplica_operador_g,
+            dts_inversion.inversao_tikhonov,
+            dts_inversion.curva_l,
+            dts_inversion.invert_thermal_flow_profile,
+            dts_inversion.carrega_config_inversao,
+        )
+        for func in funcoes:
+            nome = f"dts_inversion.{func.__name__}"
+            texto = _validar_numpy(func, nome, parametros=True, retorno=True)
+            assert "°C" in texto, f"{nome}: deve documentar temperatura em °C"
+            assert "m" in texto, f"{nome}: deve documentar comprimentos em m"
+
+    def test_unidades_fisicas_dts_inversion(self):
+        texto = _doc(dts_inversion.modelo_direto_1d)
+        assert "m²/s" in texto and "s" in texto and "°C" in texto
+        # seções NumPy com sublinhado válido (Sphinx Napoleon)
+        for secao in ("Parameters", "Returns", "Raises"):
+            assert f"\n{secao}\n" in f"\n{texto}"
+            linhas = texto.splitlines()
+            for i, linha in enumerate(linhas[:-1]):
+                if linha.strip() == secao:
+                    assert linhas[i + 1].strip() == "-" * len(secao)
 
 
 class TestFormatacaoNapoleon:

@@ -27,7 +27,7 @@ Only single-ended attenuation correction is provided; double-ended
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -40,7 +40,7 @@ from alakoro.processing.advanced_processors import (
     thermal_anomaly_detection as cpp_thermal_anomaly,
     thermal_gradient as cpp_thermal_gradient,
 )
-from alakoro.processing.quality import inspect_channel_validity
+from alakoro.processing.quality import inspect_channel_validity, sanitize_nonfinite
 
 try:  # CL-07 — rotinas 2D novas da Onda 2 (fallback NumPy abaixo)
     from alakoro_core import (
@@ -76,6 +76,11 @@ class DTSThermalProcessor:
         attenuation_correction: Se True, corrige deriva de atenuação single-ended.
         reference_zone_m: Zona de referência [inicio, fim) em metros para o ajuste linear.
         quality_flags: Últimos flags calculados por process() (snr_db, dead_channel_mask).
+        inverter: Se True, process() anexa a inversão térmica (Fase 7) à saída.
+        inversion_intervalos: Intervalos perfurados (centro_m, meia_largura_m)
+            usados na inversão térmica; None = usar inversion_cfg['intervalos'].
+        inversion_cfg: Configuração extra da inversão térmica (alpha_m2_s, dt_s,
+            n_passos, diff_order, faixa_lambda, n_lambdas, z0_m, intervalos).
     """
 
     def __init__(
@@ -92,6 +97,9 @@ class DTSThermalProcessor:
         attenuation_correction: bool = False,
         reference_zone_m: Tuple[float, float] = (0.0, 50.0),
         dead_channel_eps: float = 1e-9,
+        inverter: bool = False,
+        inversion_intervalos: Optional[Sequence[Tuple[float, float]]] = None,
+        inversion_cfg: Optional[Dict] = None,
     ):
         """
         Args:
@@ -115,6 +123,20 @@ class DTSThermalProcessor:
                 atenuação (default 0–50 m, zona não perturbada próxima à cabeça).
             dead_channel_eps: Desvio-padrão abaixo do qual o canal é marcado
                 como morto em quality_flags["dead_channel_mask"].
+            inverter: Se True, anexa a inversão térmica DTS (Fase 7 — estimativa
+                de forças térmicas por intervalo perfurado via curva L) à saída
+                de process() na chave "flow_profile" (default desligado, sem
+                breaking change). If True, appends the Phase-7 DTS thermal
+                inversion (per-interval force estimation via L-curve) to the
+                process() output under "flow_profile".
+            inversion_intervalos: Intervalos perfurados para a inversão, como
+                lista de (centro_m, meia_largura_m) [m]; quando None, os
+                intervalos vêm de inversion_cfg['intervalos'].
+            inversion_cfg: Dict de configuração da inversão térmica com
+                alpha_m2_s [m²/s] e dt_s [s] (obrigatórios) e opcionalmente
+                n_passos (default n_times), z0_m (default 0.0), diff_order,
+                faixa_lambda e n_lambdas. Se inversion_cfg for None, todos os
+                valores efetivos usam os defaults de dts_inversion.
         """
         self.depth_step_m = depth_step_m
         self.surface_temp = surface_temp
@@ -128,6 +150,9 @@ class DTSThermalProcessor:
         self.attenuation_correction = attenuation_correction
         self.reference_zone_m = (float(reference_zone_m[0]), float(reference_zone_m[1]))
         self.dead_channel_eps = float(dead_channel_eps)
+        self.inverter = bool(inverter)
+        self.inversion_intervalos = inversion_intervalos
+        self.inversion_cfg = dict(inversion_cfg) if inversion_cfg is not None else None
 
         # SP:C-05 — flags de qualidade preenchidos por process()
         self.quality_flags: Dict[str, np.ndarray] = {}
@@ -181,6 +206,72 @@ class DTSThermalProcessor:
             "intercept": float(intercept),
             "backend": "numpy",
         }
+
+    # ─── Fase 7: inversão térmica DTS (lazy import — evita ciclo) ───
+
+    def _inverte_fluxo(self, corrected: np.ndarray) -> Dict:
+        """
+        Inversão térmica (Fase 7) sobre o campo corrigido: estima as forças
+        térmicas por intervalo perfurado via curva L (dts_inversion).
+
+        Os dados 2D (n_t, n_z) são achatados em d [(n_t·n_z)] e o operador G
+        é montado com n_z = nº de canais, dz_m = self.depth_step_m e z0_m =
+        0.0 (os canais começam na cabeça do poço). TODOS os tempos são usados
+        como passos de observação: os índices são uniformemente espaçados em
+        [0, n_passos-1] (n_passos default = n_times, configurável via
+        inversion_cfg), ou seja, cada traço temporal observa o estado do
+        modelo naquele passo. Amostras NaN/Inf da entrada são interpoladas
+        ao longo do tempo (política "interpolate" de processing/quality.py,
+        CL-01) antes da inversão; a máscara mask_end_meters continua sendo
+        aplicada apenas nos arrays de saída 2D.
+        """
+        from alakoro.processing.dts_inversion import invert_thermal_flow_profile
+
+        cfg = dict(self.inversion_cfg or {})
+        intervalos = self.inversion_intervalos
+        if intervalos is None:
+            intervalos = cfg.get("intervalos")
+        if not intervalos:
+            raise ValueError(
+                "inverter=True exige inversion_intervalos (ou cfg['intervalos']) "
+                "com os intervalos perfurados (centro_m, meia_largura_m)"
+            )
+
+        n_t, n_z = corrected.shape
+        dados = sanitize_nonfinite(corrected, policy="interpolate")
+
+        try:
+            alpha_m2_s = float(cfg["alpha_m2_s"])
+            dt_s = float(cfg["dt_s"])
+        except KeyError as exc:
+            raise ValueError(
+                "inversion_cfg deve informar alpha_m2_s [m²/s] e dt_s [s] para "
+                f"a inversão térmica; faltou {exc}"
+            ) from exc
+        n_passos = int(cfg.get("n_passos", n_t))
+        if n_passos < n_t:
+            raise ValueError(
+                f"n_passos ({n_passos}) deve ser >= n_times ({n_t}) para "
+                "observar todos os tempos da aquisição"
+            )
+        # Índices uniformemente espaçados em [0, n_passos-1] (n_t pontos;
+        # com n_passos >= n_t o arredondamento é estritamente crescente).
+        indices = np.round(np.linspace(0, n_passos - 1, n_t)).astype(np.int64)
+
+        return invert_thermal_flow_profile(
+            dados.reshape(-1),
+            z0_m=float(cfg.get("z0_m", 0.0)),
+            n_z=n_z,
+            dz_m=self.depth_step_m,
+            alpha_m2_s=alpha_m2_s,
+            dt_s=dt_s,
+            n_passos=n_passos,
+            intervalos=intervalos,
+            indices_observacao=indices,
+            diff_order=int(cfg.get("diff_order", 1)),
+            faixa_lambda=cfg.get("faixa_lambda"),
+            n_lambdas=int(cfg.get("n_lambdas", 40)),
+        )
 
     # ─── SP:C-05: quality flags por canal ───
 
@@ -288,6 +379,10 @@ class DTSThermalProcessor:
             Dicionário com campos processados, quality_flags (snr_db por canal
             e dead_channel_mask) e metadados. Quando mask_end_meters está
             ativo, os últimos metros de fibra vêm NaN em todos os campos 2D.
+            Quando inverter=True e há intervalos, inclui "flow_profile" (dict
+            da inversão térmica da Fase 7) e metadata["inversion_enabled"]
+            is True; caso contrário não há a chave "flow_profile" e
+            metadata["inversion_enabled"] is False.
         """
         n_t, n_z = temperature.shape
         working = np.asarray(temperature, dtype=np.float64)
@@ -320,13 +415,16 @@ class DTSThermalProcessor:
         # 5. Detecção de anomalias
         anomalies = self.detect_anomalies(corrected)
 
-        # 6. Estatísticas por canal
+        # 6. Fase 7 — inversão térmica opcional (forças por intervalo perfurado)
+        flow_profile = self._inverte_fluxo(corrected) if self.inverter else None
+
+        # 7. Estatísticas por canal
         mean_temp = np.mean(corrected, axis=0)
         std_temp = np.std(corrected, axis=0)
         max_anomaly_score = np.max(np.abs(corrected - mean_temp[np.newaxis, :]) /
                                    (std_temp[np.newaxis, :] + 1e-12), axis=0)
 
-        # 7. CL-07 — máscara dos últimos metros de fibra (aplicada na saída
+        # 8. CL-07 — máscara dos últimos metros de fibra (aplicada na saída
         #    para não contaminar as estatísticas internas com NaN)
         metadata = {
             "depth_step_m": self.depth_step_m,
@@ -368,7 +466,9 @@ class DTSThermalProcessor:
             metadata["end_mask_first_channel"] = first
             metadata["mask_backend"] = "cpp" if _CPP_ONDA2_DISPONIVEL else "numpy"
 
-        return {
+        metadata["inversion_enabled"] = flow_profile is not None
+
+        resultado = {
             "temperature_preprocessed": preproc,
             "temperature_corrected": corrected,
             "thermal_gradient": gradient,
@@ -379,6 +479,9 @@ class DTSThermalProcessor:
             "quality_flags": dict(self.quality_flags),
             "metadata": metadata,
         }
+        if flow_profile is not None:
+            resultado["flow_profile"] = flow_profile
+        return resultado
 
     def compute_thermal_front_velocity(
         self,
