@@ -6,9 +6,10 @@ Autor/Author: Luiz Paulo Colombiano
 Data/Date: 2026-07-18
 Licença/License: MIT
 
-16 assinaturas: 6 originais + 5 fraturamento/canhoneio/GLV + 4 cimentação/fluxo
+17 assinaturas: 6 originais + 5 fraturamento/canhoneio/GLV + 4 cimentação/fluxo
 cruzado + 1 interferência morfológica de fraturamento em strain (CL-09:
-`FRAC_INTERFERENCE`, com `strain`, `strain_rate`, `metadata` e `ground_truth`).
+`FRAC_INTERFERENCE`, com `strain`, `strain_rate`, `metadata` e `ground_truth`)
++ 1 avanço de água (Fase 9/CL-12: `WATER_BREAKTHROUGH`).
 """
 
 import numpy as np
@@ -75,9 +76,9 @@ class EventSignatureType(Enum):
     estável em `snake_case` (usado em metadados, serialização e validação), o
     rótulo em português e o rótulo em inglês. Abrange as **15 assinaturas
     canônicas originais (M15)** mais a assinatura estendida `FRAC_INTERFERENCE`
-    (CL-09), totalizando **16 assinaturas**.
+    (CL-09) e `WATER_BREAKTHROUGH` (Fase 9/CL-12), totalizando **17 assinaturas**.
 
-    Membros (15 canônicas M15 + 1 estendida CL-09):
+    Membros (15 canônicas M15 + 1 estendida CL-09 + 1 Fase 9):
 
     - `JOULE_THOMSON` (`"dipolo_thermal_jt"`): Dipolo Térmico Joule-Thomson.
     - `SLOPE_VELOCITY` (`"slope_velocity_tracking"`): Rastreamento de Inclinação (Velocidade).
@@ -97,6 +98,9 @@ class EventSignatureType(Enum):
     - `FRAC_INTERFERENCE` (`"frac_interference"`): Interferência de Fraturamento
       (Morfologia em Strain, CL-09 — adiciona `strain`, `strain_rate`, `metadata`
       e `ground_truth` ao dicionário de saída).
+    - `WATER_BREAKTHROUGH` (`"water_breakthrough"`): Avanço de Água
+      (Water Breakthrough, Fase 9/CL-12 — cluster térmico em dipolo, água
+      mais fria avançando sobre a zona de produção).
 
     Attributes
     ----------
@@ -124,6 +128,7 @@ class EventSignatureType(Enum):
     CROSSFLOW_ZONAL = ("crossflow_zonal", "Fluxo Cruzado Zonal", "Zonal Crossflow")
     CEMENT_CHANNELING = ("cement_channeling", "Canalização de Cimento", "Cement Channeling")
     FRAC_INTERFERENCE = ("frac_interference", "Interferência de Fraturamento (Morfologia em Strain)", "Fracture Interference (Strain Morphology)")
+    WATER_BREAKTHROUGH = ("water_breakthrough", "Avanço de Água (Water Breakthrough)", "Water Breakthrough")
 
     def __init__(self, code, pt, en):
         self.code = code
@@ -292,14 +297,16 @@ class AcquisitionConfig:
 
 
 class SignatureGenerator:
-    """Gerador de 16 assinaturas canônicas de poço de petróleo e gás (15 M15 + fraturamento CL-09).
+    """Gerador de assinaturas de poço de petróleo e gás (17 tipadas + séries P × Q da FIP).
 
     Sintetiza respostas DTS (temperatura distribuída) e DAS (deformação acústica
     distribuída / LF-DAS) sobre uma grade temporal `(n_times,)` e espacial
     `(n_channels,)`, partindo de um perfil geotérmico linear
     `T_base(z) = T_SURFACE + T_GRADIENT * z`. Inclui as 15 assinaturas canônicas
-    originais (M15) e `generate_frac_interference` (CL-09), que adiciona campos
-    morfológicos de strain geomecânico.
+    originais (M15), `generate_frac_interference` (CL-09), que adiciona campos
+    morfológicos de strain geomecânico, e os geradores de Fase 9/CL-12:
+    `generate_water_breakthrough` (avanço de água) e `generate_fip_pressurization`
+    (séries pressão × vazão para a regra FIP — sem campo DTS).
 
     Attributes
     ----------
@@ -564,7 +571,8 @@ class SignatureGenerator:
         }
 
     # ─────────────────────────────────────────────────────────
-    # 15 ASSINATURAS CANÔNICAS / 15 CANONICAL SIGNATURES
+    # 15 ASSINATURAS CANÔNICAS + ESTENDIDAS (CL-09, Fase 9/CL-12)
+    # 15 CANONICAL + EXTENDED (CL-09, Fase 9/CL-12) SIGNATURES
     # ─────────────────────────────────────────────────────────
 
     # --- 1. Joule-Thomson ---
@@ -2163,3 +2171,213 @@ class SignatureGenerator:
             'flags': flags,
         }
         return sig
+
+    # --- 17. Water Breakthrough (Fase 9 / CL-12) ---
+    def generate_water_breakthrough(self, depth_center_m=1500.0, cluster_width_m=40.0,
+                                    delta_t_c=-8.0, producao_ramp=None, snr_db=30.0):
+        """Gera a assinatura térmica de avanço de água (water breakthrough).
+
+        Poço produtor com chegada de água mais fria: cluster térmico centrado
+        em ``depth_center_m`` cuja amplitude cresce ao longo do tempo (rampa
+        de ``0`` até ``delta_t_c``, tipicamente negativo em °C). A anomalia é
+        modelada em **dipolo**: um núcleo frio (água invadindo a zona) com
+        meia-largura ``cluster_width_m / 4`` e um halo térmico oposto nas
+        bordas do cluster (amplitude ``0.6 × |delta_t_c|``, mesmo sinal do
+        contrário — modelagem simplificada do aquecimento compensador por
+        estrangulamento/JT). O halo mantém o mediano espacial estável e
+        satisfaz o critério de persistência de desvio positivo da
+        ``WaterBreakthroughRule`` do motor C++20 (Fase 9/CL-12, F-04), de
+        modo que a assinatura dispara o evento ``water_breakthrough`` ao
+        passar por ``InferenceEngine.infer``. A extensão total do dipolo é
+        ``cluster_width_m`` (a razão ΔT/X_f reportada usa o cluster inteiro).
+
+        Parameters
+        ----------
+        depth_center_m : float
+            Profundidade MD do centro do cluster [m; padrão `1500.0`],
+            fisicamente dentro de `[depth_top, depth_bottom]`.
+        cluster_width_m : float
+            Largura total do cluster (núcleo + halo) [m, `> 0`; padrão `40.0`].
+        delta_t_c : float
+            Amplitude da anomalia do núcleo no fim da rampa [°C; padrão
+            `-8.0`, tipicamente `< 0` (água mais fria)]. O halo usa o sinal
+            oposto com magnitude `0.6 × |delta_t_c|`.
+        producao_ramp : float, optional
+            Fração da duração da aquisição ao longo da qual a amplitude rampa
+            de 0 até ``delta_t_c`` (em seguida permanece saturada). Aceita
+            `0 < producao_ramp <= 1`; `None` (padrão) rampa sobre a primeira
+            metade (`0.5`) e satura na segunda.
+        snr_db : float
+            Razão sinal-ruído do ruído gaussiano adicionado ao DTS [dB;
+            padrão `30.0`], relativa à potência do campo de anomalia (não ao
+            baseline geotérmico). `None` desativa o ruído.
+
+        Returns
+        -------
+        dict
+            Dicionário com `'dts'` (`np.ndarray` 2D `float64` `(n_t, n_z)` em
+            °C — baseline uniforme + dipolo rampado + ruído), `'das'`
+            (zeros — sem resposta DAS nesta assinatura), `'signature_type'`
+            (`EventSignatureType.WATER_BREAKTHROUGH`) e `'parameters'`
+            (`depth_center_m`, `cluster_width_m`, `delta_t_c`,
+            `producao_ramp` efetiva e `snr_db`).
+
+        Notes
+        -----
+        - **Baseline uniforme:** a ``WaterBreakthroughRule`` mede o desvio de
+          cada canal contra o mediano espacial do próprio traço (port da
+          feature ML ``delta_T_over_xf``). Um perfil geotérmico em rampa
+          geraria desvios de borda maiores que o cluster e mascararia o
+          evento, então esta assinatura usa um baseline espacialmente
+          constante (temperatura de referência no centro do cluster, °C) em
+          vez de `_get_baseline()`.
+        - Determinístico via ``self._rng`` (seed do construtor): a mesma seed
+          reproduz o mesmo array, e chamadas consecutivas consomem o estado
+          do gerador local (padrão da classe).
+        - O ruído é dimensionado pela potência média do campo de anomalia,
+          de modo que o ``snr_db`` reflita a detectabilidade do cluster, e
+          não a do baseline (cuja potência dominaría o cálculo).
+        """
+        if not np.isfinite(depth_center_m):
+            raise ValueError(f"depth_center_m deve ser finito, recebido {depth_center_m!r}")
+        if not np.isfinite(cluster_width_m) or cluster_width_m <= 0.0:
+            raise ValueError(f"cluster_width_m deve ser finito e > 0, recebido {cluster_width_m!r}")
+        if not np.isfinite(delta_t_c) or delta_t_c == 0.0:
+            raise ValueError(f"delta_t_c deve ser finito e != 0, recebido {delta_t_c!r}")
+        if producao_ramp is None:
+            fracao_ramp = 0.5
+        else:
+            fracao_ramp = float(producao_ramp)
+            if not np.isfinite(fracao_ramp) or not 0.0 < fracao_ramp <= 1.0:
+                raise ValueError(
+                    f"producao_ramp deve ser None ou 0 < frac <= 1, recebido {producao_ramp!r}"
+                )
+        if snr_db is not None and (not np.isfinite(snr_db) or snr_db <= 0.0):
+            raise ValueError(f"snr_db deve ser None ou > 0, recebido {snr_db!r}")
+
+        meia_largura = cluster_width_m / 2.0
+        meia_nucleo = meia_largura / 2.0
+        distancia = np.abs(self.depth - depth_center_m)
+        mascara_nucleo = distancia <= meia_nucleo
+        mascara_halo = (distancia > meia_nucleo) & (distancia <= meia_largura)
+        if not np.any(mascara_nucleo) or not np.any(mascara_halo):
+            raise ValueError(
+                "cluster_width_m é sub-amostral para a grade espacial: o núcleo "
+                "ou o halo não cobrem nenhum canal (aumente cluster_width_m ou "
+                "a resolução espacial)"
+            )
+
+        t_ramp = fracao_ramp * self.acq.duration_s
+        rampa = np.minimum(1.0, self.time / max(t_ramp, 1e-12))
+
+        campo = np.zeros((self.n_t, self.n_z))
+        campo[:, mascara_nucleo] += (delta_t_c * rampa)[:, None]
+        campo[:, mascara_halo] += (-0.6 * delta_t_c * rampa)[:, None]
+
+        # Baseline espacialmente constante (ver Notes): cancela no desvio ao
+        # mediano espacial que a WaterBreakthroughRule usa por traço.
+        temperatura_ref = float(self.T_SURFACE + self.T_GRADIENT * depth_center_m)
+        dts = temperatura_ref + campo
+        if snr_db is not None:
+            potencia = float(np.mean(campo ** 2))
+            if potencia > 0.0:
+                desvio = np.sqrt(potencia / 10.0 ** (snr_db / 10.0))
+                dts = dts + self._rng.normal(0.0, desvio, dts.shape)
+        das = np.zeros((self.n_t, self.n_z))
+
+        return {
+            'dts': dts, 'das': das,
+            'signature_type': EventSignatureType.WATER_BREAKTHROUGH,
+            'parameters': {
+                'depth_center_m': float(depth_center_m),
+                'cluster_width_m': float(cluster_width_m),
+                'delta_t_c': float(delta_t_c),
+                'producao_ramp': float(fracao_ramp),
+                'snr_db': None if snr_db is None else float(snr_db),
+            },
+        }
+
+    # --- 18. FIP Pressurization (Fase 9 / CL-12) ---
+    def generate_fip_pressurization(self, p_q_mpa=None, q_break_m3_min=4.0,
+                                    pre_slope_mpa_per_m3min=1.2,
+                                    post_slope_mpa_per_m3min=3.0,
+                                    n_pontos=200, ruido_mpa=0.0):
+        """Gera séries sintéticas pressão [MPa] × vazão [m³/min] com FIP conhecida.
+
+        Curva de pressurização de poço com quebra de inclinação ("joelho") em
+        ``q_break_m3_min``: antes do joelho a reta descreve a resposta elástica
+        (``pre_slope_mpa_per_m3min``); depois, a propagação hidráulica com
+        inclinação maior (``post_slope_mpa_per_m3min``). Serve de entrada para
+        a regra FIP do motor (``InferenceEngine.infer(..., pressao_mpa=...,
+        vazao_m3_min=...)``) e para o ``DetectorFIP``. Não modela temperatura
+        (°C): diferente dos demais geradores, o dict de saída **não** contém
+        as chaves `'dts'`, `'das'`, `'signature_type'` nem `'parameters'`.
+
+        Parameters
+        ----------
+        p_q_mpa : float, optional
+            Pressão de base no início da curva [MPa; padrão `20.0` quando
+            `None`]. O joelho fica em ``p_q_mpa + pre_slope × q_break``.
+        q_break_m3_min : float
+            Vazão do joelho da quebra de inclinação [m³/min, `> 0`; padrão
+            `4.0`]. A grade de vazão cobre `[0, 2 × q_break]` (metade dos
+            pontos antes do joelho, metade depois).
+        pre_slope_mpa_per_m3min : float
+            Inclinação da reta elástica antes do joelho [MPa por m³/min;
+            padrão `1.2`].
+        post_slope_mpa_per_m3min : float
+            Inclinação da reta de propagação após o joelho [MPa por m³/min;
+            padrão `3.0`].
+        n_pontos : int
+            Número de pontos das séries (inteiro `>= 11` — mínimo da regra
+            FIP para 2 segmentos com 5 pontos cada; padrão `200`).
+        ruido_mpa : float
+            Desvio-padrão do ruído gaussiano adicionado à pressão [MPa;
+            padrão `0.0` = sem ruído]. Quando `> 0`, o ruído é sorteado de
+            ``self._rng`` (determinístico pela seed do construtor).
+
+        Returns
+        -------
+        dict
+            Dicionário com `'pressao_mpa'` (`np.ndarray` 1D `float64` [MPa]),
+            `'vazao_m3_min'` (`np.ndarray` 1D `float64` [m³/min]),
+            `'fip_esperado_mpa'` (float [MPa] — valor no joelho pela mesma
+            convenção do C++: média das ordenadas das duas retas em
+            ``q_break``, que aqui coincide com ``p_q_mpa + pre_slope ×
+            q_break``) e `'q_joelho_esperado'` (float [m³/min]).
+
+        Notes
+        -----
+        - Determinístico: com ``ruido_mpa = 0`` as séries são exatas (o ajuste
+          de 2 segmentos devolve R² = 1); com ruído, a mesma seed do
+          construtor reproduz as mesmas séries.
+        """
+        base = 20.0 if p_q_mpa is None else float(p_q_mpa)
+        if not np.isfinite(base):
+            raise ValueError(f"p_q_mpa deve ser finito, recebido {p_q_mpa!r}")
+        if not np.isfinite(q_break_m3_min) or q_break_m3_min <= 0.0:
+            raise ValueError(f"q_break_m3_min deve ser finito e > 0, recebido {q_break_m3_min!r}")
+        if not np.isfinite(pre_slope_mpa_per_m3min) or not np.isfinite(post_slope_mpa_per_m3min):
+            raise ValueError("pre_slope_mpa_per_m3min e post_slope_mpa_per_m3min devem ser finitos")
+        n_pontos = int(n_pontos)
+        if n_pontos < 11:
+            raise ValueError(f"n_pontos deve ser >= 11 (mínimo da regra FIP), recebido {n_pontos}")
+        if not np.isfinite(ruido_mpa) or ruido_mpa < 0.0:
+            raise ValueError(f"ruido_mpa deve ser finito e >= 0, recebido {ruido_mpa!r}")
+
+        vazao = np.linspace(0.0, 2.0 * q_break_m3_min, n_pontos)
+        pressao = np.where(
+            vazao <= q_break_m3_min,
+            base + pre_slope_mpa_per_m3min * vazao,
+            base + pre_slope_mpa_per_m3min * q_break_m3_min
+            + post_slope_mpa_per_m3min * (vazao - q_break_m3_min),
+        )
+        if ruido_mpa > 0.0:
+            pressao = pressao + self._rng.normal(0.0, ruido_mpa, pressao.shape)
+
+        return {
+            'pressao_mpa': pressao.astype(np.float64),
+            'vazao_m3_min': vazao.astype(np.float64),
+            'fip_esperado_mpa': float(base + pre_slope_mpa_per_m3min * q_break_m3_min),
+            'q_joelho_esperado': float(q_break_m3_min),
+        }

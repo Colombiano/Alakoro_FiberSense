@@ -13,6 +13,11 @@ CL-09: integração opcional do campo de strain geomecânico (`strain`,
 `gauge_length_m`, `shutin_time_s`) ao final da API, mapeando a regra
 `frac_morphology` para `FractureMorphologyEvent` sem alterar o comportamento
 das chamadas antigas sem `strain`.
+
+Fase 9/CL-12: kwargs opcionais `pressao_mpa`/`vazao_m3_min` alimentam a
+FIPRule (evento `fip` → `FractureInitiationPressureEvent`) e a regra
+`water_breakthrough` → `WaterBreakthroughEvent` passa a integrar os campos
+aditivos `delta_t_over_xf`/`cluster_width_m` do InferenceResult.
 """
 
 from datetime import datetime, timezone
@@ -51,13 +56,17 @@ from .events import (
     CrossflowZonalEvent,
     CementChannelingEvent,
     FractureMorphologyEvent,
+    FractureInitiationPressureEvent,
+    WaterBreakthroughEvent,
 )
 
 # Mapeamento de códigos de evento do C++ para classes da ontologia.
 # Cobre os 15 eventos canônicos + "flow_discrimination" (16ª regra, CL-04),
 # cujos campos cinemáticos (apparent_velocity_ms, flow_direction,
 # discrimination) têm casa natural na FlowEvent estendida, +
-# "frac_morphology" (17ª regra, CL-09) → FractureMorphologyEvent.
+# "frac_morphology" (17ª regra, CL-09) → FractureMorphologyEvent, +
+# "fip" e "water_breakthrough" (18ª/19ª regras, CL-12/Fase 9) →
+# FractureInitiationPressureEvent e WaterBreakthroughEvent.
 _EVENT_CLASS_MAP = {
     "joule_thomson": JouleThomsonEvent,
     "slope_velocity": SlopeVelocityEvent,
@@ -76,6 +85,8 @@ _EVENT_CLASS_MAP = {
     "cement_channeling": CementChannelingEvent,
     "flow_discrimination": FlowEvent,
     "frac_morphology": FractureMorphologyEvent,
+    "fip": FractureInitiationPressureEvent,
+    "water_breakthrough": WaterBreakthroughEvent,
 }
 
 
@@ -202,6 +213,28 @@ def _result_to_event(result, timestamp: Optional[datetime] = None) -> Event:
         kwargs["morphology_time_s"] = _finite_or_none(getattr(result, "morphology_time_s", None))
         kwargs["convergence_width_m"] = _finite_or_none(getattr(result, "convergence_width_m", None))
         kwargs["affected_height_m"] = _finite_or_none(getattr(result, "affected_height_m", None))
+    elif event_cls is FractureInitiationPressureEvent:
+        # Fase 9/CL-12 (F-03): FIPRule. Evento de poço inteiro — o C++ reporta
+        # depth_md = NaN; NaN → None (sem tripla de profundidade). O C++ não
+        # expõe r2_ajuste no InferenceResult: fica None ao vir do motor (o
+        # DetectorFIP o preenche quando usado diretamente).
+        kwargs["depth_md"] = _finite_or_none(result.depth_md)
+        kwargs["fip_pressure_mpa"] = _finite_or_none(getattr(result, "fip_pressure_mpa", None))
+        kwargs["fip_flow_m3_min"] = _finite_or_none(getattr(result, "fip_flow_m3_min", None))
+        kwargs["r2_ajuste"] = _finite_or_none(getattr(result, "r2_ajuste", None))
+    elif event_cls is WaterBreakthroughEvent:
+        # Fase 9/CL-12 (F-04): WaterBreakthroughRule. Sentinela NaN → None.
+        kwargs["delta_t_over_xf"] = _finite_or_none(getattr(result, "delta_t_over_xf", None))
+        largura = _finite_or_none(getattr(result, "cluster_width_m", None))
+        kwargs["cluster_width_m"] = largura
+        # cluster_depth_range_m NÃO existe no InferenceResult: derivamos
+        # depth_md ∓ cluster_width_m/2 quando ambos são finitos; senão None.
+        profundidade = _finite_or_none(getattr(result, "depth_md", None))
+        if profundidade is not None and largura is not None:
+            kwargs["cluster_depth_range_m"] = (
+                profundidade - largura / 2.0, profundidade + largura / 2.0)
+        else:
+            kwargs["cluster_depth_range_m"] = None
 
     return event_cls(**kwargs)
 
@@ -232,6 +265,16 @@ class InferenceEngine:
         >>> events = engine.infer(sig["dts"], sig["das"], sampling_rate_hz=1000.0, depth_step_m=1.0)
     """
 
+    # Limiares das regras Fase 9/CL-12, espelhados das constantes do núcleo C++
+    # (FIPRule::confianca_minima = 0.3, WaterBreakthroughRule::limiar_padrao_dc_m
+    # = 0.1 °C/m). Expostos como atributos de classe para calibração via
+    # aplica_calibracao (thresholds.* de scripts Lua, CL-12) e para pós-processo
+    # Python; o motor C++ embute os defaults, então calibrar aqui afeta o
+    # pós-processo (ex.: DetectorFIP.confianca_minima) sem reescrever o C++.
+    # calibrável (inclusive via Lua, CL-12).
+    limiar_delta_t_xf = 0.1       # °C/m — WaterBreakthroughRule
+    fip_confianca_minima = 0.3    # adimensional — FIPRule
+
     def __init__(self):
         self._engine = CanonicalInferenceEngine()
         self.quality_flags: dict = {}
@@ -255,6 +298,8 @@ class InferenceEngine:
         strain: Optional[np.ndarray] = None,
         gauge_length_m: float = 5.0,
         shutin_time_s: Optional[float] = None,
+        pressao_mpa: Optional[np.ndarray] = None,
+        vazao_m3_min: Optional[np.ndarray] = None,
     ) -> list[Event]:
         """
         Executa todas as regras canônicas sobre dados DTS (e opcionalmente DAS e strain).
@@ -300,20 +345,34 @@ class InferenceEngine:
         shutin_time_s : float, optional
             CL-09 — instante de shut-in em segundos (`None` ou finito `>= 0`).
             `None` é repassado ao C++ como `NaN` (shut-in não informado).
+        pressao_mpa : sequence of float, optional
+            Fase 9/CL-12 — série 1D de pressão downhole [MPa] para a regra
+            FIP (F-03). Exige `vazao_m3_min` de mesmo tamanho; todos os
+            valores devem ser finitos. Quando `None` (padrão), a regra FIP é
+            silenciosa, como antes da Fase 9.
+        vazao_m3_min : sequence of float, optional
+            Fase 9/CL-12 — série 1D de vazão de injeção [m³/min] (eixo x da
+            curva P × Q). Mesmas validações de `pressao_mpa`.
 
         Returns
         -------
         list[Event]
             Eventos da ontologia inferidos pelas regras C++ (incluindo
             `FractureMorphologyEvent` quando `strain` é fornecido e há padrões
-            detectados). Flags de qualidade ficam em ``self.quality_flags``
+            detectados, e `FractureInitiationPressureEvent` quando as séries
+            P × Q são fornecidas e o ajuste supera a confiança mínima). Flags
+            de qualidade ficam em ``self.quality_flags``
             e ``self.strain_quality_flags``.
 
         Raises
         ------
         ValueError
-            Se shapes, taxa de amostragem, espaçamento, gauge ou shut-in
-            forem inválidos.
+            Se shapes, taxa de amostragem, espaçamento, gauge, shut-in ou as
+            séries P × Q forem inválidos.
+        RuntimeError
+            Se as séries P × Q forem fornecidas mas o backend C++ for antigo
+            (sem os campos `pressao_mpa`/`vazao_m3_min`); a mensagem orienta
+            o rebuild (`pip install -e . --no-deps`).
         """
         dts = np.asarray(dts, dtype=np.float64)
         if dts.ndim != 2:
@@ -370,6 +429,10 @@ class InferenceEngine:
         # `_sanitize_and_flag` e chaves de `self.quality_flags` preservadas.
         dts, das, self.quality_flags = self._sanitize_and_flag(dts, das)
 
+        # Fase 9/CL-12 — séries P × Q da regra FIP (validação CL-01: 1D,
+        # mesmo tamanho, finitas; ambas ou nenhuma).
+        pressao_lista, vazao_lista = self._validar_series_p_q(pressao_mpa, vazao_m3_min)
+
         # CL-09 — sanitização e contagem de qualidade específicas de strain.
         self.strain_quality_flags = {"canais_invalidos": 0, "canais_mortos": 0}
         if strain is not None:
@@ -397,11 +460,66 @@ class InferenceEngine:
 
         # Sem `strain`, mantém a chamada posicional de 3 argumentos para não
         # quebrar subclasses/espias que sobrescrevem `infer(dts, das, meta)`.
-        if strain is None:
-            results = self._engine.infer(dts, das, meta)
-        else:
-            results = self._engine.infer(dts, das, meta, strain=strain)
+        # Fase 9/CL-12: com séries P × Q, repassa os novos kwargs; um backend
+        # C++ antigo (sem esses campos) rejeita com TypeError → orientamos o
+        # rebuild em vez de expor o erro crú do binding.
+        try:
+            if pressao_lista is not None:
+                if strain is not None:
+                    results = self._engine.infer(
+                        dts, das, meta, strain=strain,
+                        pressao_mpa=pressao_lista, vazao_m3_min=vazao_lista)
+                else:
+                    results = self._engine.infer(
+                        dts, das, meta,
+                        pressao_mpa=pressao_lista, vazao_m3_min=vazao_lista)
+            elif strain is not None:
+                results = self._engine.infer(dts, das, meta, strain=strain)
+            else:
+                results = self._engine.infer(dts, das, meta)
+        except TypeError as exc:
+            if pressao_lista is None:
+                raise
+            raise RuntimeError(
+                "o backend C++ (alakoro_core) não aceita pressao_mpa/vazao_m3_min "
+                "— o binding é de uma versão anterior à Fase 9 (CL-12). Rebuilde "
+                "o núcleo com: pip install -e . --no-deps"
+            ) from exc
         return [_result_to_event(r, timestamp=timestamp) for r in results]
+
+    @staticmethod
+    def _validar_series_p_q(pressao_mpa, vazao_m3_min):
+        """Valida as séries P × Q da regra FIP (Fase 9/CL-12) → list[float].
+
+        Ambas devem ser fornecidas juntas (ou nenhuma): sequências 1D de mesmo
+        tamanho, com todos os valores finitos (CL-01). Retorna ``(None, None)``
+        quando ausentes; caso contrário ``(list[float], list[float])``.
+        """
+        if pressao_mpa is None and vazao_m3_min is None:
+            return None, None
+        if pressao_mpa is None or vazao_m3_min is None:
+            raise ValueError(
+                "pressao_mpa e vazao_m3_min devem ser fornecidos juntos "
+                "(séries P × Q da regra FIP, Fase 9/CL-12)"
+            )
+        pressao = np.asarray(pressao_mpa, dtype=np.float64)
+        vazao = np.asarray(vazao_m3_min, dtype=np.float64)
+        if pressao.ndim != 1 or vazao.ndim != 1:
+            raise ValueError(
+                f"pressao_mpa e vazao_m3_min devem ser sequências 1D; "
+                f"recebidos ndim={pressao.ndim} e {vazao.ndim}"
+            )
+        if pressao.shape != vazao.shape:
+            raise ValueError(
+                f"pressao_mpa e vazao_m3_min devem ter o mesmo tamanho; "
+                f"recebidos {pressao.size} e {vazao.size}"
+            )
+        if not np.all(np.isfinite(pressao)) or not np.all(np.isfinite(vazao)):
+            raise ValueError(
+                "pressao_mpa e vazao_m3_min devem conter apenas valores "
+                "finitos (sem NaN/Inf, validação CL-01)"
+            )
+        return pressao.tolist(), vazao.tolist()
 
     @staticmethod
     def _sanitize_and_flag(dts: np.ndarray, das: Optional[np.ndarray]
@@ -600,11 +718,14 @@ def infer_events(
     strain: Optional[np.ndarray] = None,
     gauge_length_m: float = 5.0,
     shutin_time_s: Optional[float] = None,
+    pressao_mpa: Optional[np.ndarray] = None,
+    vazao_m3_min: Optional[np.ndarray] = None,
 ) -> list[Event]:
     """Função helper de alto nível. Cria um InferenceEngine e executa inferência.
 
     Aceita os mesmos argumentos opcionais keyword-only de CL-09 (`strain`,
-    `gauge_length_m`, `shutin_time_s`) ao final, preservando chamadas antigas.
+    `gauge_length_m`, `shutin_time_s`) e de Fase 9/CL-12 (`pressao_mpa`,
+    `vazao_m3_min`) ao final, preservando chamadas antigas.
     """
     engine = InferenceEngine()
     return engine.infer(
@@ -623,6 +744,8 @@ def infer_events(
         strain=strain,
         gauge_length_m=gauge_length_m,
         shutin_time_s=shutin_time_s,
+        pressao_mpa=pressao_mpa,
+        vazao_m3_min=vazao_m3_min,
     )
 
 

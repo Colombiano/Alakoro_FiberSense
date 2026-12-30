@@ -21,12 +21,14 @@ from .fracture_signature_detection import (
 from .edge_reduction import DASReductionPipeline, das_reduction_pipeline
 from .hybrid_pipeline import HybridPipeline
 from .lfdas_processor import LFDASProcessor
+from .fip_detector import DetectorFIP
 
 __all__ = [
     'HybridPipeline',
     'LFDASProcessor',
     'DTSThermalProcessor',
     'FractureSignatureDetector',
+    'DetectorFIP',
     'compute_strain_rate',
     'fracture_signature_detection',
     'DASReductionPipeline',

@@ -52,6 +52,15 @@ Módulo de Processamento / Processing Module
    :undoc-members:
    :show-inheritance:
 
+.. automodule:: alakoro.processing.fip_detector
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+   .. autoclass:: DetectorFIP
+      :members:
+      :undoc-members:
+
 Interface Gráfica / Graphical User Interface
 ---------------------------------------------
 

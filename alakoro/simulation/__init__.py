@@ -2,12 +2,14 @@
 
 Sintetiza assinaturas sintéticas de poços de petróleo e gás monitorados por
 fibra óptica distribuída (DTS, DAS/LF-DAS e strain geomecânico), cobrindo as
-15 assinaturas canônicas originais (M15) e a assinatura estendida de
-interferência de fraturamento (`FRAC_INTERFERENCE`, CL-09).
+15 assinaturas canônicas originais (M15), a assinatura estendida de
+interferência de fraturamento (`FRAC_INTERFERENCE`, CL-09) e a de avanço de
+água (`WATER_BREAKTHROUGH`, Fase 9/CL-12).
 
 **Exportações:**
 
-- `SignatureGenerator`: gerador das 16 assinaturas (`generate_*`), com ruído
+- `SignatureGenerator`: gerador das 17 assinaturas tipadas (`generate_*`,
+  incluindo as séries pressão × vazão da FIP), com ruído
   gaussiano determinístico (`seed`), perfil geotérmico de referência e filtro
   espacial opcional de comprimento de gauge (CL-10).
 - `WellGeometry`: dataclass da grade espacial do poço (`depth_top`,
@@ -16,7 +18,7 @@ interferência de fraturamento (`FRAC_INTERFERENCE`, CL-09).
   `trace_interval_s`, `sampling_rate_hz`, `spatial_resolution_m`,
   `gauge_length_m`, `apply_gauge_filter`, `gauge_filter_kind`,
   `gauge_sigma_ratio` e `n_time_samples`).
-- `EventSignatureType`: enum das 16 assinaturas canônicas (`code`, `pt`, `en`).
+- `EventSignatureType`: enum das 17 assinaturas canônicas (`code`, `pt`, `en`).
 - `SurveyPhaseType`: enum das 12 fases operacionais de levantamento/intervenção
   (`pt`, `en`).
 

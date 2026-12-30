@@ -149,6 +149,10 @@ class OntologyModel:
             (ALAKORO.AnomaliaTermicaEvento, "Anomalia Térmica", "Thermal Anomaly Event"),
             (ALAKORO.DanoModalEvento, "Dano Modal", "Modal Damage Event"),
             (ALAKORO.RecalqueEvento, "Recalque Diferencial", "Differential Settlement Event"),
+            # Fase 9 — CL-12: FIP e water breakthrough (F-03/F-04):
+            (ALAKORO.FractureInitiationPressureEvent,
+             "Evento de Pressão de Iniciação de Fratura", "Fracture Initiation Pressure Event"),
+            (ALAKORO.WaterBreakthroughEvent, "Evento de Avanço de Água", "Water Breakthrough Event"),
         ]
         for classe, pt, en in classes_eventos:
             self.graph.add((classe, RDF.type, OWL.Class))
@@ -188,6 +192,13 @@ class OntologyModel:
             (ALAKORO.hasGaugeDepthMD, XSD.float),
             (ALAKORO.hasGaugeTemperatureC, XSD.float),
             (ALAKORO.hasGaugePressureBar, XSD.float),
+            # Fase 9 — CL-12: FIP e water breakthrough (F-03/F-04):
+            (ALAKORO.hasFipPressureMpa, XSD.float),
+            (ALAKORO.hasFipFlowM3Min, XSD.float),
+            (ALAKORO.hasR2Ajuste, XSD.float),
+            (ALAKORO.hasDeltaTOverXf, XSD.float),
+            (ALAKORO.hasClusterWidthM, XSD.float),
+            (ALAKORO.hasClusterDepthRangeM, XSD.float),
         ]
         for propriedade, alcance in propriedades_poco:
             self.graph.add((propriedade, RDF.type, OWL.DatatypeProperty))

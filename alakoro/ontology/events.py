@@ -7,7 +7,7 @@ Eventos semânticos alinhados ao JSON Schema v1.1.0.
 
 from rdflib import Graph, Literal, RDF, RDFS, XSD
 from datetime import datetime
-from typing import Optional
+from typing import Optional, Tuple
 from .core import AlakoroEntity, ALAKORO
 from .sensing import Measurement
 
@@ -604,3 +604,95 @@ class FractureMorphologyEvent(Event):
         if self.affected_height_m is not None:
             graph.add((self.uri, ALAKORO.hasAffectedHeightM,
                        Literal(self.affected_height_m, datatype=XSD.float)))
+
+
+# =============================================================================
+# Fase 9 — CL-12: FIP (pressão de iniciação de fratura) e water breakthrough
+# =============================================================================
+
+class FractureInitiationPressureEvent(Event):
+    """Evento de pressão de iniciação de fratura (FIP, CL-12/Fase 9, F-03).
+
+    Emitido pela ``FIPRule`` do motor C++20 a partir das séries opcionais
+    ``pressao_mpa`` × ``vazao_m3_min`` (ajuste de 2 segmentos retos por
+    mínimos quadrados; o joelho da quebra de inclinação é a FIP). O código
+    ``event_type`` é ``"fip"``. Evento de poço inteiro: ``depth_md`` pode ser
+    ``None`` (sem profundidade associada).
+
+    Campos opcionais (``None`` = não informado, nenhuma tripla RDF emitida):
+      - ``fip_pressure_mpa``: pressão no joelho [MPa];
+      - ``fip_flow_m3_min``: vazão de injeção no joelho [m³/min];
+      - ``r2_ajuste``: qualidade do ajuste de 2 segmentos (1 − SSE/SST).
+
+    Whole-well event: ``depth_md`` may be ``None``. / Fracture initiation
+    pressure event from the two-segment P × Q fit (FIPRule, CL-12/Fase 9).
+    """
+
+    _type = ALAKORO.FractureInitiationPressureEvent
+
+    def __init__(self, fip_pressure_mpa: Optional[float] = None,
+                 fip_flow_m3_min: Optional[float] = None,
+                 r2_ajuste: Optional[float] = None,
+                 **kwargs):
+        kwargs.setdefault("event_type", "fip")
+        kwargs.setdefault("name", "Pressão de Iniciação de Fratura (FIP)")
+        super().__init__(**kwargs)
+        self.fip_pressure_mpa = fip_pressure_mpa
+        self.fip_flow_m3_min = fip_flow_m3_min
+        self.r2_ajuste = r2_ajuste
+
+    def _attach(self, graph: Graph):
+        super()._attach(graph)
+        if self.fip_pressure_mpa is not None:
+            graph.add((self.uri, ALAKORO.hasFipPressureMpa,
+                       Literal(self.fip_pressure_mpa, datatype=XSD.float)))
+        if self.fip_flow_m3_min is not None:
+            graph.add((self.uri, ALAKORO.hasFipFlowM3Min,
+                       Literal(self.fip_flow_m3_min, datatype=XSD.float)))
+        if self.r2_ajuste is not None:
+            graph.add((self.uri, ALAKORO.hasR2Ajuste,
+                       Literal(self.r2_ajuste, datatype=XSD.float)))
+
+
+class WaterBreakthroughEvent(Event):
+    """Evento de avanço de água (water breakthrough, CL-12/Fase 9, F-04).
+
+    Emitido pela ``WaterBreakthroughRule`` do motor C++20 a partir da razão
+    ΔT/X_f do cluster térmico (água mais fria avançando sobre a zona de
+    produção). O código ``event_type`` é ``"water_breakthrough"``.
+
+    Campos opcionais (``None`` = não informado, nenhuma tripla RDF emitida):
+      - ``delta_t_over_xf``: razão ΔT/X_f do cluster [°C/m];
+      - ``cluster_width_m``: extensão X_f do cluster térmico [m];
+      - ``cluster_depth_range_m``: faixa [topo, fundo] (m MD) do cluster.
+
+    Nota: o campo ``cluster_depth_range_m`` não existe no ``InferenceResult``
+    C++; o wrapper deriva ``depth_md ∓ cluster_width_m/2`` quando ambos são
+    finitos, senão fica ``None``. / Water breakthrough event (CL-12/Fase 9).
+    """
+
+    _type = ALAKORO.WaterBreakthroughEvent
+
+    def __init__(self, delta_t_over_xf: Optional[float] = None,
+                 cluster_width_m: Optional[float] = None,
+                 cluster_depth_range_m: Optional[Tuple[float, float]] = None,
+                 **kwargs):
+        kwargs.setdefault("event_type", "water_breakthrough")
+        kwargs.setdefault("name", "Avanço de Água (Water Breakthrough)")
+        super().__init__(**kwargs)
+        self.delta_t_over_xf = delta_t_over_xf
+        self.cluster_width_m = cluster_width_m
+        self.cluster_depth_range_m = cluster_depth_range_m
+
+    def _attach(self, graph: Graph):
+        super()._attach(graph)
+        if self.delta_t_over_xf is not None:
+            graph.add((self.uri, ALAKORO.hasDeltaTOverXf,
+                       Literal(self.delta_t_over_xf, datatype=XSD.float)))
+        if self.cluster_width_m is not None:
+            graph.add((self.uri, ALAKORO.hasClusterWidthM,
+                       Literal(self.cluster_width_m, datatype=XSD.float)))
+        if self.cluster_depth_range_m is not None:
+            for profundidade in self.cluster_depth_range_m:
+                graph.add((self.uri, ALAKORO.hasClusterDepthRangeM,
+                           Literal(profundidade, datatype=XSD.float)))

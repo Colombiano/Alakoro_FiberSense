@@ -86,9 +86,9 @@ class TestDocstringsSimulation:
         assert str(SignatureGenerator.SNR_DTS) in texto
         assert str(SignatureGenerator.SNR_DAS) in texto
 
-    def test_todos_os_16_geradores_documentados(self):
+    def test_todos_os_18_geradores_documentados(self):
         geradores = [m for m in dir(SignatureGenerator) if m.startswith("generate_")]
-        assert len(geradores) == 16
+        assert len(geradores) == 18
         for nome in geradores:
             texto = _validar_numpy(getattr(SignatureGenerator, nome), nome, parametros=True, retorno=True)
             assert "°C" in texto, f"{nome}: deve documentar temperatura em °C"
