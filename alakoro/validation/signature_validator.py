@@ -1315,6 +1315,186 @@ class SignatureValidator:
 
         return results
 
+    def medir_falsos_positivos(self, predicoes: List[Dict], sig_data: Dict,
+                               tolerancia_m: float = 5.0) -> Dict:
+        """Mede falsos positivos das predições contra o ground truth da assinatura.
+
+        Compara a profundidade de cada predição com as profundidades de
+        referência de `sig_data["parameters"]` (chaves candidatas, em ordem de
+        preferência: `"leak_depth_m"`, `"zone_depths_m"` (lista),
+        `"injection_depths"`/`"injection_depths_m"` (lista), `"depth_center_m"`).
+        Uma predição é verdadeira quando |depth_pred − depth_gt| ≤ `tolerancia_m`
+        para **algum** gt. A profundidade da predição vem de
+        `predicao["depth_m"]` [m] direto ou de `predicao["location"]`
+        `(t_index, d_index)`, convertida via `self.well.depth_array`.
+        / Measures false positives of predictions against the signature ground
+        truth depths [m].
+
+        Parameters
+        ----------
+        predicoes : list of dict
+            Predições com `"depth_m"` ou `"location": (t_index, d_index)`.
+        sig_data : dict
+            Assinatura sintética com `"parameters"` contendo uma das chaves de
+            profundidade de referência [m].
+        tolerancia_m : float, opcional
+            Tolerância radial de profundidade [m] para considerar uma predição
+            verdadeira (padrão `5.0` m).
+
+        Returns
+        -------
+        dict
+            `{"n_predicoes": int, "n_verdadeiras": int, "n_falsos_positivos": int,
+            "taxa_falsos_positivos": float em [0, 1] (0.0 se vazio),
+            "taxa_recall": float em [0, 1] (fração dos gts cobertos por ≥ 1
+            predição), "tolerancia_m": float, "grounds_truth_m": [float]}`.
+
+        Raises
+        ------
+        ValueError
+            Se `sig_data["parameters"]` não contiver nenhuma chave de
+            profundidade aceita, ou uma predição não tiver `"depth_m"` nem
+            `"location"` (mensagens PT orientando as chaves aceitas).
+        """
+        params = sig_data.get("parameters") if isinstance(sig_data, dict) else None
+        grounds_truth = []
+        if params:
+            if "leak_depth_m" in params:
+                grounds_truth = [float(params["leak_depth_m"])]
+            elif "zone_depths_m" in params:
+                grounds_truth = [float(v) for v in params["zone_depths_m"]]
+            elif "injection_depths" in params:
+                grounds_truth = [float(v) for v in params["injection_depths"]]
+            elif "injection_depths_m" in params:
+                grounds_truth = [float(v) for v in params["injection_depths_m"]]
+            elif "depth_center_m" in params:
+                grounds_truth = [float(params["depth_center_m"])]
+        if not grounds_truth:
+            raise ValueError(
+                "sig_data['parameters'] não contém profundidade de referência; "
+                "chaves aceitas: 'leak_depth_m', 'zone_depths_m' (lista), "
+                "'injection_depths' (lista), 'depth_center_m' [m]"
+            )
+        if tolerancia_m < 0.0:
+            raise ValueError(f"tolerancia_m deve ser >= 0 [m], got {tolerancia_m}")
+
+        profundidades = []
+        for predicao in predicoes:
+            if "depth_m" in predicao:
+                profundidades.append(float(predicao["depth_m"]))
+            elif "location" in predicao:
+                _, d_idx = predicao["location"]
+                profundidades.append(float(self.well.depth_array[int(d_idx)]))
+            else:
+                raise ValueError(
+                    "cada predição deve ter 'depth_m' [m] ou 'location' "
+                    "(t_index, d_index) para conversão via well.depth_array"
+                )
+
+        n = len(profundidades)
+        n_verdadeiras = sum(
+            any(abs(d - gt) <= tolerancia_m for gt in grounds_truth)
+            for d in profundidades
+        )
+        gts_cobertos = sum(
+            any(abs(d - gt) <= tolerancia_m for d in profundidades)
+            for gt in grounds_truth
+        )
+        n_falsos = n - n_verdadeiras
+        return {
+            "n_predicoes": n,
+            "n_verdadeiras": n_verdadeiras,
+            "n_falsos_positivos": n_falsos,
+            "taxa_falsos_positivos": (n_falsos / n) if n > 0 else 0.0,
+            "taxa_recall": gts_cobertos / len(grounds_truth),
+            "tolerancia_m": float(tolerancia_m),
+            "grounds_truth_m": grounds_truth,
+        }
+
+    def comparar_guarda_fisica(self, predicoes: List[Dict], sig_data: Dict,
+                               guarda: Optional["object"] = None,
+                               dados: Optional[np.ndarray] = None,
+                               dt_s: Optional[float] = None,
+                               dz_m: Optional[float] = None,
+                               tolerancia_m: float = 5.0) -> Dict:
+        """Compara as métricas de falsos positivos ANTES e DEPOIS da guarda física.
+
+        Sem `guarda`, mede apenas o cenário original (chave `"depois"` =
+        `None`). Com `guarda`, roda `guarda.filtrar(...)` sobre `dados`
+        (`dt_s` [ s] e `dz_m` [m] do patch) e mede as métricas só sobre as
+        predições aceitas pela física, reportando a redução percentual de
+        falsos positivos. / Compares false-positive metrics before and after
+        the post-model physics gate.
+
+        Parameters
+        ----------
+        predicoes : list of dict
+            Predições no contrato de `predict_event` (chaves `"event"` e,
+            quando `event=True`, `"location"`).
+        sig_data : dict
+            Assinatura sintética com `"parameters"` de profundidade [m] (ver
+            `medir_falsos_positivos`).
+        guarda : GuardaFisica, opcional
+            Instância de `alakoro.ml.physics_guard.GuardaFisica`. Padrão
+            `None` (só o cenário "antes").
+        dados : np.ndarray, opcional
+            Patch 2D `(n_times, n_channels)` onde as predições foram
+            detectadas (obrigatório quando `guarda` é informada).
+        dt_s : float, opcional
+            Passo temporal do patch [ s] (obrigatório quando `guarda` é
+            informada).
+        dz_m : float, opcional
+            Espaçamento entre canais do patch [m] (obrigatório quando `guarda`
+            é informada).
+        tolerancia_m : float, opcional
+            Tolerância radial de profundidade [m] das métricas (padrão `5.0`).
+
+        Returns
+        -------
+        dict
+            `{"antes": dict de medir_falsos_positivos, "depois": dict ou None,
+            "n_rejeitadas_pela_guarda": int (0 sem guarda),
+            "reducao_falsos_positivos_pct": float ou NaN}` — a redução é
+            `(fp_antes − fp_depois) / fp_antes × 100`; quando `fp_antes = 0` é
+            `NaN` (não há o que reduzir; ausência de falsos positivos não é
+            regressão).
+
+        Raises
+        ------
+        ValueError
+            Se `guarda` é informada sem `dados`, `dt_s` ou `dz_m` (mensagem PT).
+        """
+        antes = self.medir_falsos_positivos(predicoes, sig_data, tolerancia_m)
+        if guarda is None:
+            return {
+                "antes": antes,
+                "depois": None,
+                "n_rejeitadas_pela_guarda": 0,
+                "reducao_falsos_positivos_pct": None,
+            }
+        if dados is None:
+            raise ValueError(
+                "comparar_guarda_fisica com guarda exige dados (patch 2D onde "
+                "as predições foram detectadas)"
+            )
+        if dt_s is None or dz_m is None:
+            raise ValueError(
+                "comparar_guarda_fisica com guarda exige dt_s [ s] e dz_m [m] do patch"
+            )
+        filtro = guarda.filtrar(list(predicoes), dados, float(dt_s), float(dz_m))
+        depois = self.medir_falsos_positivos(filtro["aceitas"], sig_data, tolerancia_m)
+        fp_antes = antes["n_falsos_positivos"]
+        if fp_antes > 0:
+            reducao = (fp_antes - depois["n_falsos_positivos"]) / fp_antes * 100.0
+        else:
+            reducao = float("nan")  # fp_antes = 0: nada a reduzir (documentado)
+        return {
+            "antes": antes,
+            "depois": depois,
+            "n_rejeitadas_pela_guarda": filtro["n_rejeitadas"],
+            "reducao_falsos_positivos_pct": reducao,
+        }
+
     def run_full_validation(self, signatures: Dict, lfdas_processor=None,
                             advanced_checks: bool = False,
                             sample_rate_hz: float = 1000.0) -> List[Dict]:

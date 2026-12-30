@@ -9,18 +9,19 @@ registra o que está pronto, o estado do ambiente e as frentes pendentes.
 
 ## 0. Ponto de parada — fim da sessão de 2026-12-30
 
-**Balanço do dia:** **Fases 7, 9 e 8 CONCLUÍDAS.** Fase 7: inversão térmica
-DTS (43 testes). Fase 9: FIP + water breakthrough (46 testes). Fase 8:
-geomecânica KGD lumped pseudo-3D — núcleo C++20 (Sneddon + dois vértices
-de regime + curva de validação), 20º evento `HydraulicFractureGrowth` no
-motor, ontologia, gerador sintético, Lua (45 testes). Suíte:
-**1432 passed / 10 skipped** (1298 → 1341 → 1387 → 1432).
+**Balanço do dia:** **Fases 7, 9, 8 e 10 CONCLUÍDAS.** Fase 7: inversão
+térmica DTS (43 testes). Fase 9: FIP + water breakthrough (46). Fase 8:
+geomecânica KGD lumped (45). Fase 10: ML híbrido físico-guidado —
+`alakoro::ml_physics` C++20 (velocidade ≤ som na fibra, gradiente térmico
+plausível, contraste local), `GuardaFisica`, métricas de falsos positivos
+antes/depois no `SignatureValidator` (42 testes; fecha D-04 da auditoria).
+Suíte: **1474 passed / 10 skipped** (1298 → 1341 → 1387 → 1432 → 1474).
 
 **Próxima da fila (plano `docs/plano_implementacao_pendencias.md`):**
-Fase 10 (ML híbrido físico-guidado, M/G) ou Fase 11 (notebooks de
-benchmark de campo, M). Item 4 da Fase 5 (solvers externos
-Code_Aster/CalculiX) segue pendente. Stretch pós-MVP da Fase 8
-(solver PDE de lubrificação) registrado no plano.
+Fase 11 (notebooks de benchmark de campo, M) ou Fase 12 (CI/CD com build
+C++, P/M). Item 4 da Fase 5 (solvers externos Code_Aster/CalculiX) segue
+pendente. Stretch pós-MVP da Fase 8 (solver PDE de lubrificação) registrado
+no plano.
 
 **Estado da máquina:** inalterado em relação a 2026-12-29 (ver §0 e §3
 daquele arquivo). Regra crítica segue válida: **NUNCA apt install/remove em

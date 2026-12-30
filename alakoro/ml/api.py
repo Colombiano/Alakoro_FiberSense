@@ -17,12 +17,15 @@ import torch.nn as nn
 
 from alakoro.io.alakoro_spool import AlakoroPatch
 from alakoro.ml.models import EventCNN, FlowRegressor, UNet2D
+from alakoro.ml.physics_guard import GuardaFisica
 
 
 def predict_event(model: nn.Module,
                   patch: Union[AlakoroPatch, np.ndarray],
                   device: Optional[torch.device] = None,
-                  threshold: float = 0.5) -> Dict[str, Union[bool, float, Tuple]]:
+                  threshold: float = 0.5,
+                  guarda: Optional[GuardaFisica] = None,
+                  sample_rate_hz: Optional[float] = None) -> Dict[str, Union[bool, float, Tuple, Dict]]:
     """Prediz se um patch 2D contém um evento (classificação binária).
 
     Converte o patch para `float32` em `(1, 1, n_times, n_channels)`, aplica
@@ -41,13 +44,31 @@ def predict_event(model: nn.Module,
     threshold : float, opcional
         Limiar de decisão em `[0.0, 1.0]` sobre `probs[0, 1]` (padrão `0.5`;
         usa comparação `>=`).
+    guarda : GuardaFisica, opcional
+        Gate físico pós-modelo (Fase 10). Quando informado e `event=True`,
+        avalia a predição contra o patch e anexa `"veredito_fisico"` ao
+        resultado — **sem alterar** `"event"` (a guarda informa; quem decide
+        é o consumidor). Requer `sample_rate_hz`.
+    sample_rate_hz : float, opcional
+        Taxa de amostragem temporal do patch [Hz] (> 0), usada para derivar
+        `dt_s = 1 / sample_rate_hz` da guarda (o espaçamento espacial é
+        tratado em amostras, `dz_m = 1.0`). Obrigatória quando `guarda` é
+        informada.
 
     Returns
     -------
     dict
         `{"event": bool, "confidence": float em [0, 1]}` e, quando
         `event=True`, `"location": (t_index, d_index)` em índices de amostra
-        `(tempo, distância)`.
+        `(tempo, distância)` e, quando `guarda` é informada,
+        `"veredito_fisico"` com o dict da guarda (`aprovada`,
+        `velocidade_aparente_m_s`, `contraste_sigma`, `violacoes`, ...).
+
+    Raises
+    ------
+    ValueError
+        Se `guarda` é informada sem `sample_rate_hz` (ou com valor não
+        positivo).
     """
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
@@ -76,6 +97,16 @@ def predict_event(model: nn.Module,
         # Localização aproximada: ponto de máxima amplitude
         t_idx, d_idx = np.unravel_index(np.argmax(np.abs(data)), data.shape)
         result["location"] = (int(t_idx), int(d_idx))
+
+    if guarda is not None and event:
+        if sample_rate_hz is None or float(sample_rate_hz) <= 0.0:
+            raise ValueError(
+                "predict_event com guarda exige sample_rate_hz (> 0) [Hz] para "
+                "derivar dt_s da guarda física (a localização é em amostras)"
+            )
+        result["veredito_fisico"] = guarda.avalia(
+            result, data, 1.0 / float(sample_rate_hz), 1.0, e_termica=False
+        )
 
     return result
 
@@ -195,7 +226,9 @@ def predict_flow(model: nn.Module,
                  dts_patch: Union[AlakoroPatch, np.ndarray],
                  device: Optional[torch.device] = None,
                  apply_decoupling: bool = False,
-                 decoupling_kwargs: Optional[dict] = None) -> Dict[str, list]:
+                 decoupling_kwargs: Optional[dict] = None,
+                 guarda: Optional[GuardaFisica] = None,
+                 sample_rate_hz: Optional[float] = None) -> Dict[str, list]:
     """Prediz taxa de fluxo por zona a partir de pares DAS + DTS alinhados.
 
     As grades temporais [s] e espaciais [m] das duas modalidades são alinhadas
@@ -220,6 +253,17 @@ def predict_flow(model: nn.Module,
         (padrão `False`).
     decoupling_kwargs : dict, opcional
         Argumentos extras repassados a `decouple_for_pipeline`.
+    guarda : GuardaFisica, opcional
+        Gate físico pós-modelo (Fase 10). Quando informado, avalia cada zona
+        contra o patch DTS alinhado com `e_termica=True` (centro da zona
+        espacial e meio do eixo temporal, em índices de amostra) e anexa
+        `"veredito_fisico"` a cada item de `"zones"` — **sem alterar** o
+        `"rate"` do modelo. Requer `sample_rate_hz`.
+    sample_rate_hz : float, opcional
+        Taxa de amostragem temporal efetiva do par alinhado [Hz] (> 0), usada
+        para derivar `dt_s = 1 / sample_rate_hz` da guarda (o espaçamento
+        espacial é tratado em amostras, `dz_m = 1.0`). Obrigatória quando
+        `guarda` é informada.
 
     Returns
     -------
@@ -228,13 +272,15 @@ def predict_flow(model: nn.Module,
         **unidade do alvo de treinamento** do modelo (ex.: m³/s, bbl/d ou
         valor normalizado — não há conversão automática de unidade). Quando
         `apply_decoupling=True`, inclui `"decoupling"` com
-        `global_coefficient`, `constrained` e `backend`.
+        `global_coefficient`, `constrained` e `backend`. Quando `guarda` é
+        informada, cada zona inclui `"veredito_fisico"`.
 
     Raises
     ------
     ValueError
         Se DAS e DTS tiverem shapes divergentes sem grades de coordenadas,
-        ou tipos mistos (`AlakoroPatch` com `ndarray`).
+        tipos mistos (`AlakoroPatch` com `ndarray`), ou `guarda` informada
+        sem `sample_rate_hz` (ou com valor não positivo).
     """
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model.to(device)
@@ -277,6 +323,24 @@ def predict_flow(model: nn.Module,
             "constrained": decoupling_info["constrained"],
             "backend": decoupling_info["backend"],
         }
+
+    if guarda is not None:
+        if sample_rate_hz is None or float(sample_rate_hz) <= 0.0:
+            raise ValueError(
+                "predict_flow com guarda exige sample_rate_hz (> 0) [Hz] para "
+                "derivar dt_s da guarda física (as zonas são centradas em índices de amostra)"
+            )
+        n_zones = len(result["zones"])
+        n_t, n_z = dts.shape
+        dt_s = 1.0 / float(sample_rate_hz)
+        for i, zona in enumerate(result["zones"]):
+            # Centro da zona espacial (fatias uniformes de canais) e meio do
+            # eixo temporal, em índices de amostra do patch DTS alinhado.
+            loc_z = min(n_z - 1, int((i + 0.5) * n_z / n_zones))
+            pseudo_predicao = {"event": True, "location": (n_t // 2, loc_z)}
+            zona["veredito_fisico"] = guarda.avalia(
+                pseudo_predicao, dts, dt_s, 1.0, e_termica=True
+            )
     return result
 
 

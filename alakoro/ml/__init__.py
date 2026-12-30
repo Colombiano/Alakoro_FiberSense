@@ -9,6 +9,7 @@ from .decoupling import decouple_for_pipeline
 from .eval import evaluate_classifier, evaluate_regressor
 from .features import DASFeatureExtractor, DTSFeatureExtractor, extract_features_batch
 from .models import EventCNN, FlowRegressor, UNet2D
+from .physics_guard import GuardaFisica
 from .train import Trainer
 
 __all__ = [
@@ -18,6 +19,7 @@ __all__ = [
     "DTSFeatureExtractor",
     "extract_features_batch",
     "decouple_for_pipeline",
+    "GuardaFisica",
     "EventCNN",
     "UNet2D",
     "FlowRegressor",

@@ -81,6 +81,15 @@ Interface Gráfica / Graphical User Interface
 Módulo de Machine Learning / Machine Learning Module
 -----------------------------------------------------
 
+.. automodule:: alakoro.ml.physics_guard
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+   .. autoclass:: GuardaFisica
+      :members:
+      :undoc-members:
+
 .. automodule:: alakoro.ml.features
    :members:
    :undoc-members:

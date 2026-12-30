@@ -32,7 +32,7 @@ Fase 6 (GPU) ................................... item 6           [P]
 Fase 7 (Inversão térmica DTS) .................. item 7           [G] ✅ CONCLUÍDA em 2026-12-30
 Fase 8 (Geomecânica acoplada) .................. item 8           [G] ✅ CONCLUÍDA em 2026-12-30 (MVP lumped)
 Fase 9 (FIP + water breakthrough) .............. item 9           [M] ✅ CONCLUÍDA em 2026-12-30
-Fase 10 (ML híbrido físico-guidado) ............ item 10          [M/G]
+Fase 10 (ML híbrido físico-guidado) ............ item 10          [M/G] ✅ CONCLUÍDA em 2026-12-30
 Fase 11 (Notebooks de benchmark de campo) ...... item 11          [M]
 Fase 12 (CI/CD com build C++) .................. item 12          [P/M]
 Fase 13 (Validação de campo) ................... item 13          [não-código, contínuo]
@@ -397,12 +397,38 @@ calibração Lua e testes sintéticos determinísticos.
   interno no `FIPRule`); regra de breakthrough tem critério de desvio
   positivo puro (anomalia fria pura não dispara — ver estado de sessão).
 
-## Fase 10 — ML híbrido físico-guidado (M/G)
+## Fase 10 — ML híbrido físico-guidado (M/G) — ✅ CONCLUÍDA em 2026-12-30
 
 Camada de regras físicas pós-modelo no `alakoro/ml` (rejeitar predições que
 violem restrições físicas: velocidade aparente ≤ velocidade do som na fibra,
 assinaturas térmicas sem gradiente plausível etc.); métricas de falsos
 positivos antes/depois no `SignatureValidator`.
+
+**Entregue (fecha D-04 da auditoria):**
+- **Núcleo C++20** `alakoro/cpp/include/alakoro/ml_physics.hpp`
+  (`alakoro::ml_physics`): `avalia_predicao<T>` sobre o patch da predição —
+  velocidade aparente por correlação cruzada das colunas vizinhas
+  (rejeição absoluta > som na fibra 5000 m/s; plausibilidade > 1500 m/s;
+  indeterminado = NaN sem violação), gradiente térmico local na faixa
+  [0,015, 0,045] °C/m, contraste local ≥ 2σ (MAD robusto excluindo o pico);
+  `VereditoFisico<T>` move-only; binding `avalia_predicao_fisica_d`.
+  **2 bugs reais pegos na sanidade:** OOB em lag negativo (cast size_t) e
+  indexação de motivos (segfault quando a 1ª violação ≠ índice 0).
+- **Camada Python** `alakoro/ml/physics_guard.py`: `GuardaFisica`
+  (atributos de classe calibráveis — via `aplica_calibracao`/Lua,
+  `examples/calibracao_ml_hibrido.lua`), `avalia()` e `filtrar()`
+  (aceitas/rejeitadas não-destrutivo), fallback NumPy réplica exata
+  (paridade C++/NumPy em 9 cenários).
+- **Integração não-destrutiva**: `predict_event`/`predict_flow` ganham
+  `guarda=` + `sample_rate_hz=` — anexam `"veredito_fisico"` sem alterar
+  `"event"` (quem decide é o consumidor).
+- **Métricas antes/depois no `SignatureValidator`**:
+  `medir_falsos_positivos` (predições vs ground truth de
+  `sig_data["parameters"]` com tolerância em metros) e
+  `comparar_guarda_fisica` (taxa de FP e recall antes/depois da guarda,
+  redução %).
+- **+42 testes** (`tests/test_ml_physics_guard.py`). Suíte: 1432/10 →
+  **1474 passed / 10 skipped**.
 
 ## Fase 11 — Notebooks de benchmark de campo (M)
 
