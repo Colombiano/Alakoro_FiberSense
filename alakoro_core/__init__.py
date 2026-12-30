@@ -16,6 +16,7 @@ from ._alakoro_core import (
     InferenceMetadata,
     CanonicalInferenceEngine,
     infer_events_d,
+    detect_fip_d,
     DASData_f,
     DASData_d,
     DTSData_f,
@@ -120,6 +121,9 @@ DASData = DASData_d
 DTSData = DTSData_d
 DSSData = DSSData_d
 
+# Alias Fase 9 (CL-12): detecção de FIP em precisão double
+detect_fip = detect_fip_d
+
 # Aliases de processadores padrão: precisão double (DAS/DTS genérico quando existe)
 detrend = detrend_d
 demean = demean_d
@@ -168,6 +172,8 @@ __all__ = [
     "InferenceMetadata",
     "CanonicalInferenceEngine",
     "infer_events_d",
+    "detect_fip",
+    "detect_fip_d",
     "DASData",
     "DTSData",
     "DSSData",

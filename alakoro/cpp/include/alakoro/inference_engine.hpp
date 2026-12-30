@@ -27,6 +27,10 @@
  * Onda 3: CL-09 (FractureMorphologyRule sobre strain geomecânico opcional,
  * com gauge_length_m e shutin_time_s em InferenceMetadata e campos
  * morfológicos aditivos ao final de InferenceResult).
+ *
+ * Fase 9 (CL-12): FIPRule (pressão de iniciação de fratura por ajuste de 2
+ * segmentos de P × Q, auditoria F-03) e WaterBreakthroughRule (razão ΔT/X_f
+ * do cluster térmico, auditoria F-04), ambas no alias CanonicalInferenceEngine.
  */
 
 #pragma once
@@ -37,6 +41,7 @@
 #include "alakoro/filters.hpp"
 #include "alakoro/fft.hpp"
 #include "alakoro/fracture_morphology.hpp"
+#include "alakoro/fracture_pressure.hpp"
 #include "alakoro/time_frequency.hpp"
 #include "alakoro/validation.hpp"
 
@@ -93,10 +98,21 @@ struct InferenceResult {
     double convergence_width_m = std::numeric_limits<double>::quiet_NaN();
     /// Altura vertical afetada pelo padrão (m). NaN = não aplicável.
     double affected_height_m = std::numeric_limits<double>::quiet_NaN();
+
+    // ─── CL-12/Fase 9: FIP e water breakthrough (campos aditivos ao final) ───
+    /// Pressão de iniciação de fratura (FIP) [MPa]. NaN = não aplicável.
+    /// Fracture initiation pressure [MPa]; NaN = not applicable.
+    double fip_pressure_mpa = std::numeric_limits<double>::quiet_NaN();
+    /// Vazão de injeção no joelho da FIP [m³/min]. NaN = não aplicável.
+    double fip_flow_m3_min = std::numeric_limits<double>::quiet_NaN();
+    /// Razão ΔT/X_f do cluster térmico [°C/m]. NaN = não aplicável.
+    double delta_t_over_xf = std::numeric_limits<double>::quiet_NaN();
+    /// Largura X_f do cluster térmico [m]. NaN = não aplicável.
+    double cluster_width_m = std::numeric_limits<double>::quiet_NaN();
 };
 
 /**
- * @brief Os eventos canônicos do Alakoro (15 originais + CL-04 + CL-09).
+ * @brief Os eventos canônicos do Alakoro (15 originais + CL-04 + CL-09 + CL-12/Fase 9).
  *
  * Enum class forte evita conversões implícitas acidentais e permite switch
  * estático em templates. Novos valores são sempre acrescentados ao final
@@ -120,6 +136,8 @@ enum class CanonicalEvent : std::uint8_t {
     CementChanneling,
     FlowDiscrimination,  ///< CL-04: discriminação ternária de fluxo
     FracMorphology,      ///< CL-09: padrões morfológicos de fraturamento
+    FractureInitiationPressure,  ///< CL-12/Fase 9: FIP por ajuste de 2 segmentos (F-03)
+    WaterBreakthrough,           ///< CL-12/Fase 9: ΔT/X_f do cluster térmico (F-04)
 };
 
 /**
@@ -154,6 +172,13 @@ struct InferenceMetadata {
     double gauge_length_m = 5.0;
     /// Instante de shut-in (s). NaN = não informado (padrão retrocompatível).
     double shutin_time_s = std::numeric_limits<double>::quiet_NaN();
+
+    // ─── CL-12/Fase 9: entradas opcionais da FIPRule (F-03) ───
+    /// Pressão downhole [MPa] amostrada durante o breakdown (eixo y do ajuste
+    /// P × Q). Vetor vazio = regra FIP silenciosa (padrão FractureMorphologyRule).
+    std::vector<double> pressao_mpa;
+    /// Vazão de injeção [m³/min] correspondente a `pressao_mpa` (eixo x).
+    std::vector<double> vazao_m3_min;
 };
 
 // =============================================================================
@@ -285,6 +310,18 @@ ALAKORO_EVENT_TRAITS(FracMorphology,
     "Padrão Morfológico de Fraturamento",
     "Fracture Morphology Pattern",
     "Validar o padrão morfológico com o campo de strain/strain rate e o gauge length.");
+
+ALAKORO_EVENT_TRAITS(FractureInitiationPressure,
+    "fip",
+    "Iniciação de Fratura (FIP)",
+    "Fracture Initiation Pressure",
+    "Verificar a pressão de tratamento e a programação de estágios.");
+
+ALAKORO_EVENT_TRAITS(WaterBreakthrough,
+    "water_breakthrough",
+    "Water Breakthrough",
+    "Water Breakthrough",
+    "Investigar conificação de água e planejar teste de produção.");
 
 #undef ALAKORO_EVENT_TRAITS
 
@@ -1244,6 +1281,168 @@ struct FractureMorphologyRule {
 };
 
 /**
+ * @brief Regra CL-12/Fase 9: Fracture Initiation Pressure (FIP, auditoria F-03).
+ *
+ * Estima a pressão de iniciação de fratura pelo joelho de uma quebra de
+ * inclinação da curva pressão downhole × vazão de injeção, via
+ * frac_pressure::detect_fip (ajuste de mínimos quadrados com 2 segmentos).
+ *
+ * Os dados vêm dos novos campos `pressao_mpa`/`vazao_m3_min` de
+ * InferenceMetadata (populados pelo wrapper Python a partir de kwargs
+ * opcionais). Quando ausentes, vazios ou de tamanhos diferentes, a regra
+ * retorna silenciosamente (co_return), no padrão silencioso da CL-09 —
+ * o resultado é idêntico ao das chamadas anteriores à Fase 9.
+ *
+ * Evento de poço inteiro: depth_md = NaN (sem profundidade associada; o
+ * campo é um double livre no resultado e NaN já é usado como sentinela nos
+ * demais campos). Confidence = confiança do ajuste; abaixo do limiar mínimo
+ * (0.3) a regra silencia. Severity por faixa de confiança (>= 0.7 High,
+ * >= 0.45 Medium, senão Low).
+ */
+struct FIPRule {
+    /// Limiar mínimo de confiança do ajuste de 2 segmentos para emitir o evento.
+    static constexpr double confianca_minima = 0.3;
+
+    static ResultGenerator apply(std::span<const double>,
+                                 std::span<const double>,
+                                 std::size_t,
+                                 std::size_t,
+                                 const InferenceMetadata& meta) {
+        if (meta.pressao_mpa.empty() || meta.vazao_m3_min.empty() ||
+            meta.pressao_mpa.size() != meta.vazao_m3_min.size()) {
+            co_return;
+        }
+        alakoro::frac_pressure::ResultadoFIP<double> fip;
+        try {
+            // detect_fip lança std::invalid_argument em dados inválidos; a
+            // corrotina não pode propagar exceções (terminate), logo silenciamos.
+            fip = alakoro::frac_pressure::detect_fip<double>(
+                std::span<const double>(meta.pressao_mpa),
+                std::span<const double>(meta.vazao_m3_min));
+        } catch (...) {
+            co_return;
+        }
+        if (!(fip.confianca >= confianca_minima)) co_return;
+
+        const std::string_view sev = fip.confianca >= 0.7 ? "High"
+            : (fip.confianca >= 0.45 ? "Medium" : "Low");
+        auto res = make_result<CanonicalEvent::FractureInitiationPressure>(
+            fip.confianca, std::numeric_limits<double>::quiet_NaN(), sev);
+        res.fip_pressure_mpa = fip.fip_mpa;
+        res.fip_flow_m3_min = fip.vazao_joelho_m3_min;
+        res.recommendation += " FIP=" + std::to_string(fip.fip_mpa) +
+            " MPa em " + std::to_string(fip.vazao_joelho_m3_min) +
+            " m³/min (R²=" + std::to_string(fip.r2_ajuste) + ").";
+        co_yield std::move(res);
+    }
+};
+
+/**
+ * @brief Regra CL-12/Fase 9: Water Breakthrough (auditoria F-04).
+ *
+ * Port da feature ML `delta_T_over_xf` (alakoro/ml/features.py) para regra
+ * canônica. Para dados DTS (temperatura, n_times × n_channels), o desvio é
+ * medido contra o mediano espacial de cada instante (robusto ao próprio
+ * cluster); a amplitude por canal é o máximo temporal do |desvio| e o
+ * cluster é a faixa contígua de canais ao redor do pico cuja amplitude
+ * excede 50% da amplitude de pico. ΔT é a amplitude de pico do cluster [°C]
+ * e X_f = largura × Δz é a sua extensão [m]; a razão ΔT/X_f [°C/m] indica
+ * o avanço de água (breakthrough) na zona.
+ *
+ * Dispara quando delta_T_over_xf >= limiar (0.1 °C/m, calibrável depois via
+ * Lua no wrapper) E a anomalia é persistente (presente em >= 50% dos
+ * instantes dentro do cluster). Confidence = função saturada de
+ * (razão/limiar − 1) mapeada em 0..1 com cap em 0.95; severity: >= 2×
+ * limiar High, senão (>= 1×) Medium.
+ *
+ * Limitação documentada: a resolução espacial do cluster é limitada pelo
+ * gauge length do interrogador (metadata.gauge_length_m); clusters mais
+ * estreitos que o gauge são suavizados. Não impomos largura mínima.
+ */
+struct WaterBreakthroughRule {
+    /// Razão ΔT/X_f mínima para emitir o evento [°C/m].
+    static constexpr double limiar_padrao_dc_m = 0.1;
+    /// Fração mínima de instantes com anomalia para considerar persistente.
+    static constexpr double fracao_persistencia_minima = 0.5;
+
+    static ResultGenerator apply(std::span<const double> dts,
+                                 std::span<const double>,
+                                 std::size_t n_times,
+                                 std::size_t n_channels,
+                                 const InferenceMetadata& meta) {
+        if (dts.empty() || n_times < 2 || n_channels < 3) co_return;
+        if (!(meta.depth_step_m > 0.0) || !std::isfinite(meta.depth_step_m)) {
+            co_return;
+        }
+
+        // Desvio por instante contra o mediano espacial da linha.
+        std::vector<double> amp(n_channels, 0.0);
+        std::vector<double> linha(n_channels);
+        for (std::size_t t = 0; t < n_times; ++t) {
+            const double* row = dts.data() + t * n_channels;
+            std::copy(row, row + n_channels, linha.begin());
+            const auto meio = linha.begin() + static_cast<std::ptrdiff_t>(n_channels / 2);
+            std::nth_element(linha.begin(), meio, linha.end());
+            const double mediano = *meio;
+            for (std::size_t c = 0; c < n_channels; ++c) {
+                amp[c] = std::max(amp[c], std::abs(row[c] - mediano));
+            }
+        }
+
+        const auto pico_it = std::max_element(amp.begin(), amp.end());
+        const std::size_t pico_c = static_cast<std::size_t>(pico_it - amp.begin());
+        const double pico_amp = *pico_it;
+        if (pico_amp < 1e-9) co_return;
+
+        // Cluster: faixa contígua ao redor do pico com amplitude >= 50% do pico.
+        const double meio_amp = 0.5 * pico_amp;
+        std::size_t lo = pico_c, hi = pico_c;
+        while (lo > 0 && amp[lo - 1] >= meio_amp) --lo;
+        while (hi + 1 < n_channels && amp[hi + 1] >= meio_amp) ++hi;
+        if (hi - lo + 1 < 2) co_return; // cluster de canal único: sem X_f confiável
+
+        const double xf = static_cast<double>(hi - lo + 1) * meta.depth_step_m;
+        if (!(xf > 0.0)) co_return;
+        const double razao = pico_amp / xf;
+        if (!(razao >= limiar_padrao_dc_m)) co_return;
+
+        // Persistência: instantes cujo desvio positivo dentro do cluster
+        // (contra o mediano espacial da linha) atinge pelo menos 50% da
+        // amplitude de pico global.
+        std::size_t n_persistentes = 0;
+        for (std::size_t t = 0; t < n_times; ++t) {
+            const double* row = dts.data() + t * n_channels;
+            std::copy(row, row + n_channels, linha.begin());
+            const auto meio = linha.begin() + static_cast<std::ptrdiff_t>(n_channels / 2);
+            std::nth_element(linha.begin(), meio, linha.end());
+            const double mediano = *meio;
+            double pico_linha = 0.0;
+            for (std::size_t c = lo; c <= hi; ++c) {
+                pico_linha = std::max(pico_linha, row[c] - mediano);
+            }
+            if (pico_linha >= meio_amp) ++n_persistentes;
+        }
+        if (static_cast<double>(n_persistentes) <
+            fracao_persistencia_minima * static_cast<double>(n_times)) {
+            co_return;
+        }
+
+        const double confianca = std::min(0.95, razao / limiar_padrao_dc_m - 1.0);
+        const std::string_view sev =
+            razao >= 2.0 * limiar_padrao_dc_m ? "High" : "Medium";
+        const double depth_md = 0.5 * static_cast<double>(lo + hi) * meta.depth_step_m;
+        auto res = make_result<CanonicalEvent::WaterBreakthrough>(
+            confianca, depth_md, sev);
+        res.delta_t_over_xf = razao;
+        res.cluster_width_m = xf;
+        res.recommendation += " ΔT/X_f=" + std::to_string(razao) +
+            " °C/m em " + std::to_string(depth_md) +
+            " m (X_f=" + std::to_string(xf) + " m).";
+        co_yield std::move(res);
+    }
+};
+
+/**
  * @brief Regra 3: Warm-Back.
  *
  * Heurística: múltiplos picos térmicos negativos (resfriamento por injeção)
@@ -1886,6 +2085,12 @@ private:
             } else if constexpr (E == CanonicalEvent::FracMorphology) {
                 // CL-09: morfologia usa o strain geomecânico bruto (sem bandpass).
                 return FractureMorphologyRule::apply(strain, n_times, n_channels, meta);
+            } else if constexpr (E == CanonicalEvent::FractureInitiationPressure) {
+                // CL-12/Fase 9: FIP lê pressão × vazão do metadata (kwargs opcionais).
+                return FIPRule::apply(dts, das_conditioned, n_times, n_channels, meta);
+            } else if constexpr (E == CanonicalEvent::WaterBreakthrough) {
+                // CL-12/Fase 9: breakthrough usa o canal térmico DTS.
+                return WaterBreakthroughRule::apply(dts, das_conditioned, n_times, n_channels, meta);
             } else {
                 // Nunca deve ocorrer, mas mantém o código bem formado.
                 return ResultGenerator{nullptr};
@@ -1899,7 +2104,10 @@ private:
 };
 
 /**
- * @brief Alias conveniente para a engine com todos os 17 eventos canônicos.
+ * @brief Alias conveniente para a engine com todos os 19 eventos canônicos.
+ *
+ * CL-12/Fase 9: o alias ganha FractureInitiationPressure (FIPRule) e
+ * WaterBreakthrough (WaterBreakthroughRule), no padrão dos CL-04/CL-09.
  */
 using CanonicalInferenceEngine = InferenceEngine<
     CanonicalEvent::JouleThomson,
@@ -1918,7 +2126,9 @@ using CanonicalInferenceEngine = InferenceEngine<
     CanonicalEvent::CrossflowZonal,
     CanonicalEvent::CementChanneling,
     CanonicalEvent::FlowDiscrimination,
-    CanonicalEvent::FracMorphology
+    CanonicalEvent::FracMorphology,
+    CanonicalEvent::FractureInitiationPressure,  ///< CL-12/Fase 9 (F-03)
+    CanonicalEvent::WaterBreakthrough            ///< CL-12/Fase 9 (F-04)
 >;
 
 } // namespace inference

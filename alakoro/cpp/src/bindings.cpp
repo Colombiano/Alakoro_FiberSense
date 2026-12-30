@@ -1174,6 +1174,14 @@ PYBIND11_MODULE(_alakoro_core, m) {
                       "CL-09: largura de convergência/banda (m); NaN = não aplicável")
         .def_readonly("affected_height_m", &InferenceResult::affected_height_m,
                       "CL-09: altura vertical afetada (m); NaN = não aplicável")
+        .def_readonly("fip_pressure_mpa", &InferenceResult::fip_pressure_mpa,
+                      "CL-12/Fase 9: pressão de iniciação de fratura (FIP) [MPa]; NaN = não aplicável")
+        .def_readonly("fip_flow_m3_min", &InferenceResult::fip_flow_m3_min,
+                      "CL-12/Fase 9: vazão no joelho da FIP [m³/min]; NaN = não aplicável")
+        .def_readonly("delta_t_over_xf", &InferenceResult::delta_t_over_xf,
+                      "CL-12/Fase 9: razão ΔT/X_f do cluster térmico [°C/m]; NaN = não aplicável")
+        .def_readonly("cluster_width_m", &InferenceResult::cluster_width_m,
+                      "CL-12/Fase 9: largura X_f do cluster térmico [m]; NaN = não aplicável")
         .def("__repr__", [](const InferenceResult& r) {
             std::ostringstream oss;
             oss << "InferenceResult(" << r.event_type
@@ -1202,7 +1210,12 @@ PYBIND11_MODULE(_alakoro_core, m) {
         .def_readwrite("gauge_length_m", &InferenceMetadata::gauge_length_m,
                        "CL-09: comprimento gauge do interrogador (m), padrão 5.0")
         .def_readwrite("shutin_time_s", &InferenceMetadata::shutin_time_s,
-                       "CL-09: instante de shut-in (s); NaN = não informado");
+                       "CL-09: instante de shut-in (s); NaN = não informado")
+        .def_readwrite("pressao_mpa", &InferenceMetadata::pressao_mpa,
+                       "CL-12/Fase 9: pressão downhole [MPa] para a FIPRule (F-03); "
+                       "vazio = regra silenciosa")
+        .def_readwrite("vazao_m3_min", &InferenceMetadata::vazao_m3_min,
+                       "CL-12/Fase 9: vazão de injeção [m³/min] pareada com pressao_mpa");
 
     // =============================================================================
     // CL-09 — Morfologia de fraturamento em strain geomecânico (LF-DAS / DSS)
@@ -1228,6 +1241,57 @@ PYBIND11_MODULE(_alakoro_core, m) {
         }
         return std::span<const double>(static_cast<const double*>(buf.ptr), n_t * n_z);
     };
+
+    // Copia array 1D opcional para um vetor do metadata (kwargs FIP CL-12).
+    auto optional_field_1d = [](const std::optional<CContigArrayD>& arr,
+                                std::vector<double>& dst,
+                                const char* name) {
+        if (!arr.has_value()) return;
+        auto buf = arr->request();
+        if (buf.ndim != 1) {
+            throw std::invalid_argument(
+                std::string(name) + " deve ser um array 1D");
+        }
+        const auto n = static_cast<std::size_t>(buf.shape[0]);
+        const double* p = static_cast<const double*>(buf.ptr);
+        dst.assign(p, p + n);
+    };
+
+    namespace fpr = alakoro::frac_pressure;
+
+    m.def("detect_fip_d",
+          [](CContigArrayD pressao_mpa, CContigArrayD vazao_m3_min,
+             std::size_t min_pontos_segmento) {
+              auto p_buf = pressao_mpa.request();
+              auto q_buf = vazao_m3_min.request();
+              if (p_buf.ndim != 1 || q_buf.ndim != 1) {
+                  throw std::invalid_argument(
+                      "detect_fip_d: pressao_mpa e vazao_m3_min devem ser arrays 1D");
+              }
+              if (p_buf.shape[0] != q_buf.shape[0]) {
+                  throw std::invalid_argument(
+                      "detect_fip_d: pressao_mpa e vazao_m3_min devem ter o mesmo tamanho");
+              }
+              const auto n = static_cast<std::size_t>(p_buf.shape[0]);
+              auto fip = fpr::detect_fip<double>(
+                  std::span<const double>(static_cast<const double*>(p_buf.ptr), n),
+                  std::span<const double>(static_cast<const double*>(q_buf.ptr), n),
+                  min_pontos_segmento);
+              py::dict out;
+              out["fip_mpa"] = fip.fip_mpa;
+              out["vazao_joelho_m3_min"] = fip.vazao_joelho_m3_min;
+              out["sse_total"] = fip.sse_total;
+              out["r2_ajuste"] = fip.r2_ajuste;
+              out["confianca"] = fip.confianca;
+              return out;
+          },
+          py::arg("pressao_mpa"), py::arg("vazao_m3_min"),
+          py::arg("min_pontos_segmento") = 5,
+          "Detecta a pressão de iniciação de fratura (FIP, auditoria F-03) como o "
+          "joelho de uma quebra de inclinação da curva pressão × vazão, via ajuste "
+          "de mínimos quadrados com 2 segmentos (somas prefixo, O(n)). Retorna dict "
+          "com fip_mpa, vazao_joelho_m3_min, sse_total, r2_ajuste e confianca "
+          "(redução de SSE relativa à linha única, 0..1).");
 
     py::class_<frac::FractureMorphologyConfig>(m, "FractureMorphologyConfig",
                                                "Limiares configuráveis dos detectores morfológicos (CL-09)")
@@ -1360,11 +1424,13 @@ PYBIND11_MODULE(_alakoro_core, m) {
     py::class_<CanonicalInferenceEngine>(m, "CanonicalInferenceEngine")
         .def(py::init<>())
         .def("infer",
-             [optional_field_2d](const CanonicalInferenceEngine& engine,
+             [optional_field_2d, optional_field_1d](const CanonicalInferenceEngine& engine,
                                  CContigArrayD dts_array,
                                  std::optional<CContigArrayD> das_array,
                                  const InferenceMetadata& meta,
-                                 std::optional<CContigArrayD> strain_array) {
+                                 std::optional<CContigArrayD> strain_array,
+                                 std::optional<CContigArrayD> pressao_array,
+                                 std::optional<CContigArrayD> vazao_array) {
                  auto dts_buf = dts_array.request();
                  if (dts_buf.ndim != 2) {
                      throw std::invalid_argument("dts must be a 2D array (time, channel)");
@@ -1375,17 +1441,27 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                                   n_times * n_channels);
                  auto das_span = optional_field_2d(das_array, n_times, n_channels, "das");
                  auto strain_span = optional_field_2d(strain_array, n_times, n_channels, "strain");
-                 return engine.infer(dts_span, das_span, n_times, n_channels, meta, strain_span);
+                 // CL-12/Fase 9: entradas opcionais da FIPRule (cópia do metadata).
+                 InferenceMetadata meta_local = meta;
+                 optional_field_1d(pressao_array, meta_local.pressao_mpa, "pressao_mpa");
+                 optional_field_1d(vazao_array, meta_local.vazao_m3_min, "vazao_m3_min");
+                 return engine.infer(dts_span, das_span, n_times, n_channels, meta_local,
+                                     strain_span);
              },
              py::arg("dts"), py::arg("das") = py::none(), py::arg("metadata"),
              py::arg("strain") = py::none(),
-             "Executa as regras canônicas em DTS (e opcionalmente DAS e strain geomecânico CL-09).");
+             py::arg("pressao_mpa") = py::none(), py::arg("vazao_m3_min") = py::none(),
+             "Executa as regras canônicas em DTS (e opcionalmente DAS e strain geomecânico "
+             "CL-09). CL-12/Fase 9: pressao_mpa/vazao_m3_min (1D, mesmo tamanho) alimentam "
+             "a FIPRule; ausentes = regra silenciosa.");
 
     m.def("infer_events_d",
-          [optional_field_2d](CContigArrayD dts_array,
+          [optional_field_2d, optional_field_1d](CContigArrayD dts_array,
                               std::optional<CContigArrayD> das_array,
                               const InferenceMetadata& meta,
-                              std::optional<CContigArrayD> strain_array) {
+                              std::optional<CContigArrayD> strain_array,
+                              std::optional<CContigArrayD> pressao_array,
+                              std::optional<CContigArrayD> vazao_array) {
               CanonicalInferenceEngine engine;
               auto dts_buf = dts_array.request();
               if (dts_buf.ndim != 2) {
@@ -1397,11 +1473,18 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                                n_times * n_channels);
               auto das_span = optional_field_2d(das_array, n_times, n_channels, "das");
               auto strain_span = optional_field_2d(strain_array, n_times, n_channels, "strain");
-              return engine.infer(dts_span, das_span, n_times, n_channels, meta, strain_span);
+              // CL-12/Fase 9: entradas opcionais da FIPRule (cópia do metadata).
+              InferenceMetadata meta_local = meta;
+              optional_field_1d(pressao_array, meta_local.pressao_mpa, "pressao_mpa");
+              optional_field_1d(vazao_array, meta_local.vazao_m3_min, "vazao_m3_min");
+              return engine.infer(dts_span, das_span, n_times, n_channels, meta_local,
+                                  strain_span);
           },
           py::arg("dts"), py::arg("das") = py::none(), py::arg("metadata"),
           py::arg("strain") = py::none(),
-          "Função de conveniência: executa CanonicalInferenceEngine.infer() (strain opcional ao final).");
+          py::arg("pressao_mpa") = py::none(), py::arg("vazao_m3_min") = py::none(),
+          "Função de conveniência: executa CanonicalInferenceEngine.infer() (strain e "
+          "dados de FIP opcionais ao final).");
 
     // =============================================================================
     // MSE — Monitoramento da Saúde Estrutural (DFOS em edifícios antigos)
@@ -1763,6 +1846,7 @@ PYBIND11_MODULE(_alakoro_core, m) {
                                  "FractureMorphologyConfig",
                                  "compute_strain_rate_d",
                                  "detect_fracture_patterns_d",
+                                 "detect_fip_d",
                                  "gauge_length_deconvolve_tikhonov_d",
                                  "dts_forward_model_1d_d",
                                  "monta_operador_g_d",
