@@ -18,6 +18,11 @@ Fase 9/CL-12: kwargs opcionais `pressao_mpa`/`vazao_m3_min` alimentam a
 FIPRule (evento `fip` → `FractureInitiationPressureEvent`) e a regra
 `water_breakthrough` → `WaterBreakthroughEvent` passa a integrar os campos
 aditivos `delta_t_over_xf`/`cluster_width_m` do InferenceResult.
+
+Fase 8: kwarg opcional `geomec` (dict de parâmetros SI do propagador KGD)
+alimenta a GeomecModelRule (evento `hydraulic_fracture_growth` →
+`HydraulicFractureGrowthEvent`), com conversões de unidade Pa → MPa e
+m → mm em `_result_to_event`.
 """
 
 from datetime import datetime, timezone
@@ -58,6 +63,7 @@ from .events import (
     FractureMorphologyEvent,
     FractureInitiationPressureEvent,
     WaterBreakthroughEvent,
+    HydraulicFractureGrowthEvent,
 )
 
 # Mapeamento de códigos de evento do C++ para classes da ontologia.
@@ -66,7 +72,9 @@ from .events import (
 # discrimination) têm casa natural na FlowEvent estendida, +
 # "frac_morphology" (17ª regra, CL-09) → FractureMorphologyEvent, +
 # "fip" e "water_breakthrough" (18ª/19ª regras, CL-12/Fase 9) →
-# FractureInitiationPressureEvent e WaterBreakthroughEvent.
+# FractureInitiationPressureEvent e WaterBreakthroughEvent, +
+# "hydraulic_fracture_growth" (20ª regra, Fase 8/GeomecModelRule) →
+# HydraulicFractureGrowthEvent.
 _EVENT_CLASS_MAP = {
     "joule_thomson": JouleThomsonEvent,
     "slope_velocity": SlopeVelocityEvent,
@@ -87,6 +95,7 @@ _EVENT_CLASS_MAP = {
     "frac_morphology": FractureMorphologyEvent,
     "fip": FractureInitiationPressureEvent,
     "water_breakthrough": WaterBreakthroughEvent,
+    "hydraulic_fracture_growth": HydraulicFractureGrowthEvent,
 }
 
 
@@ -235,6 +244,18 @@ def _result_to_event(result, timestamp: Optional[datetime] = None) -> Event:
                 profundidade - largura / 2.0, profundidade + largura / 2.0)
         else:
             kwargs["cluster_depth_range_m"] = None
+    elif event_cls is HydraulicFractureGrowthEvent:
+        # Fase 8/GeomecModelRule. Evento de poço inteiro — depth_md = NaN no
+        # C++ → None. Conversões de unidade: Pa → MPa (1e-6) e m → mm (1e3).
+        kwargs["depth_md"] = _finite_or_none(result.depth_md)
+        kwargs["frac_half_length_m"] = _finite_or_none(getattr(result, "frac_half_length_m", None))
+        pressao_pa = _finite_or_none(getattr(result, "frac_net_pressure_pa", None))
+        kwargs["frac_net_pressure_mpa"] = None if pressao_pa is None else pressao_pa * 1e-6
+        largura_m = _finite_or_none(getattr(result, "frac_max_width_m", None))
+        kwargs["frac_max_width_mm"] = None if largura_m is None else largura_m * 1e3
+        # Sentinela "none" do C++ → None (ausência de tripla RDF).
+        regime_geo = getattr(result, "frac_regime", "none")
+        kwargs["regime"] = regime_geo if regime_geo not in (None, "", "none") else None
 
     return event_cls(**kwargs)
 
@@ -300,6 +321,7 @@ class InferenceEngine:
         shutin_time_s: Optional[float] = None,
         pressao_mpa: Optional[np.ndarray] = None,
         vazao_m3_min: Optional[np.ndarray] = None,
+        geomec: Optional[dict] = None,
     ) -> list[Event]:
         """
         Executa todas as regras canônicas sobre dados DTS (e opcionalmente DAS e strain).
@@ -353,25 +375,34 @@ class InferenceEngine:
         vazao_m3_min : sequence of float, optional
             Fase 9/CL-12 — série 1D de vazão de injeção [m³/min] (eixo x da
             curva P × Q). Mesmas validações de `pressao_mpa`.
+        geomec : dict, optional
+            Fase 8 — parâmetros do modelo geomecânico KGD (GeomecModelRule).
+            Dict com as chaves numéricas obrigatórias `e_pascal`, `poisson`,
+            `k1c_pam_sqrt`, `viscosidade_pa_s`, `vazao_m3_s`, `altura_m`,
+            `tempo_total_s`, `n_passos` (>= 50) e `n_x` (>= 64); opcionais
+            `regime` ("tenacidade" | "viscosidade"), `leakoff`
+            ("nenhum" | "carter") e `leakoff_m_s_sqrt`. Quando `None`
+            (padrão), a regra geomecânica é silenciosa, como antes da Fase 8.
 
         Returns
         -------
         list[Event]
             Eventos da ontologia inferidos pelas regras C++ (incluindo
             `FractureMorphologyEvent` quando `strain` é fornecido e há padrões
-            detectados, e `FractureInitiationPressureEvent` quando as séries
-            P × Q são fornecidas e o ajuste supera a confiança mínima). Flags
+            detectados, `FractureInitiationPressureEvent` quando as séries
+            P × Q são fornecidas e o ajuste supera a confiança mínima, e
+            `HydraulicFractureGrowthEvent` quando `geomec` é fornecido). Flags
             de qualidade ficam em ``self.quality_flags``
             e ``self.strain_quality_flags``.
 
         Raises
         ------
         ValueError
-            Se shapes, taxa de amostragem, espaçamento, gauge, shut-in ou as
-            séries P × Q forem inválidos.
+            Se shapes, taxa de amostragem, espaçamento, gauge, shut-in, as
+            séries P × Q ou o dict `geomec` forem inválidos.
         RuntimeError
-            Se as séries P × Q forem fornecidas mas o backend C++ for antigo
-            (sem os campos `pressao_mpa`/`vazao_m3_min`); a mensagem orienta
+            Se as séries P × Q ou o dict `geomec` forem fornecidos mas o
+            backend C++ for antigo (sem esses kwargs); a mensagem orienta
             o rebuild (`pip install -e . --no-deps`).
         """
         dts = np.asarray(dts, dtype=np.float64)
@@ -433,6 +464,9 @@ class InferenceEngine:
         # mesmo tamanho, finitas; ambas ou nenhuma).
         pressao_lista, vazao_lista = self._validar_series_p_q(pressao_mpa, vazao_m3_min)
 
+        # Fase 8 — dict de parâmetros geomecânicos do modelo KGD.
+        geomec_dict = self._validar_geomec(geomec)
+
         # CL-09 — sanitização e contagem de qualidade específicas de strain.
         self.strain_quality_flags = {"canais_invalidos": 0, "canais_mortos": 0}
         if strain is not None:
@@ -460,29 +494,29 @@ class InferenceEngine:
 
         # Sem `strain`, mantém a chamada posicional de 3 argumentos para não
         # quebrar subclasses/espias que sobrescrevem `infer(dts, das, meta)`.
-        # Fase 9/CL-12: com séries P × Q, repassa os novos kwargs; um backend
-        # C++ antigo (sem esses campos) rejeita com TypeError → orientamos o
-        # rebuild em vez de expor o erro crú do binding.
+        # Fase 9/CL-12: com séries P × Q, repassa os novos kwargs; Fase 8: com
+        # geomec, repassa o dict. Um backend C++ antigo (sem esses kwargs)
+        # rejeita com TypeError → orientamos o rebuild em vez de expor o erro
+        # crú do binding.
+        kwargs_chamada = {}
+        if strain is not None:
+            kwargs_chamada["strain"] = strain
+        if pressao_lista is not None:
+            kwargs_chamada["pressao_mpa"] = pressao_lista
+            kwargs_chamada["vazao_m3_min"] = vazao_lista
+        if geomec_dict is not None:
+            kwargs_chamada["geomec"] = geomec_dict
         try:
-            if pressao_lista is not None:
-                if strain is not None:
-                    results = self._engine.infer(
-                        dts, das, meta, strain=strain,
-                        pressao_mpa=pressao_lista, vazao_m3_min=vazao_lista)
-                else:
-                    results = self._engine.infer(
-                        dts, das, meta,
-                        pressao_mpa=pressao_lista, vazao_m3_min=vazao_lista)
-            elif strain is not None:
-                results = self._engine.infer(dts, das, meta, strain=strain)
+            if kwargs_chamada:
+                results = self._engine.infer(dts, das, meta, **kwargs_chamada)
             else:
                 results = self._engine.infer(dts, das, meta)
         except TypeError as exc:
-            if pressao_lista is None:
+            if pressao_lista is None and geomec_dict is None:
                 raise
             raise RuntimeError(
-                "o backend C++ (alakoro_core) não aceita pressao_mpa/vazao_m3_min "
-                "— o binding é de uma versão anterior à Fase 9 (CL-12). Rebuilde "
+                "o backend C++ (alakoro_core) não aceita pressao_mpa/vazao_m3_min/geomec "
+                "— o binding é de uma versão anterior à Fase 9 (CL-12)/Fase 8. Rebuilde "
                 "o núcleo com: pip install -e . --no-deps"
             ) from exc
         return [_result_to_event(r, timestamp=timestamp) for r in results]
@@ -520,6 +554,98 @@ class InferenceEngine:
                 "finitos (sem NaN/Inf, validação CL-01)"
             )
         return pressao.tolist(), vazao.tolist()
+
+    # Chaves numéricas obrigatórias do dict `geomec` (Fase 8, unidades SI).
+    _CHAVES_GEOMEC_NUMERICAS = (
+        "e_pascal", "poisson", "k1c_pam_sqrt", "viscosidade_pa_s",
+        "vazao_m3_s", "altura_m", "tempo_total_s",
+    )
+    _REGIMES_GEOMEC = {"tenacidade", "toughness", "k",
+                       "viscosidade", "viscosity", "m"}
+    _LEAKOFFS_GEOMEC = {"nenhum", "none", "off", "carter"}
+
+    @classmethod
+    def _validar_geomec(cls, geomec) -> Optional[dict]:
+        """Valida o dict `geomec` da Fase 8 (parâmetros do modelo KGD).
+
+        Obrigatórias as chaves numéricas finitas `e_pascal`, `poisson`,
+        `k1c_pam_sqrt`, `viscosidade_pa_s`, `vazao_m3_s`, `altura_m`,
+        `tempo_total_s` e os inteiros `n_passos` (>= 50) e `n_x` (>= 64);
+        opcionais `regime` ("tenacidade" | "viscosidade"), `leakoff`
+        ("nenhum" | "carter") e `leakoff_m_s_sqrt` (>= 0). Retorna ``None``
+        quando `geomec` é None; caso contrário devolve uma cópia do dict
+        (o backend C++ revalida com as guards do núcleo).
+        """
+        if geomec is None:
+            return None
+        if not isinstance(geomec, dict):
+            raise ValueError(
+                f"geomec deve ser um dict com os parâmetros do modelo KGD "
+                f"(e_pascal, poisson, k1c_pam_sqrt, viscosidade_pa_s, "
+                f"vazao_m3_s, altura_m, tempo_total_s, n_passos, n_x); "
+                f"recebido {type(geomec).__name__}"
+            )
+        faltantes = [k for k in cls._CHAVES_GEOMEC_NUMERICAS
+                     if k not in geomec]
+        for k in ("n_passos", "n_x"):
+            if k not in geomec:
+                faltantes.append(k)
+        if faltantes:
+            raise ValueError(
+                "geomec: chave(s) obrigatória(s) ausente(s): "
+                + ", ".join(sorted(faltantes))
+            )
+        for chave in cls._CHAVES_GEOMEC_NUMERICAS:
+            valor = geomec[chave]
+            if isinstance(valor, (bool, np.bool_)) or not isinstance(
+                    valor, (int, float, np.integer, np.floating)):
+                raise ValueError(
+                    f"geomec: '{chave}' deve ser um número real, "
+                    f"recebido {type(valor).__name__}"
+                )
+            if not math.isfinite(float(valor)):
+                raise ValueError(
+                    f"geomec: '{chave}' deve ser finito (sem NaN/Inf)"
+                )
+        for chave in ("n_passos", "n_x"):
+            valor = geomec[chave]
+            if isinstance(valor, (bool, np.bool_)) or not isinstance(
+                    valor, (int, np.integer)):
+                raise ValueError(
+                    f"geomec: '{chave}' deve ser um inteiro, "
+                    f"recebido {type(valor).__name__}"
+                )
+        if geomec["n_passos"] < 50:
+            raise ValueError("geomec: 'n_passos' deve ser >= 50")
+        if geomec["n_x"] < 64:
+            raise ValueError("geomec: 'n_x' deve ser >= 64")
+        if "leakoff_m_s_sqrt" in geomec:
+            valor = geomec["leakoff_m_s_sqrt"]
+            if isinstance(valor, (bool, np.bool_)) or not isinstance(
+                    valor, (int, float, np.integer, np.floating)):
+                raise ValueError(
+                    "geomec: 'leakoff_m_s_sqrt' deve ser um número real, "
+                    f"recebido {type(valor).__name__}"
+                )
+            if not math.isfinite(float(valor)) or float(valor) < 0.0:
+                raise ValueError(
+                    "geomec: 'leakoff_m_s_sqrt' deve ser finito e >= 0"
+                )
+        if "regime" in geomec:
+            regime = geomec["regime"]
+            if not isinstance(regime, str) or regime.lower() not in cls._REGIMES_GEOMEC:
+                raise ValueError(
+                    "geomec: 'regime' desconhecido "
+                    f"{regime!r} (use 'tenacidade' ou 'viscosidade')"
+                )
+        if "leakoff" in geomec:
+            leakoff = geomec["leakoff"]
+            if not isinstance(leakoff, str) or leakoff.lower() not in cls._LEAKOFFS_GEOMEC:
+                raise ValueError(
+                    "geomec: 'leakoff' desconhecido "
+                    f"{leakoff!r} (use 'nenhum' ou 'carter')"
+                )
+        return dict(geomec)
 
     @staticmethod
     def _sanitize_and_flag(dts: np.ndarray, das: Optional[np.ndarray]
@@ -720,12 +846,14 @@ def infer_events(
     shutin_time_s: Optional[float] = None,
     pressao_mpa: Optional[np.ndarray] = None,
     vazao_m3_min: Optional[np.ndarray] = None,
+    geomec: Optional[dict] = None,
 ) -> list[Event]:
     """Função helper de alto nível. Cria um InferenceEngine e executa inferência.
 
     Aceita os mesmos argumentos opcionais keyword-only de CL-09 (`strain`,
-    `gauge_length_m`, `shutin_time_s`) e de Fase 9/CL-12 (`pressao_mpa`,
-    `vazao_m3_min`) ao final, preservando chamadas antigas.
+    `gauge_length_m`, `shutin_time_s`), de Fase 9/CL-12 (`pressao_mpa`,
+    `vazao_m3_min`) e de Fase 8 (`geomec`, parâmetros do modelo KGD) ao
+    final, preservando chamadas antigas.
     """
     engine = InferenceEngine()
     return engine.infer(
@@ -746,6 +874,7 @@ def infer_events(
         shutin_time_s=shutin_time_s,
         pressao_mpa=pressao_mpa,
         vazao_m3_min=vazao_m3_min,
+        geomec=geomec,
     )
 
 

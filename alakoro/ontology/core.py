@@ -153,6 +153,9 @@ class OntologyModel:
             (ALAKORO.FractureInitiationPressureEvent,
              "Evento de Pressão de Iniciação de Fratura", "Fracture Initiation Pressure Event"),
             (ALAKORO.WaterBreakthroughEvent, "Evento de Avanço de Água", "Water Breakthrough Event"),
+            # Fase 8 — Geomecânica: crescimento de fratura hidráulica KGD:
+            (ALAKORO.HydraulicFractureGrowthEvent,
+             "Evento de Crescimento de Fratura Hidráulica", "Hydraulic Fracture Growth Event"),
         ]
         for classe, pt, en in classes_eventos:
             self.graph.add((classe, RDF.type, OWL.Class))
@@ -199,6 +202,11 @@ class OntologyModel:
             (ALAKORO.hasDeltaTOverXf, XSD.float),
             (ALAKORO.hasClusterWidthM, XSD.float),
             (ALAKORO.hasClusterDepthRangeM, XSD.float),
+            # Fase 8 — Geomecânica: fratura hidráulica KGD:
+            (ALAKORO.hasFracHalfLengthM, XSD.float),
+            (ALAKORO.hasFracNetPressureMpa, XSD.float),
+            (ALAKORO.hasFracMaxWidthMm, XSD.float),
+            (ALAKORO.hasFracRegime, XSD.string),
         ]
         for propriedade, alcance in propriedades_poco:
             self.graph.add((propriedade, RDF.type, OWL.DatatypeProperty))

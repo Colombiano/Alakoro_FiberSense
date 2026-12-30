@@ -696,3 +696,60 @@ class WaterBreakthroughEvent(Event):
             for profundidade in self.cluster_depth_range_m:
                 graph.add((self.uri, ALAKORO.hasClusterDepthRangeM,
                            Literal(profundidade, datatype=XSD.float)))
+
+
+# =============================================================================
+# Fase 8 — Geomecânica: crescimento de fratura hidráulica KGD (GeomecModelRule)
+# =============================================================================
+
+class HydraulicFractureGrowthEvent(Event):
+    """Evento de crescimento de fratura hidráulica KGD (Fase 8).
+
+    Emitido pela ``GeomecModelRule`` do motor C++20 a partir do propagador
+    lumped pseudo-3D ``geomecanica::propaga_kgd``, com os parâmetros SI
+    fornecidos via kwarg ``geomec``. O código ``event_type`` é
+    ``"hydraulic_fracture_growth"``. Evento de poço inteiro: ``depth_md`` pode
+    ser ``None`` (sem profundidade associada; padrão FIPRule). A confiança é
+    fixa em 0.7 (modelo determinístico, sem incerteza no MVP).
+
+    Campos opcionais (``None`` = não informado, nenhuma tripla RDF emitida):
+      - ``frac_half_length_m``: half-length por asa L(t_f) [m];
+      - ``frac_net_pressure_mpa``: pressão líquida de entrada p̄(t_f) [MPa]
+        (o ``InferenceResult`` C++ traz Pa; o wrapper converte Pa → MPa);
+      - ``frac_max_width_mm``: abertura máxima w_max(t_f) [mm]
+        (o ``InferenceResult`` C++ traz metros; o wrapper converte m → mm);
+      - ``regime``: regime de propagação modelado
+        (``"tenacidade"`` | ``"viscosidade"``).
+
+    Whole-well event (``depth_md`` may be ``None``). Unit conversions
+    (Pa → MPa, m → mm) happen in the ``_result_to_event`` wrapper.
+    """
+
+    _type = ALAKORO.HydraulicFractureGrowthEvent
+
+    def __init__(self, frac_half_length_m: Optional[float] = None,
+                 frac_net_pressure_mpa: Optional[float] = None,
+                 frac_max_width_mm: Optional[float] = None,
+                 regime: Optional[str] = None,
+                 **kwargs):
+        kwargs.setdefault("event_type", "hydraulic_fracture_growth")
+        kwargs.setdefault("name", "Crescimento de Fratura Hidráulica (KGD)")
+        super().__init__(**kwargs)
+        self.frac_half_length_m = frac_half_length_m
+        self.frac_net_pressure_mpa = frac_net_pressure_mpa
+        self.frac_max_width_mm = frac_max_width_mm
+        self.regime = regime
+
+    def _attach(self, graph: Graph):
+        super()._attach(graph)
+        if self.frac_half_length_m is not None:
+            graph.add((self.uri, ALAKORO.hasFracHalfLengthM,
+                       Literal(self.frac_half_length_m, datatype=XSD.float)))
+        if self.frac_net_pressure_mpa is not None:
+            graph.add((self.uri, ALAKORO.hasFracNetPressureMpa,
+                       Literal(self.frac_net_pressure_mpa, datatype=XSD.float)))
+        if self.frac_max_width_mm is not None:
+            graph.add((self.uri, ALAKORO.hasFracMaxWidthMm,
+                       Literal(self.frac_max_width_mm, datatype=XSD.float)))
+        if self.regime:
+            graph.add((self.uri, ALAKORO.hasFracRegime, Literal(self.regime)))

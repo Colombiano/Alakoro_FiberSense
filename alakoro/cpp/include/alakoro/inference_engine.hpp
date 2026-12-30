@@ -31,6 +31,11 @@
  * Fase 9 (CL-12): FIPRule (pressão de iniciação de fratura por ajuste de 2
  * segmentos de P × Q, auditoria F-03) e WaterBreakthroughRule (razão ΔT/X_f
  * do cluster térmico, auditoria F-04), ambas no alias CanonicalInferenceEngine.
+ *
+ * Fase 8 (geomecânica): GeomecModelRule — evento aditivo
+ * HydraulicFractureGrowth com o estado terminal do propagador KGD
+ * (geomecanica::propaga_kgd) a partir de `parametros_geomec`/`tem_geomec` em
+ * InferenceMetadata (kwarg opcional `geomec` no binding).
  */
 
 #pragma once
@@ -41,6 +46,7 @@
 #include "alakoro/filters.hpp"
 #include "alakoro/fft.hpp"
 #include "alakoro/fracture_morphology.hpp"
+#include "alakoro/geomecanica.hpp"
 #include "alakoro/fracture_pressure.hpp"
 #include "alakoro/time_frequency.hpp"
 #include "alakoro/validation.hpp"
@@ -109,10 +115,26 @@ struct InferenceResult {
     double delta_t_over_xf = std::numeric_limits<double>::quiet_NaN();
     /// Largura X_f do cluster térmico [m]. NaN = não aplicável.
     double cluster_width_m = std::numeric_limits<double>::quiet_NaN();
+
+    // ─── Fase 8: crescimento de fratura hidráulica KGD (campos aditivos ao final) ───
+    /// Half-length por asa da fratura modelada L(t_f) [m]. NaN = não aplicável.
+    /// Fracture half-length per wing at the final time [m]; NaN = not applicable.
+    double frac_half_length_m = std::numeric_limits<double>::quiet_NaN();
+    /// Pressão líquida de entrada modelada p̄(t_f) [Pa]. NaN = não aplicável.
+    /// Modeled net pressure at the final time [Pa]; NaN = not applicable.
+    double frac_net_pressure_pa = std::numeric_limits<double>::quiet_NaN();
+    /// Abertura máxima modelada w_max(t_f) [m]. NaN = não aplicável.
+    /// Modeled maximum fracture width [m]; NaN = not applicable.
+    double frac_max_width_m = std::numeric_limits<double>::quiet_NaN();
+    /// Regime de propagação modelado: "tenacidade" | "viscosidade"; "none" =
+    /// não aplicável (modelo geomecânico não executado).
+    /// Modeled propagation regime; "none" = not applicable.
+    std::string frac_regime = "none";
 };
 
 /**
- * @brief Os eventos canônicos do Alakoro (15 originais + CL-04 + CL-09 + CL-12/Fase 9).
+ * @brief Os eventos canônicos do Alakoro (15 originais + CL-04 + CL-09 + CL-12/Fase 9
+ *        + Fase 8 geomecânica).
  *
  * Enum class forte evita conversões implícitas acidentais e permite switch
  * estático em templates. Novos valores são sempre acrescentados ao final
@@ -138,6 +160,7 @@ enum class CanonicalEvent : std::uint8_t {
     FracMorphology,      ///< CL-09: padrões morfológicos de fraturamento
     FractureInitiationPressure,  ///< CL-12/Fase 9: FIP por ajuste de 2 segmentos (F-03)
     WaterBreakthrough,           ///< CL-12/Fase 9: ΔT/X_f do cluster térmico (F-04)
+    HydraulicFractureGrowth,     ///< Fase 8: crescimento de fratura KGD (GeomecModelRule)
 };
 
 /**
@@ -179,6 +202,15 @@ struct InferenceMetadata {
     std::vector<double> pressao_mpa;
     /// Vazão de injeção [m³/min] correspondente a `pressao_mpa` (eixo x).
     std::vector<double> vazao_m3_min;
+
+    // ─── Fase 8: parâmetros do modelo geomecânico KGD (GeomecModelRule) ───
+    /// Parâmetros do propagador KGD (geomecanica::ParametrosGeomec, unidades SI).
+    /// Válidos apenas quando `tem_geomec` é true.
+    geomecanica::ParametrosGeomec parametros_geomec;
+    /// true quando o usuário forneceu parâmetros geomecânicos via kwarg `geomec`;
+    /// false (padrão) = GeomecModelRule silenciosa, resultado idêntico ao
+    /// anterior à Fase 8.
+    bool tem_geomec = false;
 };
 
 // =============================================================================
@@ -322,6 +354,14 @@ ALAKORO_EVENT_TRAITS(WaterBreakthrough,
     "Water Breakthrough",
     "Water Breakthrough",
     "Investigar conificação de água e planejar teste de produção.");
+
+ALAKORO_EVENT_TRAITS(HydraulicFractureGrowth,
+    "hydraulic_fracture_growth",
+    "Crescimento de Fratura Hidráulica (KGD)",
+    "Hydraulic Fracture Growth (KGD)",
+    "Comparar o half-length L modelado (KGD) com a morfologia observada "
+    "(CL-09, campo strain) e ajustar o programa de injeção (vazão, volume) "
+    "conforme o regime de propagação.");
 
 #undef ALAKORO_EVENT_TRAITS
 
@@ -1443,6 +1483,90 @@ struct WaterBreakthroughRule {
 };
 
 /**
+ * @brief Regra Fase 8: crescimento de fratura hidráulica KGD (GeomecModelRule).
+ *
+ * Executa o propagador lumped pseudo-3D geomecanica::propaga_kgd<double> com
+ * os parâmetros SI de `meta.parametros_geomec` (populados pelo binding a
+ * partir do kwarg opcional `geomec`). Quando `meta.tem_geomec` é false
+ * (padrão), a regra retorna silenciosamente — o resultado é idêntico ao das
+ * chamadas anteriores à Fase 8.
+ *
+ * Emite UM evento no instante final do horizonte modelado (t_f = tempo_total_s),
+ * com o estado terminal da fratura: half-length por asa L(t_f), pressão líquida
+ * de entrada p̄(t_f), abertura máxima w_max(t_f) e o regime de propagação
+ * ("tenacidade" | "viscosidade").
+ *
+ * Evento de poço inteiro: depth_md = NaN (sem profundidade associada; padrão
+ * FIPRule). Confidence = 0.7 fixa (documentado): o modelo é determinístico
+ * (bit a bit) e não carrega incerteza no MVP, logo uma confiança calibrada não
+ * se aplica — 0.7 reflete apenas a validade de ordem de grandeza do fechamento
+ * lumped. Severity fixa "Medium".
+ *
+ * Acoplamento CL-09 (MVP): as regras executam como corrotinas independentes
+ * sem visibilidade mútua dos resultados, então não há confronto automático com
+ * os padrões morfológicos — a recomendação orienta a comparação manual do L
+ * modelado com a morfologia observada.
+ *
+ * Quirk 21: propaga_kgd lança std::invalid_argument/std::runtime_error em
+ * parâmetros inválidos; como a corrotina não pode propagar exceções
+ * (unhandled_exception → terminate), a chamada fica em try/catch interno e
+ * qualquer falha silencia a regra.
+ */
+struct GeomecModelRule {
+    /// Confiança fixa do evento (modelo determinístico, sem incerteza no MVP).
+    static constexpr double confianca_fixa = 0.7;
+
+    static ResultGenerator apply(std::span<const double>,
+                                 std::span<const double>,
+                                 std::size_t,
+                                 std::size_t,
+                                 const InferenceMetadata& meta) {
+        if (!meta.tem_geomec) co_return;
+
+        namespace gmc = alakoro::geomecanica;
+        gmc::ResultadoGeomec<double> geo;
+        try {
+            // Dispatch por regime (o template é autoritativo e valida p.regime).
+            if (meta.parametros_geomec.regime == gmc::RegimeFratura::Tenacidade) {
+                geo = gmc::propaga_kgd<double, gmc::RegimeFratura::Tenacidade>(
+                    meta.parametros_geomec);
+            } else {
+                geo = gmc::propaga_kgd<double, gmc::RegimeFratura::Viscosidade>(
+                    meta.parametros_geomec);
+            }
+        } catch (...) {
+            co_return;
+        }
+        if (geo.comprimento_m.empty() || geo.pressao_net_pa.empty() ||
+            geo.abertura_max_m.empty()) {
+            co_return;
+        }
+
+        const double l_final = geo.comprimento_m.back();
+        const double p_final = geo.pressao_net_pa.back();
+        const double w_final = geo.abertura_max_m.back();
+        const std::string regime_str =
+            meta.parametros_geomec.regime == gmc::RegimeFratura::Tenacidade
+                ? "tenacidade"
+                : "viscosidade";
+
+        auto res = make_result<CanonicalEvent::HydraulicFractureGrowth>(
+            confianca_fixa, std::numeric_limits<double>::quiet_NaN(), "Medium");
+        res.frac_half_length_m = l_final;
+        res.frac_net_pressure_pa = p_final;
+        res.frac_max_width_m = w_final;
+        res.frac_regime = regime_str;
+        res.recommendation += " L modelado=" + std::to_string(l_final) +
+            " m, p̄=" + std::to_string(p_final / 1.0e6) +
+            " MPa, w_max=" + std::to_string(w_final * 1.0e3) +
+            " mm (regime " + regime_str + ", t=" +
+            std::to_string(geo.tempos_s.back()) + " s). Comparar com a " +
+            "morfologia CL-09 e ajustar o programa de injeção.";
+        co_yield std::move(res);
+    }
+};
+
+/**
  * @brief Regra 3: Warm-Back.
  *
  * Heurística: múltiplos picos térmicos negativos (resfriamento por injeção)
@@ -2091,6 +2215,9 @@ private:
             } else if constexpr (E == CanonicalEvent::WaterBreakthrough) {
                 // CL-12/Fase 9: breakthrough usa o canal térmico DTS.
                 return WaterBreakthroughRule::apply(dts, das_conditioned, n_times, n_channels, meta);
+            } else if constexpr (E == CanonicalEvent::HydraulicFractureGrowth) {
+                // Fase 8: modelo KGD lê os parâmetros do metadata (kwarg opcional geomec).
+                return GeomecModelRule::apply(dts, das_conditioned, n_times, n_channels, meta);
             } else {
                 // Nunca deve ocorrer, mas mantém o código bem formado.
                 return ResultGenerator{nullptr};
@@ -2104,10 +2231,11 @@ private:
 };
 
 /**
- * @brief Alias conveniente para a engine com todos os 19 eventos canônicos.
+ * @brief Alias conveniente para a engine com todos os 20 eventos canônicos.
  *
  * CL-12/Fase 9: o alias ganha FractureInitiationPressure (FIPRule) e
  * WaterBreakthrough (WaterBreakthroughRule), no padrão dos CL-04/CL-09.
+ * Fase 8: ganha HydraulicFractureGrowth (GeomecModelRule, modelo KGD).
  */
 using CanonicalInferenceEngine = InferenceEngine<
     CanonicalEvent::JouleThomson,
@@ -2128,7 +2256,8 @@ using CanonicalInferenceEngine = InferenceEngine<
     CanonicalEvent::FlowDiscrimination,
     CanonicalEvent::FracMorphology,
     CanonicalEvent::FractureInitiationPressure,  ///< CL-12/Fase 9 (F-03)
-    CanonicalEvent::WaterBreakthrough            ///< CL-12/Fase 9 (F-04)
+    CanonicalEvent::WaterBreakthrough,           ///< CL-12/Fase 9 (F-04)
+    CanonicalEvent::HydraulicFractureGrowth      ///< Fase 8: modelo KGD
 >;
 
 } // namespace inference
