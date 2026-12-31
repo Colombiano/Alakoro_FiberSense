@@ -7,7 +7,7 @@
 primeiro `docs/estado_sessao_2026-12-30.md`** (quirks do ambiente e convenções)
 e este plano.
 
-**Estado atual da base:** suíte 1387 passed / 10 skipped; venv editável
+**Estado atual da base:** suíte 1487 passed / 10 skipped; venv editável
 (`pip install -e . --no-deps` — nunca mais cópia manual de `.so`); Fases 1a
 (ortofoto da malha na GUI, commit `9f131d5`), 1b (OSP modal na GUI,
 `5acbf41`), 2 (escrita georreferenciada GDAL, `89eec40`), 3 (regiões
@@ -34,7 +34,7 @@ Fase 8 (Geomecânica acoplada) .................. item 8           [G] ✅ CONCL
 Fase 9 (FIP + water breakthrough) .............. item 9           [M] ✅ CONCLUÍDA em 2026-12-30
 Fase 10 (ML híbrido físico-guidado) ............ item 10          [M/G] ✅ CONCLUÍDA em 2026-12-30
 Fase 11 (Notebooks de benchmark de campo) ...... item 11          [M] ✅ CONCLUÍDA em 2026-12-30
-Fase 12 (CI/CD com build C++) .................. item 12          [P/M]
+Fase 12 (CI/CD com build C++) .................. item 12          [P/M] ✅ CONCLUÍDA em 2026-12-30
 Fase 13 (Validação de campo) ................... item 13          [não-código, contínuo]
 Fase 14 (Interrogador próprio — open hardware) . opcional         [G, análise → protótipo]
 Fase 15 (Empacotar PDAL para Debian 13) ........ opcional         [M/G]
@@ -459,11 +459,30 @@ dados reais ainda, padronizando os casos para quando os dados chegarem.
   sem deps novas (nbclient/nbformat/matplotlib já no venv).
 - Suíte: 1474/10 → **1487 passed / 10 skipped**. README atualizado.
 
-## Fase 12 — CI/CD com build C++ (P/M)
+## Fase 12 — CI/CD com build C++ (P/M) — ✅ CONCLUÍDA em 2026-12-30
 
 GitHub Actions: job que compila o núcleo C++ (CMake) e roda a suíte completa
 (ubuntu-latest, Python 3.13), bloqueando merge com teste vermelho. Até hoje o
 build C++ é só local — a suíte roda com o `.so` do venv editável.
+
+**Entregue:**
+- **Diagnóstico real:** o CI estava TODO VERMELHO (5+ runs falhos desde
+  2026-12-28) — não era o build C++ (que passava), e sim o
+  `import alakoro.gui` do step de validação quebrado por `libEGL.so.1`
+  ausente no runner Ubuntu. Corrigido com as libs de runtime Qt
+  (libegl1, libgl1, libxkbcommon0, libdbus-1-3, libfontconfig1,
+  libxcb-cursor0) no job de teste.
+- **Job `cpp` novo:** build CMake standalone do núcleo (`cmake -S
+  alakoro/cpp -G Ninja` + pybind11 do pip, fora do scikit-build-core) com
+  verificação do `.so` — validado localmente com os comandos exatos.
+- **Matrix Python 3.9–3.13** (3.13 era a lacuna; venv local é 3.13) e
+  cobertura/Codecov migrados para 3.13.
+- **Job lint ao verde:** commit de style dedicado (black 25.1.0 nos 155
+  arquivos fora de conformidade + 245 violações flake8 corrigidas) —
+  estava vermelho por F401s/E741s pré-existentes.
+- **Gating:** job `build` (pacote) passa a exigir `test` E `cpp`; push em
+  main/PR dispara tudo. Proteção de branch (require status checks) fica
+  como configuração do repositório, a aplicar no GitHub.
 
 ## Fase 13 — Validação de campo (contínuo, não-código)
 

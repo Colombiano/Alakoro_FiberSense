@@ -9,7 +9,7 @@ registra o que está pronto, o estado do ambiente e as frentes pendentes.
 
 ## 0. Ponto de parada — fim da sessão de 2026-12-30
 
-**Balanço do dia:** **Fases 7, 9, 8, 10 e 11 CONCLUÍDAS.** Fase 7:
+**Balanço do dia:** **Fases 7, 9, 8, 10, 11 e 12 CONCLUÍDAS.** Fase 7:
 inversão térmica DTS (43 testes). Fase 9: FIP + water breakthrough (46).
 Fase 8: geomecânica KGD lumped (45). Fase 10: ML híbrido físico-guidado —
 `alakoro::ml_physics`, `GuardaFisica`, métricas de falsos positivos (42;

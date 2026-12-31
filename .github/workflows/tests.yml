@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.9', '3.10', '3.11', '3.12']
+        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13']
 
     env:
       QT_QPA_PLATFORM: offscreen
@@ -45,6 +45,9 @@ jobs:
             ${{ runner.os }}-pip-
 
       # ─── Dependencias do sistema ───
+      # build-/cmake/ninja/protobuf: build C++20; libs Qt (libegl1/libgl1/
+      # libxkbcommon0/libdbus/libfontconfig/libxcb-cursor): runtime do PySide6
+      # para importar a GUI e rodar os testes offscreen (QT_QPA_PLATFORM).
       - name: 🔧 Instalar dependencias de sistema
         run: |
           sudo apt-get update
@@ -53,7 +56,13 @@ jobs:
             cmake \
             ninja-build \
             protobuf-compiler \
-            libprotobuf-dev
+            libprotobuf-dev \
+            libegl1 \
+            libgl1 \
+            libxkbcommon0 \
+            libdbus-1-3 \
+            libfontconfig1 \
+            libxcb-cursor0
 
       # ─── Instalar dependencias Python ───
       - name: 📦 Instalar dependencias Python
@@ -81,14 +90,14 @@ jobs:
 
       # ─── Cobertura de codigo ───
       - name: 📊 Gerar cobertura
-        if: matrix.python-version == '3.11'
+        if: matrix.python-version == '3.13'
         run: |
           pip install pytest-cov
           pytest tests/ --cov=alakoro --cov-report=xml --cov-report=term
 
       # ─── Upload cobertura ───
       - name: ⬆️  Enviar cobertura para Codecov
-        if: matrix.python-version == '3.11'
+        if: matrix.python-version == '3.13'
         uses: codecov/codecov-action@v4
         with:
           files: ./coverage.xml
@@ -115,10 +124,54 @@ jobs:
       - name: 🎨 Verificar formatacao (black)
         run: black --check alakoro/ tests/
 
+  cpp:
+    name: 🔨 Build C++ standalone (CMake)
+    runs-on: ubuntu-latest
+    steps:
+      # ─── Checkout ───
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      # ─── Setup Python (pybind11 via pip) ───
+      - name: 🐍 Configurar Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # ─── Dependencias de sistema ───
+      - name: 🔧 Instalar dependencias de sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            ninja-build
+
+      # ─── pybind11 (find_package CONFIG) ───
+      - name: 📦 Instalar pybind11
+        run: |
+          python -m pip install --upgrade pip
+          pip install pybind11
+
+      # ─── Configure + build do nucleo C++20 ───
+      # Build standalone (fora do scikit-build-core): garante que
+      # alakoro/cpp compila sozinho com -Wall -Wextra -Wpedantic.
+      - name: 🔨 CMake configure e build
+        run: |
+          cmake -S alakoro/cpp -B /tmp/build-cpp -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
+          cmake --build /tmp/build-cpp --parallel
+
+      # ─── Verificar artefato ───
+      - name: ✅ Verificar extensao compilada
+        run: |
+          ls -la /tmp/build-cpp/_alakoro_core*.so
+
   build:
     name: 📦 Build do pacote / Package build
     runs-on: ubuntu-latest
-    needs: test
+    needs: [test, cpp]
     steps:
       # ─── Checkout ───
       - name: 📥 Checkout
