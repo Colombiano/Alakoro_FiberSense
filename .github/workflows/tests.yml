@@ -20,11 +20,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { python-version: '3.9', os: ubuntu-22.04 }
-          - { python-version: '3.10', os: ubuntu-22.04 }
-          - { python-version: '3.11', os: ubuntu-latest }
-          - { python-version: '3.12', os: ubuntu-latest }
-          - { python-version: '3.13', os: ubuntu-latest }
+          # 3.9/3.10 não têm imagem no ubuntu-latest (26.04) — rodam no 22.04.
+          # Nesse OS o libprotobuf-dev é velho demais para o .pb.h pré-gerado
+          # (compilado com protoc >= 4.x), então o build C++ roda sem Protobuf
+          # (os testes protobuf pulam por guard, como no venv local).
+          - { python-version: '3.9', os: ubuntu-22.04, protobuf: 'OFF' }
+          - { python-version: '3.10', os: ubuntu-22.04, protobuf: 'OFF' }
+          - { python-version: '3.11', os: ubuntu-latest, protobuf: 'ON' }
+          - { python-version: '3.12', os: ubuntu-latest, protobuf: 'ON' }
+          - { python-version: '3.13', os: ubuntu-latest, protobuf: 'ON' }
 
     env:
       QT_QPA_PLATFORM: offscreen
@@ -80,7 +84,7 @@ jobs:
       - name: 🔨 Build e instalacao editable (inclui C++20 + Protobuf)
         run: |
           pip install -e . --no-build-isolation \
-            --config-settings=cmake.define.ALAKORO_WITH_PROTOBUF=ON
+            --config-settings=cmake.define.ALAKORO_WITH_PROTOBUF=${{ matrix.protobuf }}
 
       # ─── Validar importacao ───
       - name: ✅ Validar importacao dos modulos
