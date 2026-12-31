@@ -21,7 +21,7 @@ fallback and a backend-independent standardized dict.
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import numpy as np
 
@@ -34,15 +34,13 @@ except ImportError:  # pragma: no cover - extensão C++ opcional
     _CPP_FISICA_DISPONIVEL = False
 
 # Nomes estáveis das restrições (mesma ordem do enum C++ RestricaoViolada).
-_NOMES_RESTRICOES = ("VelocidadeSom", "VelocidadePlausivel",
-                     "GradienteTermico", "ContrasteLocal")
+_NOMES_RESTRICOES = ("VelocidadeSom", "VelocidadePlausivel", "GradienteTermico", "ContrasteLocal")
 
 _EPS_STD = 1e-12
 _CORR_MIN = 1e-6
 
 
-def _valida_entrada(dados: np.ndarray, dt_s: float, dz_m: float,
-                    loc_t: int, loc_z: int, lim: Dict) -> np.ndarray:
+def _valida_entrada(dados: np.ndarray, dt_s: float, dz_m: float, loc_t: int, loc_z: int, lim: Dict) -> np.ndarray:
     """Validações CL-01 (PT): dados 2D finitos, passos positivos e loc no domínio."""
     arr = np.asarray(dados, dtype=np.float64)
     if arr.ndim != 2:
@@ -64,25 +62,25 @@ def _valida_entrada(dados: np.ndarray, dt_s: float, dz_m: float,
         raise ValueError(f"loc_z {loc_z} fora do domínio [0, {n_z})")
     if int(lim["janela_canais"]) < 2:
         raise ValueError("janela_canais deve ser >= 2 canais")
-    for chave in ("velocidade_som_fibra_m_s", "velocidade_plausivel_max_m_s",
-                  "gradiente_termico_min_cpm", "gradiente_termico_max_cpm",
-                  "contraste_sigma_minimo"):
+    for chave in (
+        "velocidade_som_fibra_m_s",
+        "velocidade_plausivel_max_m_s",
+        "gradiente_termico_min_cpm",
+        "gradiente_termico_max_cpm",
+        "contraste_sigma_minimo",
+    ):
         if not np.isfinite(lim[chave]) or lim[chave] < 0.0:
             raise ValueError(f"{chave} deve ser finito e não negativo, got {lim[chave]}")
     if not lim["velocidade_som_fibra_m_s"] > lim["velocidade_plausivel_max_m_s"] > 0.0:
-        raise ValueError(
-            "velocidade_som_fibra_m_s deve ser maior que velocidade_plausivel_max_m_s > 0"
-        )
+        raise ValueError("velocidade_som_fibra_m_s deve ser maior que velocidade_plausivel_max_m_s > 0")
     if not 0.0 < lim["gradiente_termico_min_cpm"] < lim["gradiente_termico_max_cpm"]:
-        raise ValueError(
-            "gradiente_termico_min_cpm deve estar em (0, gradiente_termico_max_cpm)"
-        )
+        raise ValueError("gradiente_termico_min_cpm deve estar em (0, gradiente_termico_max_cpm)")
     return arr
 
 
-def _avalia_numpy(dados: np.ndarray, dt_s: float, dz_m: float,
-                  loc_t: int, loc_z: int, e_termica: bool,
-                  lim: Dict) -> Dict:
+def _avalia_numpy(
+    dados: np.ndarray, dt_s: float, dz_m: float, loc_t: int, loc_z: int, e_termica: bool, lim: Dict
+) -> Dict:
     """
     Fallback NumPy espelhado do gate C++ (mesmas medidas, NaN e violações).
 
@@ -116,8 +114,8 @@ def _avalia_numpy(dados: np.ndarray, dt_s: float, dz_m: float,
     w_t = min(janela, n_t // 4)
     t0 = loc_t - w_t if loc_t >= w_t else 0
     t1 = min(n_t - 1, loc_t + w_t)
-    a = dados[t0:t1 + 1, z_a] - dados[t0:t1 + 1, z_a].mean()
-    b = dados[t0:t1 + 1, z_b] - dados[t0:t1 + 1, z_b].mean()
+    a = dados[t0 : t1 + 1, z_a] - dados[t0 : t1 + 1, z_a].mean()  # noqa: E203
+    b = dados[t0 : t1 + 1, z_b] - dados[t0 : t1 + 1, z_b].mean()  # noqa: E203
     sa, sb = float(np.sqrt((a * a).sum())), float(np.sqrt((b * b).sum()))
     if sa > _EPS_STD and sb > _EPS_STD:
         L = t1 - t0 + 1
@@ -126,7 +124,7 @@ def _avalia_numpy(dados: np.ndarray, dt_s: float, dz_m: float,
         for lag in range(-(L - 1), L):
             lap = L - abs(lag)
             i_lo = max(0, -lag)
-            soma = float((a[i_lo:i_lo + lap] * b[i_lo + lag:i_lo + lag + lap]).sum())
+            soma = float((a[i_lo : i_lo + lap] * b[i_lo + lag : i_lo + lag + lap]).sum())  # noqa: E203
             corr = soma / norm
             if corr > melhor_corr:
                 melhor_corr, melhor_lag = corr, lag
@@ -135,13 +133,17 @@ def _avalia_numpy(dados: np.ndarray, dt_s: float, dz_m: float,
             velocidade = (1.0 if melhor_lag > 0 else -1.0) * dz_m / (dt_s * abs(melhor_lag))
             modulo = abs(velocidade)
             if modulo > lim["velocidade_som_fibra_m_s"]:
-                registra("VelocidadeSom",
-                         f"velocidade aparente {modulo} m/s excede o som na fibra "
-                         f"({lim['velocidade_som_fibra_m_s']} m/s)")
+                registra(
+                    "VelocidadeSom",
+                    f"velocidade aparente {modulo} m/s excede o som na fibra "
+                    f"({lim['velocidade_som_fibra_m_s']} m/s)",
+                )
             elif modulo > lim["velocidade_plausivel_max_m_s"]:
-                registra("VelocidadePlausivel",
-                         f"velocidade aparente {modulo} m/s acima do plausível para "
-                         f"eventos de poço ({lim['velocidade_plausivel_max_m_s']} m/s)")
+                registra(
+                    "VelocidadePlausivel",
+                    f"velocidade aparente {modulo} m/s acima do plausível para "
+                    f"eventos de poço ({lim['velocidade_plausivel_max_m_s']} m/s)",
+                )
 
     # ─── Janela espacial comum (gradiente e contraste) ───
     z_lo = loc_z - janela if loc_z >= janela else 0
@@ -155,16 +157,20 @@ def _avalia_numpy(dados: np.ndarray, dt_s: float, dz_m: float,
                 soma += (dados[loc_t, z + 1] - dados[loc_t, z - 1]) / (2.0 * dz_m)
                 cnt += 1
         gradiente = soma / cnt if cnt > 0 else np.nan
-        if (not np.isfinite(gradiente)
-                or abs(gradiente) < lim["gradiente_termico_min_cpm"]
-                or abs(gradiente) > lim["gradiente_termico_max_cpm"]):
-            registra("GradienteTermico",
-                     f"gradiente térmico local {gradiente} °C/m fora da faixa "
-                     f"geotérmica plausível [{lim['gradiente_termico_min_cpm']}, "
-                     f"{lim['gradiente_termico_max_cpm']}] °C/m")
+        if (
+            not np.isfinite(gradiente)
+            or abs(gradiente) < lim["gradiente_termico_min_cpm"]
+            or abs(gradiente) > lim["gradiente_termico_max_cpm"]
+        ):
+            registra(
+                "GradienteTermico",
+                f"gradiente térmico local {gradiente} °C/m fora da faixa "
+                f"geotérmica plausível [{lim['gradiente_termico_min_cpm']}, "
+                f"{lim['gradiente_termico_max_cpm']}] °C/m",
+            )
 
     # ─── 3. Contraste local (sempre) ───
-    janela_vals = dados[loc_t, z_lo:z_hi + 1]
+    janela_vals = dados[loc_t, z_lo : z_hi + 1]  # noqa: E203
     idx_pico = int(np.argmax(np.abs(janela_vals)))
     pico = float(np.abs(janela_vals[idx_pico]))
     fundo = np.delete(janela_vals, idx_pico)
@@ -177,9 +183,11 @@ def _avalia_numpy(dados: np.ndarray, dt_s: float, dz_m: float,
     else:
         contraste = 0.0  # janela uniformemente nula: sem evidência
     if np.isfinite(contraste) and contraste < lim["contraste_sigma_minimo"]:
-        registra("ContrasteLocal",
-                 f"contraste local {contraste} σ abaixo do mínimo "
-                 f"{lim['contraste_sigma_minimo']} σ (evento sem evidência local)")
+        registra(
+            "ContrasteLocal",
+            f"contraste local {contraste} σ abaixo do mínimo "
+            f"{lim['contraste_sigma_minimo']} σ (evento sem evidência local)",
+        )
 
     return {
         "aprovada": len(violacoes) == 0,
@@ -225,12 +233,12 @@ class GuardaFisica:
         da correlação [amostra/canal].
     """
 
-    velocidade_som_fibra_m_s: float = 5000.0       # m/s (rejeição absoluta)
-    velocidade_plausivel_max_m_s: float = 1500.0   # m/s (limite plausível de poço)
-    gradiente_termico_min_cpm: float = 0.015       # °C/m (faixa geotérmica)
-    gradiente_termico_max_cpm: float = 0.045       # °C/m (faixa geotérmica)
-    contraste_sigma_minimo: float = 2.0            # σ robustos (pico vs MAD)
-    janela_canais: int = 10                        # canais (≥ 2)
+    velocidade_som_fibra_m_s: float = 5000.0  # m/s (rejeição absoluta)
+    velocidade_plausivel_max_m_s: float = 1500.0  # m/s (limite plausível de poço)
+    gradiente_termico_min_cpm: float = 0.015  # °C/m (faixa geotérmica)
+    gradiente_termico_max_cpm: float = 0.045  # °C/m (faixa geotérmica)
+    contraste_sigma_minimo: float = 2.0  # σ robustos (pico vs MAD)
+    janela_canais: int = 10  # canais (≥ 2)
 
     def _limiares(self) -> Dict:
         """Monta o dict de limiares a partir dos atributos (instância vence classe)."""
@@ -243,8 +251,7 @@ class GuardaFisica:
             "janela_canais": int(self.janela_canais),
         }
 
-    def avalia(self, predicao: Dict, dados: np.ndarray, dt_s: float,
-               dz_m: float, e_termica: bool = False) -> Dict:
+    def avalia(self, predicao: Dict, dados: np.ndarray, dt_s: float, dz_m: float, e_termica: bool = False) -> Dict:
         """Avalia uma predição contra o patch onde foi detectada.
 
         Extrai `(loc_t, loc_z)` de `predicao["location"]` (índices de amostra
@@ -293,20 +300,27 @@ class GuardaFisica:
             )
         loc_t, loc_z = predicao["location"]
         lim = self._limiares()
-        arr = _valida_entrada(dados, float(dt_s), float(dz_m),
-                              int(loc_t), int(loc_z), lim)
+        arr = _valida_entrada(dados, float(dt_s), float(dz_m), int(loc_t), int(loc_z), lim)
 
         if _CPP_FISICA_DISPONIVEL:
-            out = dict(_cpp_avalia(np.ascontiguousarray(arr, dtype=np.float64),
-                                   float(dt_s), float(dz_m),
-                                   int(loc_t), int(loc_z), bool(e_termica), lim))
+            out = dict(
+                _cpp_avalia(
+                    np.ascontiguousarray(arr, dtype=np.float64),
+                    float(dt_s),
+                    float(dz_m),
+                    int(loc_t),
+                    int(loc_z),
+                    bool(e_termica),
+                    lim,
+                )
+            )
             out["backend"] = "cpp"
             return out
-        return _avalia_numpy(arr, float(dt_s), float(dz_m),
-                             int(loc_t), int(loc_z), bool(e_termica), lim)
+        return _avalia_numpy(arr, float(dt_s), float(dz_m), int(loc_t), int(loc_z), bool(e_termica), lim)
 
-    def filtrar(self, predicoes: List[Dict], dados: np.ndarray, dt_s: float,
-                dz_m: float, e_termica: bool = False) -> Dict:
+    def filtrar(
+        self, predicoes: List[Dict], dados: np.ndarray, dt_s: float, dz_m: float, e_termica: bool = False
+    ) -> Dict:
         """Separa predições de evento em aceitas/rejeitadas pela física.
 
         Aplica `avalia` em cada predição com `predicao["event"] == True` (as

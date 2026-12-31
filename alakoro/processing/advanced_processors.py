@@ -225,9 +225,7 @@ def _proc(name: str, modality: str):
         raise ValueError(f"Modalidade desconhecida: {modality}")
     proc = _PROCESSOR_MAP[modality].get(name)
     if proc is None:
-        raise NotImplementedError(
-            f"Processador '{name}' não disponível para modalidade '{modality}'"
-        )
+        raise NotImplementedError(f"Processador '{name}' não disponível para modalidade '{modality}'")
     return proc
 
 
@@ -311,12 +309,15 @@ def _patch_from_array(obj: SensingData, patch: AlakoroPatch) -> AlakoroPatch:
 # Filtros Butterworth
 # ──────────────────────────────────────────────────────────────────────────────
 
-def butterworth_lowpass(patch: AlakoroPatch,
-                        sample_rate_hz: float,
-                        cutoff_hz: float,
-                        *,
-                        nan_policy: str = "raise",
-                        return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+
+def butterworth_lowpass(
+    patch: AlakoroPatch,
+    sample_rate_hz: float,
+    cutoff_hz: float,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Aplica filtro passa-baixa Butterworth de 2ª ordem.
 
     ``nan_policy``: ``"raise"`` (padrão), ``"interpolate"``, ``"zero"`` ou ``"preserve"``.
@@ -327,25 +328,29 @@ def butterworth_lowpass(patch: AlakoroPatch,
     return _finalize_patch(_sensingdata_to_array(data), patch, flags, nan_policy, return_quality)
 
 
-def butterworth_highpass(patch: AlakoroPatch,
-                         sample_rate_hz: float,
-                         cutoff_hz: float,
-                         *,
-                         nan_policy: str = "raise",
-                         return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def butterworth_highpass(
+    patch: AlakoroPatch,
+    sample_rate_hz: float,
+    cutoff_hz: float,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Aplica filtro passa-alta Butterworth de 2ª ordem (ver ``butterworth_lowpass``)."""
     data, flags = _prepare_input(patch, nan_policy)
     _proc("butterworth_highpass", patch.modality)(data, sample_rate_hz, cutoff_hz)
     return _finalize_patch(_sensingdata_to_array(data), patch, flags, nan_policy, return_quality)
 
 
-def butterworth_bandpass(patch: AlakoroPatch,
-                         sample_rate_hz: float,
-                         low_hz: float,
-                         high_hz: float,
-                         *,
-                         nan_policy: str = "raise",
-                         return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def butterworth_bandpass(
+    patch: AlakoroPatch,
+    sample_rate_hz: float,
+    low_hz: float,
+    high_hz: float,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Aplica filtro passa-faixa Butterworth de 2ª ordem (ver ``butterworth_lowpass``)."""
     data, flags = _prepare_input(patch, nan_policy)
     _proc("butterworth_bandpass", patch.modality)(data, sample_rate_hz, low_hz, high_hz)
@@ -356,10 +361,10 @@ def butterworth_bandpass(patch: AlakoroPatch,
 # FFT / Espectro
 # ──────────────────────────────────────────────────────────────────────────────
 
-def magnitude_spectrum(patch: AlakoroPatch,
-                       *,
-                       nan_policy: str = "raise",
-                       return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+
+def magnitude_spectrum(
+    patch: AlakoroPatch, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula magnitude do espectro por canal.
 
@@ -370,11 +375,9 @@ def magnitude_spectrum(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def psd(patch: AlakoroPatch,
-        sample_rate_hz: float,
-        *,
-        nan_policy: str = "raise",
-        return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+def psd(
+    patch: AlakoroPatch, sample_rate_hz: float, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula densidade espectral de potência por canal.
 
@@ -389,13 +392,16 @@ def psd(patch: AlakoroPatch,
 # Wavelet
 # ──────────────────────────────────────────────────────────────────────────────
 
-def cwt(patch: AlakoroPatch,
-        scales: List[float],
-        sample_rate_hz: float,
-        wavelet: str = "morlet",
-        *,
-        nan_policy: str = "raise",
-        return_quality: bool = False) -> Union[List[np.ndarray], Tuple[List[np.ndarray], Dict[str, Any]]]:
+
+def cwt(
+    patch: AlakoroPatch,
+    scales: List[float],
+    sample_rate_hz: float,
+    wavelet: str = "morlet",
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[List[np.ndarray], Tuple[List[np.ndarray], Dict[str, Any]]]:
     """
     Calcula CWT para cada canal.
 
@@ -410,12 +416,10 @@ def cwt(patch: AlakoroPatch,
 # Detecção de eventos
 # ──────────────────────────────────────────────────────────────────────────────
 
-def sta_lta(patch: AlakoroPatch,
-            n_sta: int,
-            n_lta: int,
-            *,
-            nan_policy: str = "raise",
-            return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+
+def sta_lta(
+    patch: AlakoroPatch, n_sta: int, n_lta: int, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula razão STA/LTA para cada canal.
 
@@ -426,10 +430,9 @@ def sta_lta(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def hilbert_envelope(patch: AlakoroPatch,
-                     *,
-                     nan_policy: str = "raise",
-                     return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+def hilbert_envelope(
+    patch: AlakoroPatch, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula a envoltória de Hilbert para cada canal.
 
@@ -440,10 +443,9 @@ def hilbert_envelope(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def teager_kaiser(patch: AlakoroPatch,
-                  *,
-                  nan_policy: str = "raise",
-                  return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+def teager_kaiser(
+    patch: AlakoroPatch, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula o operador de energia de Teager-Kaiser para cada canal.
 
@@ -458,71 +460,64 @@ def teager_kaiser(patch: AlakoroPatch,
 # Denoising
 # ──────────────────────────────────────────────────────────────────────────────
 
-def median_filter_1d(patch: AlakoroPatch,
-                     window_size: int,
-                     *,
-                     nan_policy: str = "raise",
-                     return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+
+def median_filter_1d(
+    patch: AlakoroPatch, window_size: int, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Aplica filtro de mediana 1D por canal (ver ``butterworth_lowpass``)."""
     data, flags = _prepare_input(patch, nan_policy)
     filtered = _proc("median_filter_1d", patch.modality)(data, window_size)
-    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
-                           patch, flags, nan_policy, return_quality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels), patch, flags, nan_policy, return_quality)
 
 
-def median_filter_2d(patch: AlakoroPatch,
-                     window_t: int,
-                     window_c: int,
-                     *,
-                     nan_policy: str = "raise",
-                     return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def median_filter_2d(
+    patch: AlakoroPatch, window_t: int, window_c: int, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Aplica filtro de mediana 2D (tempo x canais) (ver ``butterworth_lowpass``)."""
     data, flags = _prepare_input(patch, nan_policy)
     filtered = _proc("median_filter_2d", patch.modality)(data, window_t, window_c)
-    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
-                           patch, flags, nan_policy, return_quality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels), patch, flags, nan_policy, return_quality)
 
 
-def svd_denoise(patch: AlakoroPatch,
-                n_components: int,
-                *,
-                nan_policy: str = "raise",
-                return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def svd_denoise(
+    patch: AlakoroPatch, n_components: int, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Denoising por SVD/PCA mantendo n_components componentes principais."""
     data, flags = _prepare_input(patch, nan_policy)
     denoised = _proc("svd_denoise", patch.modality)(data, n_components)
-    return _finalize_patch(denoised.reshape(data.n_times, data.n_channels),
-                           patch, flags, nan_policy, return_quality)
+    return _finalize_patch(denoised.reshape(data.n_times, data.n_channels), patch, flags, nan_policy, return_quality)
 
 
-def wavelet_denoise(patch: AlakoroPatch,
-                    scales: List[float],
-                    sample_rate_hz: float,
-                    threshold: float,
-                    rule: str = "soft",
-                    *,
-                    nan_policy: str = "raise",
-                    return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def wavelet_denoise(
+    patch: AlakoroPatch,
+    scales: List[float],
+    sample_rate_hz: float,
+    threshold: float,
+    rule: str = "soft",
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Denoising por thresholding de coeficientes wavelet (Morlet)."""
     data, flags = _prepare_input(patch, nan_policy)
-    denoised = _proc("wavelet_denoise", patch.modality)(
-        data, scales, sample_rate_hz, threshold, rule
-    )
-    return _finalize_patch(denoised.reshape(data.n_times, data.n_channels),
-                           patch, flags, nan_policy, return_quality)
+    denoised = _proc("wavelet_denoise", patch.modality)(data, scales, sample_rate_hz, threshold, rule)
+    return _finalize_patch(denoised.reshape(data.n_times, data.n_channels), patch, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Tempo-frequência
 # ──────────────────────────────────────────────────────────────────────────────
 
-def spectrogram(patch: AlakoroPatch,
-                window_size: int,
-                hop_size: int,
-                n_fft: int,
-                *,
-                nan_policy: str = "raise",
-                return_quality: bool = False) -> Union[List[np.ndarray], Tuple[List[np.ndarray], Dict[str, Any]]]:
+
+def spectrogram(
+    patch: AlakoroPatch,
+    window_size: int,
+    hop_size: int,
+    n_fft: int,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[List[np.ndarray], Tuple[List[np.ndarray], Dict[str, Any]]]:
     """
     Calcula o espectrograma para cada canal.
 
@@ -533,11 +528,9 @@ def spectrogram(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def cross_correlation_channels(patch: AlakoroPatch,
-                               max_lag: int,
-                               *,
-                               nan_policy: str = "raise",
-                               return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+def cross_correlation_channels(
+    patch: AlakoroPatch, max_lag: int, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula correlação cruzada entre canais adjacentes.
 
@@ -548,13 +541,15 @@ def cross_correlation_channels(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def coherence_channels(patch: AlakoroPatch,
-                       window_size: int,
-                       hop_size: int,
-                       n_fft: int,
-                       *,
-                       nan_policy: str = "raise",
-                       return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+def coherence_channels(
+    patch: AlakoroPatch,
+    window_size: int,
+    hop_size: int,
+    n_fft: int,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula magnitude squared coherence entre canais adjacentes.
 
@@ -569,15 +564,18 @@ def coherence_channels(patch: AlakoroPatch,
 # Adaptativos
 # ──────────────────────────────────────────────────────────────────────────────
 
-def gauge_length_compensation(patch: AlakoroPatch,
-                              gauge_length_m: Optional[float] = None,
-                              channel_spacing_m: Optional[float] = None,
-                              regularization: float = 0.3,
-                              method: str = "tikhonov",
-                              diff_order: int = 1,
-                              *,
-                              nan_policy: str = "preserve",
-                              return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+
+def gauge_length_compensation(
+    patch: AlakoroPatch,
+    gauge_length_m: Optional[float] = None,
+    channel_spacing_m: Optional[float] = None,
+    regularization: float = 0.3,
+    method: str = "tikhonov",
+    diff_order: int = 1,
+    *,
+    nan_policy: str = "preserve",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Deconvolução espacial do filtro passa-baixa de gauge length (CL-10).
 
     O gauge length L_G do interrogador DAS atua como uma média móvel espacial
@@ -663,14 +661,14 @@ class GaugeLengthCompensator:
     diff_order: int = 1
     method: str = "tikhonov"
 
-    def __init__(self, regularization: float = 0.3, diff_order: int = 1,
-                 method: str = "tikhonov"):
+    def __init__(self, regularization: float = 0.3, diff_order: int = 1, method: str = "tikhonov"):
         self.regularization = float(regularization)
         self.diff_order = int(diff_order)
         self.method = str(method)
 
-    def apply(self, patch: AlakoroPatch, gauge_length_m: Optional[float] = None,
-              channel_spacing_m: Optional[float] = None) -> AlakoroPatch:
+    def apply(
+        self, patch: AlakoroPatch, gauge_length_m: Optional[float] = None, channel_spacing_m: Optional[float] = None
+    ) -> AlakoroPatch:
         """Aplica a compensação configurada preservando coordenadas e metadados."""
         return gauge_length_compensation(
             patch,
@@ -682,17 +680,19 @@ class GaugeLengthCompensator:
         )
 
 
-def fk_filter(patch: AlakoroPatch,
-              v_min: float,
-              v_max: float = float("inf"),
-              sampling_rate_hz: Optional[float] = None,
-              channel_spacing_m: Optional[float] = None,
-              direction: str = "both",
-              velocity_taper_ms: float = 50.0,
-              edge_taper: bool = True,
-              *,
-              nan_policy: str = "preserve",
-              return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def fk_filter(
+    patch: AlakoroPatch,
+    v_min: float,
+    v_max: float = float("inf"),
+    sampling_rate_hz: Optional[float] = None,
+    channel_spacing_m: Optional[float] = None,
+    direction: str = "both",
+    velocity_taper_ms: float = 50.0,
+    edge_taper: bool = True,
+    *,
+    nan_policy: str = "preserve",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Filtro 2D f-k / dip-velocity para remoção de ruído coerente de baixa velocidade.
 
     Aplica FFT 2D no painel `(tempo, canal)` em C++20 e preserva apenas a banda de
@@ -731,23 +731,31 @@ def fk_filter(patch: AlakoroPatch,
     return _finalize_patch(filtrado, patch, flags, nan_policy, return_quality)
 
 
-def dip_velocity_filter(patch: AlakoroPatch,
-                        v_min: float,
-                        v_max: float = float("inf"),
-                        sampling_rate_hz: Optional[float] = None,
-                        channel_spacing_m: Optional[float] = None,
-                        direction: str = "both",
-                        velocity_taper_ms: float = 50.0,
-                        edge_taper: bool = True,
-                        *,
-                        nan_policy: str = "preserve",
-                        return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def dip_velocity_filter(
+    patch: AlakoroPatch,
+    v_min: float,
+    v_max: float = float("inf"),
+    sampling_rate_hz: Optional[float] = None,
+    channel_spacing_m: Optional[float] = None,
+    direction: str = "both",
+    velocity_taper_ms: float = 50.0,
+    edge_taper: bool = True,
+    *,
+    nan_policy: str = "preserve",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """Alias de :func:`fk_filter` (filtro 2D de velocidade aparente / dip-velocity)."""
     return fk_filter(
-        patch, v_min=v_min, v_max=v_max, sampling_rate_hz=sampling_rate_hz,
-        channel_spacing_m=channel_spacing_m, direction=direction,
-        velocity_taper_ms=velocity_taper_ms, edge_taper=edge_taper,
-        nan_policy=nan_policy, return_quality=return_quality,
+        patch,
+        v_min=v_min,
+        v_max=v_max,
+        sampling_rate_hz=sampling_rate_hz,
+        channel_spacing_m=channel_spacing_m,
+        direction=direction,
+        velocity_taper_ms=velocity_taper_ms,
+        edge_taper=edge_taper,
+        nan_policy=nan_policy,
+        return_quality=return_quality,
     )
 
 
@@ -766,32 +774,39 @@ class FKFilter:
     velocity_taper_ms: float = 50.0
     edge_taper: bool = True
 
-    def __init__(self, v_min: float = 100.0, v_max: float = 1500.0,
-                 direction: str = "both", velocity_taper_ms: float = 50.0,
-                 edge_taper: bool = True):
+    def __init__(
+        self,
+        v_min: float = 100.0,
+        v_max: float = 1500.0,
+        direction: str = "both",
+        velocity_taper_ms: float = 50.0,
+        edge_taper: bool = True,
+    ):
         self.v_min = float(v_min)
         self.v_max = float(v_max)
         self.direction = str(direction)
         self.velocity_taper_ms = float(velocity_taper_ms)
         self.edge_taper = bool(edge_taper)
 
-    def apply(self, patch: AlakoroPatch, sampling_rate_hz: Optional[float] = None,
-              channel_spacing_m: Optional[float] = None) -> AlakoroPatch:
+    def apply(
+        self, patch: AlakoroPatch, sampling_rate_hz: Optional[float] = None, channel_spacing_m: Optional[float] = None
+    ) -> AlakoroPatch:
         """Aplica o filtro f-k configurado preservando coordenadas e metadados."""
         return fk_filter(
-            patch, v_min=self.v_min, v_max=self.v_max,
-            sampling_rate_hz=sampling_rate_hz, channel_spacing_m=channel_spacing_m,
-            direction=self.direction, velocity_taper_ms=self.velocity_taper_ms,
+            patch,
+            v_min=self.v_min,
+            v_max=self.v_max,
+            sampling_rate_hz=sampling_rate_hz,
+            channel_spacing_m=channel_spacing_m,
+            direction=self.direction,
+            velocity_taper_ms=self.velocity_taper_ms,
             edge_taper=self.edge_taper,
         )  # type: ignore[return-value]
 
 
-def lms_filter(patch: AlakoroPatch,
-               mu: float,
-               filter_order: int,
-               *,
-               nan_policy: str = "raise",
-               return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def lms_filter(
+    patch: AlakoroPatch, mu: float, filter_order: int, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """
     Aplica filtro adaptativo LMS por canal.
 
@@ -799,17 +814,18 @@ def lms_filter(patch: AlakoroPatch,
     """
     data, flags = _prepare_input(patch, nan_policy)
     filtered = _proc("lms_filter", patch.modality)(data, mu, filter_order)
-    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
-                           patch, flags, nan_policy, return_quality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels), patch, flags, nan_policy, return_quality)
 
 
-def rls_filter(patch: AlakoroPatch,
-               lambda_: float,
-               delta: float,
-               filter_order: int,
-               *,
-               nan_policy: str = "raise",
-               return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def rls_filter(
+    patch: AlakoroPatch,
+    lambda_: float,
+    delta: float,
+    filter_order: int,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """
     Aplica filtro adaptativo RLS por canal.
 
@@ -817,19 +833,17 @@ def rls_filter(patch: AlakoroPatch,
     """
     data, flags = _prepare_input(patch, nan_policy)
     filtered = _proc("rls_filter", patch.modality)(data, lambda_, delta, filter_order)
-    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
-                           patch, flags, nan_policy, return_quality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels), patch, flags, nan_policy, return_quality)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Decomposições
 # ──────────────────────────────────────────────────────────────────────────────
 
-def emd(patch: AlakoroPatch,
-        max_imfs: int = 5,
-        *,
-        nan_policy: str = "raise",
-        return_quality: bool = False) -> Union[List[List[np.ndarray]], Tuple[List[List[np.ndarray]], Dict[str, Any]]]:
+
+def emd(
+    patch: AlakoroPatch, max_imfs: int = 5, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[List[List[np.ndarray]], Tuple[List[List[np.ndarray]], Dict[str, Any]]]:
     """
     EMD por canal.
 
@@ -840,13 +854,15 @@ def emd(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def eemd(patch: AlakoroPatch,
-         n_ensembles: int,
-         noise_std: float,
-         max_imfs: int = 5,
-         *,
-         nan_policy: str = "raise",
-         return_quality: bool = False) -> Union[List[List[np.ndarray]], Tuple[List[List[np.ndarray]], Dict[str, Any]]]:
+def eemd(
+    patch: AlakoroPatch,
+    n_ensembles: int,
+    noise_std: float,
+    max_imfs: int = 5,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[List[List[np.ndarray]], Tuple[List[List[np.ndarray]], Dict[str, Any]]]:
     """
     EEMD por canal.
 
@@ -857,12 +873,14 @@ def eemd(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def nmf(patch: AlakoroPatch,
-        n_components: int,
-        max_iter: int = 100,
-        *,
-        nan_policy: str = "raise",
-        return_quality: bool = False) -> Union[Tuple[np.ndarray, np.ndarray], Tuple[Tuple[np.ndarray, np.ndarray], Dict[str, Any]]]:
+def nmf(
+    patch: AlakoroPatch,
+    n_components: int,
+    max_iter: int = 100,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[Tuple[np.ndarray, np.ndarray], Tuple[Tuple[np.ndarray, np.ndarray], Dict[str, Any]]]:
     """
     NMF da matriz (time, channels).
 
@@ -877,11 +895,10 @@ def nmf(patch: AlakoroPatch,
 # Processadores térmicos (DTS)
 # ──────────────────────────────────────────────────────────────────────────────
 
-def thermal_gradient(patch: AlakoroPatch,
-                     depth_step_m: float,
-                     *,
-                     nan_policy: str = "raise",
-                     return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+
+def thermal_gradient(
+    patch: AlakoroPatch, depth_step_m: float, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Calcula gradiente térmico dT/dz para cada canal de profundidade.
 
@@ -894,13 +911,15 @@ def thermal_gradient(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def geothermal_baseline_correction(patch: AlakoroPatch,
-                                   depth_step_m: float,
-                                   surface_temp: float,
-                                   gradient: float,
-                                   *,
-                                   nan_policy: str = "raise",
-                                   return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def geothermal_baseline_correction(
+    patch: AlakoroPatch,
+    depth_step_m: float,
+    surface_temp: float,
+    gradient: float,
+    *,
+    nan_policy: str = "raise",
+    return_quality: bool = False,
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """
     Remove baseline geotérmico linear estimado de cada perfil de temperatura.
     """
@@ -908,15 +927,12 @@ def geothermal_baseline_correction(patch: AlakoroPatch,
         raise ValueError("geothermal_baseline_correction é exclusivo para modalidade DTS")
     data, flags = _prepare_input(patch, nan_policy)
     corrected = _geothermal_baseline_d(data, depth_step_m, surface_temp, gradient)
-    return _finalize_patch(corrected.reshape(data.n_times, data.n_channels),
-                           patch, flags, nan_policy, return_quality)
+    return _finalize_patch(corrected.reshape(data.n_times, data.n_channels), patch, flags, nan_policy, return_quality)
 
 
-def thermal_anomaly_detection(patch: AlakoroPatch,
-                              threshold_sigma: float,
-                              *,
-                              nan_policy: str = "raise",
-                              return_quality: bool = False) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+def thermal_anomaly_detection(
+    patch: AlakoroPatch, threshold_sigma: float, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
     """
     Detecta anomalias térmicas por canal usando desvio padrão temporal.
 
@@ -929,11 +945,9 @@ def thermal_anomaly_detection(patch: AlakoroPatch,
     return _finalize_result(result, flags, nan_policy, return_quality)
 
 
-def spatial_median_filter(patch: AlakoroPatch,
-                          window_size: int,
-                          *,
-                          nan_policy: str = "raise",
-                          return_quality: bool = False) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
+def spatial_median_filter(
+    patch: AlakoroPatch, window_size: int, *, nan_policy: str = "raise", return_quality: bool = False
+) -> Union[AlakoroPatch, Tuple[AlakoroPatch, Dict[str, Any]]]:
     """
     Aplica filtro de mediana espacial ao longo da profundidade (DTS).
     """
@@ -941,8 +955,7 @@ def spatial_median_filter(patch: AlakoroPatch,
         raise ValueError("spatial_median_filter é exclusivo para modalidade DTS")
     data, flags = _prepare_input(patch, nan_policy)
     filtered = _spatial_median_d(data, window_size)
-    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels),
-                           patch, flags, nan_policy, return_quality)
+    return _finalize_patch(filtered.reshape(data.n_times, data.n_channels), patch, flags, nan_policy, return_quality)
 
 
 __all__ = [
@@ -987,10 +1000,8 @@ __all__ = [
 # Extração de bandas LF-DAS / HF-DAS (PP:A-03, Onda 2)
 # ──────────────────────────────────────────────────────────────────────────────
 
-def _butter_filter_columns(data: np.ndarray,
-                           fs_hz: float,
-                           kind: str,
-                           band_hz: Tuple[float, float]) -> np.ndarray:
+
+def _butter_filter_columns(data: np.ndarray, fs_hz: float, kind: str, band_hz: Tuple[float, float]) -> np.ndarray:
     """Filtra um array 2D (time, channels) por canal com Butterworth + filtfilt."""
     from scipy import signal as scipy_signal
 
@@ -998,10 +1009,7 @@ def _butter_filter_columns(data: np.ndarray,
     nyquist = fs_hz / 2.0
     low, high = band_hz
     if not (0.0 < low < high < nyquist):
-        raise ValueError(
-            f"Banda {band_hz} inválida para Nyquist={nyquist} Hz; "
-            "exigido 0 < low < high < Nyquist"
-        )
+        raise ValueError(f"Banda {band_hz} inválida para Nyquist={nyquist} Hz; " "exigido 0 < low < high < Nyquist")
     if n_t < 8:
         raise ValueError(f"Sinal curto demais para filtragem estável (n_t={n_t} < 8)")
 
@@ -1012,9 +1020,7 @@ def _butter_filter_columns(data: np.ndarray,
     return filtered
 
 
-def extract_lfdas(data: np.ndarray,
-                  fs_hz: float,
-                  band_hz: Tuple[float, float] = (0.05, 1.0)) -> np.ndarray:
+def extract_lfdas(data: np.ndarray, fs_hz: float, band_hz: Tuple[float, float] = (0.05, 1.0)) -> np.ndarray:
     """
     Extrai a banda LF-DAS (default 0.05–1.0 Hz) de um array (time, channels).
 
@@ -1038,9 +1044,7 @@ def extract_lfdas(data: np.ndarray,
     return _butter_filter_columns(arr, fs_hz, "band", band_hz)
 
 
-def extract_hf_das(data: np.ndarray,
-                   fs_hz: float,
-                   low_cutoff_hz: float = 1.0) -> np.ndarray:
+def extract_hf_das(data: np.ndarray, fs_hz: float, low_cutoff_hz: float = 1.0) -> np.ndarray:
     """
     Extrai o conteúdo acústico HF-DAS (> low_cutoff_hz, default 1.0 Hz).
 

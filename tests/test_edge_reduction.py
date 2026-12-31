@@ -20,12 +20,15 @@ def _patch_de(dados: np.ndarray, fs_hz: float = 1000.0) -> AlakoroPatch:
 
     n_t, n_z = dados.shape
     dt_s = 1.0 / fs_hz
-    attrs = PatchAttrs(data_category="das", data_units="1/s",
-                       time_step=np.timedelta64(int(round(dt_s * 1e9)), "ns"), distance_step=1.0)
+    attrs = PatchAttrs(
+        data_category="das", data_units="1/s", time_step=np.timedelta64(int(round(dt_s * 1e9)), "ns"), distance_step=1.0
+    )
     patch = Patch(
         data=dados,
-        coords={"time": (np.arange(n_t) * dt_s * 1e9).astype("timedelta64[ns]"),
-                "distance": np.arange(n_z, dtype=float)},
+        coords={
+            "time": (np.arange(n_t) * dt_s * 1e9).astype("timedelta64[ns]"),
+            "distance": np.arange(n_z, dtype=float),
+        },
         dims=("time", "distance"),
         attrs=attrs,
     )
@@ -54,7 +57,7 @@ class TestDecimacaoZeroPhase:
         assert corr > 0.98
         # O tom de 200 Hz (amplitude 0.8) é fortemente atenuado antes de subamostrar.
         residuo = quick[interior, 0] - ref_10[interior]
-        assert np.sqrt(np.mean(residuo ** 2)) < 0.05
+        assert np.sqrt(np.mean(residuo**2)) < 0.05
 
     def test_fator_1_preserva_sinal(self):
         dados = np.random.default_rng(0).normal(0.0, 1.0, (128, 8))
@@ -73,7 +76,10 @@ class TestIsolamentoEspectralEMetadados:
         dados = np.column_stack([np.sin(2.0 * np.pi * f * t) for f in freqs])
         pipe = DASReductionPipeline(
             bands_hz=[(0.0, 1.0), (1.0, 10.0), (10.0, 100.0), (100.0, 500.0)],
-            decimation_factor=1, window_s=16.0, hop_s=8.0, sta_lta_window_s=None,
+            decimation_factor=1,
+            window_s=16.0,
+            hop_s=8.0,
+            sta_lta_window_s=None,
         )
         res = pipe.process(_patch_de(dados, fs))
         cubo = res["energy_cube"]
@@ -88,7 +94,10 @@ class TestIsolamentoEspectralEMetadados:
         dados = rng.normal(0.0, 1.0, (5000, 80))
         pipe = DASReductionPipeline(
             bands_hz=[(0.0, 1.0), (1.0, 5.0), (5.0, 15.0), (15.0, 24.0)],
-            decimation_factor=10, window_s=2.0, hop_s=1.0, sta_lta_window_s=None,
+            decimation_factor=10,
+            window_s=2.0,
+            hop_s=1.0,
+            sta_lta_window_s=None,
         )
         res = pipe.process(_patch_de(dados, fs))
         meta = res["metadata"]
@@ -99,13 +108,9 @@ class TestIsolamentoEspectralEMetadados:
         assert quick.shape == (500, 80)
         assert meta["original_samples"] == 5000 * 80
         assert meta["output_samples"] == cubo.size + quick.data.size
-        assert meta["sample_reduction_factor"] == pytest.approx(
-            meta["original_samples"] / meta["output_samples"]
-        )
+        assert meta["sample_reduction_factor"] == pytest.approx(meta["original_samples"] / meta["output_samples"])
         assert meta["sample_reduction_factor"] > 5.0
-        assert meta["reduction_factor_total"] == pytest.approx(
-            meta["original_bytes"] / meta["output_bytes"]
-        )
+        assert meta["reduction_factor_total"] == pytest.approx(meta["original_bytes"] / meta["output_bytes"])
         assert float(quick.attrs.time_step / np.timedelta64(1, "s")) == pytest.approx(10.0 / fs)
         assert len(quick.patch.coords.get_array("time")) == 500
         assert quick.well_id == "W-EDGE"
@@ -115,11 +120,14 @@ class TestIsolamentoEspectralEMetadados:
         n_t = 4000  # 20 s
         dados = np.random.default_rng(9).normal(0.0, 0.1, (n_t, 12))
         dados[1000:1040, 3] += 8.0  # burst em t = 5,0 s no canal 3
-        dados[:, 7] = 0.0           # canal morto
+        dados[:, 7] = 0.0  # canal morto
         pipe = DASReductionPipeline(
             bands_hz=[(0.0, 20.0), (20.0, 40.0)],
-            decimation_factor=2, window_s=2.0, hop_s=1.0,
-            sta_lta_window_s=(0.2, 2.0), sta_lta_threshold=3.5,
+            decimation_factor=2,
+            window_s=2.0,
+            hop_s=1.0,
+            sta_lta_window_s=(0.2, 2.0),
+            sta_lta_threshold=3.5,
         )
         res = pipe.process(_patch_de(dados, fs))
         assert bool(res["quality_flags"]["dead_channel_mask"][7]) is True
@@ -147,14 +155,17 @@ class TestValidacaoELua:
         with pytest.raises(ValueError, match="window_s"):
             pipe.process(_patch_de(np.zeros((500, 8)), fs_hz=1000.0))
 
-    @pytest.mark.parametrize("kwargs", [
-        {"decimation_factor": 0},
-        {"window_s": 0.0},
-        {"hop_s": -1.0},
-        {"sta_lta_threshold": 0.0},
-        {"bands_hz": []},
-        {"bands_hz": [(10.0, 5.0)]},
-    ])
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"decimation_factor": 0},
+            {"window_s": 0.0},
+            {"hop_s": -1.0},
+            {"sta_lta_threshold": 0.0},
+            {"bands_hz": []},
+            {"bands_hz": [(10.0, 5.0)]},
+        ],
+    )
     def test_parametros_invalidos(self, kwargs):
         with pytest.raises(ValueError):
             DASReductionPipeline(**kwargs)
@@ -178,7 +189,10 @@ class TestValidacaoELua:
         assert res["quicklook"].shape == (400, 16)
 
         res_fn = das_reduction_pipeline(
-            _patch_de(dados, fs), bands_hz=[(0.0, 10.0), (10.0, 80.0)],
-            decimation_factor=10, window_s=0.5, hop_s=0.25,
+            _patch_de(dados, fs),
+            bands_hz=[(0.0, 10.0), (10.0, 80.0)],
+            decimation_factor=10,
+            window_s=0.5,
+            hop_s=0.25,
         )
         assert res_fn["energy_cube"].shape[0] == 2

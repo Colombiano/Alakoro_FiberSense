@@ -14,9 +14,9 @@ hidráulica KGD acoplada à geomecânica (Fase 8: `HYDRAULIC_FRACTURE_KGD`).
 """
 
 import numpy as np
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Dict, Tuple, Optional
-from enum import Enum, auto
+from enum import Enum
 from scipy.ndimage import gaussian_filter1d, uniform_filter1d
 
 from alakoro.processing.fracture_signature_detection import compute_strain_rate
@@ -125,18 +125,34 @@ class EventSignatureType(Enum):
     VALVE_CHATTER = ("valve_chatter_multipointing", "Chatter/Multipointing de Válvula", "Valve Chatter/Multipointing")
     SLUGGING_CYCLE = ("slugging_cyclic", "Ciclo de Slugging", "Slugging Cycle")
     LEAK_PATH = ("leak_path_tubing_annulus", "Caminho de Vazamento Tubing↔Ânulo", "Leak Path Tubing↔Annulus")
-    GLV_BELLOW_RUPTURE = ("glv_bellow_rupture", "Fole Furado de Válvula de Gás Lift (GLV)", "Gas Lift Valve Bellow Rupture")
+    GLV_BELLOW_RUPTURE = (
+        "glv_bellow_rupture",
+        "Fole Furado de Válvula de Gás Lift (GLV)",
+        "Gas Lift Valve Bellow Rupture",
+    )
     PERFORATION_EFFECTIVENESS = ("perforation_effectiveness", "Efetividade de Canhoneio", "Perforation Effectiveness")
     FRAC_SCREENOUT = ("frac_screenout", "Embuchamento de Fratura (Screen-out)", "Fracture Screen-out")
     FRAC_PROPPANT_DISTRIBUTION = ("frac_proppant_distribution", "Distribuição de Propante", "Proppant Distribution")
     FRAC_HEIGHT_GROWTH = ("frac_height_growth", "Crescimento de Altura de Fratura", "Fracture Height Growth")
-    CEMENT_BOND_EVALUATION = ("cement_bond_evaluation", "Avaliação de Cimentação (CBL/VDL)", "Cement Bond Evaluation (CBL/VDL)")
+    CEMENT_BOND_EVALUATION = (
+        "cement_bond_evaluation",
+        "Avaliação de Cimentação (CBL/VDL)",
+        "Cement Bond Evaluation (CBL/VDL)",
+    )
     RE_CEMENTING_ASSESSMENT = ("re_cementing_assessment", "Avaliação de Recimentação", "Re-Cementing Assessment")
     CROSSFLOW_ZONAL = ("crossflow_zonal", "Fluxo Cruzado Zonal", "Zonal Crossflow")
     CEMENT_CHANNELING = ("cement_channeling", "Canalização de Cimento", "Cement Channeling")
-    FRAC_INTERFERENCE = ("frac_interference", "Interferência de Fraturamento (Morfologia em Strain)", "Fracture Interference (Strain Morphology)")
+    FRAC_INTERFERENCE = (
+        "frac_interference",
+        "Interferência de Fraturamento (Morfologia em Strain)",
+        "Fracture Interference (Strain Morphology)",
+    )
     WATER_BREAKTHROUGH = ("water_breakthrough", "Avanço de Água (Water Breakthrough)", "Water Breakthrough")
-    HYDRAULIC_FRACTURE_KGD = ("hydraulic_fracture_kgd", "Fratura Hidráulica KGD (Geomecânica)", "Hydraulic Fracture KGD (Geomechanics)")
+    HYDRAULIC_FRACTURE_KGD = (
+        "hydraulic_fracture_kgd",
+        "Fratura Hidráulica KGD (Geomecânica)",
+        "Hydraulic Fracture KGD (Geomechanics)",
+    )
 
     def __init__(self, code, pt, en):
         self.code = code
@@ -374,9 +390,9 @@ class SignatureGenerator:
 
     # Parâmetros físicos padrão / Default physical parameters
     T_GRADIENT: float = 0.03  # °C/m: gradiente geotérmico típico de bacias sedimentares (~30 °C/km; usual 15–40 °C/km)
-    T_SURFACE: float = 20.0   # °C: temperatura de superfície de referência; T_base(z) = T_SURFACE + T_GRADIENT * z
-    SNR_DTS: float = 25.0     # dB: SNR nominal de interrogador DTS comercial em fibra bem acoplada
-    SNR_DAS: float = 20.0     # dB: SNR nominal de interrogador DAS (φ-OTDR) comercial em fibra bem acoplada
+    T_SURFACE: float = 20.0  # °C: temperatura de superfície de referência; T_base(z) = T_SURFACE + T_GRADIENT * z
+    SNR_DTS: float = 25.0  # dB: SNR nominal de interrogador DTS comercial em fibra bem acoplada
+    SNR_DAS: float = 20.0  # dB: SNR nominal de interrogador DAS (φ-OTDR) comercial em fibra bem acoplada
 
     def __init__(self, well: WellGeometry, acq: AcquisitionConfig, seed: Optional[int] = 42):
         """Inicializa o gerador com a geometria do poço, a aquisição e a semente aleatória.
@@ -440,7 +456,7 @@ class SignatureGenerator:
         não nulo, de modo que assinaturas sem resposta DAS permanecem zeradas.
         """
         signal_power = np.mean(data**2) if np.mean(data**2) > 0 else 1e-10
-        noise_power = signal_power / (10**(snr_db/10))
+        noise_power = signal_power / (10 ** (snr_db / 10))
         noise = self._rng.normal(0, np.sqrt(noise_power), data.shape)
         return data + noise
 
@@ -504,8 +520,7 @@ class SignatureGenerator:
         dx_m = float(self.well.dx_m)
         if not np.isfinite(dx_m) or dx_m <= 0.0:
             raise ValueError(
-                f"Espaçamento espacial dx_m deve ser finito e > 0 para aplicar o filtro de gauge; "
-                f"recebido {dx_m!r}"
+                f"Espaçamento espacial dx_m deve ser finito e > 0 para aplicar o filtro de gauge; " f"recebido {dx_m!r}"
             )
 
         if gauge_length_m <= dx_m:
@@ -526,12 +541,9 @@ class SignatureGenerator:
                 )
             sigma_canais = (sigma_ratio * gauge_length_m) / dx_m
             return gaussian_filter1d(das, sigma=sigma_canais, axis=1, mode="reflect")
-        raise ValueError(
-            f"acq.gauge_filter_kind inválido: {kind!r}; use 'boxcar' ou 'gaussian'"
-        )
+        raise ValueError(f"acq.gauge_filter_kind inválido: {kind!r}; use 'boxcar' ou 'gaussian'")
 
-    def _finalize(self, dts: np.ndarray, das: np.ndarray, sig_type: EventSignatureType,
-                  parameters: Dict) -> Dict:
+    def _finalize(self, dts: np.ndarray, das: np.ndarray, sig_type: EventSignatureType, parameters: Dict) -> Dict:
         """Finaliza assinatura com filtro de gauge, ruído e metadados.
 
         Quando `acq.apply_gauge_filter=True` e há sinal DAS não nulo, aplica
@@ -574,11 +586,7 @@ class SignatureGenerator:
             parameters["gauge_length_m"] = float(self.acq.gauge_length_m)
             parameters["gauge_filter_applied"] = True
             parameters["gauge_filter_kind"] = self.acq.gauge_filter_kind
-        return {
-            'dts': dts, 'das': das,
-            'signature_type': sig_type,
-            'parameters': parameters
-        }
+        return {"dts": dts, "das": das, "signature_type": sig_type, "parameters": parameters}
 
     # ─────────────────────────────────────────────────────────
     # 15 ASSINATURAS CANÔNICAS + ESTENDIDAS (CL-09, Fase 9/CL-12)
@@ -586,9 +594,15 @@ class SignatureGenerator:
     # ─────────────────────────────────────────────────────────
 
     # --- 1. Joule-Thomson ---
-    def generate_joule_thomson(self, interface_depth=1500.0, delta_t_cold=-50.0,
-                                delta_t_hot=30.0, transition_width=15.0,
-                                pressure_event_times=None, das_lf_amplitude=2e-1):
+    def generate_joule_thomson(
+        self,
+        interface_depth=1500.0,
+        delta_t_cold=-50.0,
+        delta_t_hot=30.0,
+        transition_width=15.0,
+        pressure_event_times=None,
+        das_lf_amplitude=2e-1,
+    ):
         """Gera o dipolo térmico de Joule-Thomson associado a eventos de pressão.
 
         Simula o resfriamento por expansão de gás acima de uma interface de
@@ -654,23 +668,36 @@ class SignatureGenerator:
             temp_profile = self._get_baseline()
             for pe_t in pressure_event_times:
                 if abs(t - pe_t) < 400:
-                    strength = np.exp(-((t - pe_t)/150)**2)
-                    transition = 0.5 * (1 + np.tanh((self.depth - interface_depth) / (transition_width/2)))
+                    strength = np.exp(-(((t - pe_t) / 150) ** 2))
+                    transition = 0.5 * (1 + np.tanh((self.depth - interface_depth) / (transition_width / 2)))
                     temp_profile += strength * (delta_t_cold * (1 - transition) + delta_t_hot * transition)
-                    lf_signal = das_lf_amplitude * strength * np.sin(2 * np.pi * 0.1 * t) *                                 np.exp(-0.5 * ((self.depth - interface_depth) / 50)**2)
+                    lf_signal = (
+                        das_lf_amplitude
+                        * strength
+                        * np.sin(2 * np.pi * 0.1 * t)
+                        * np.exp(-0.5 * ((self.depth - interface_depth) / 50) ** 2)
+                    )
                     dc_component = das_lf_amplitude * 0.5 * strength * ((1 - transition) * 0.8 + transition * (-0.5))
                     das_data[i, :] = lf_signal + dc_component
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.JOULE_THOMSON, {
-            'interface_depth_m': interface_depth, 'delta_t_cold_c': delta_t_cold,
-            'delta_t_hot_c': delta_t_hot, 'pressure_events_s': pressure_event_times,
-            'das_lf_amplitude': das_lf_amplitude
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.JOULE_THOMSON,
+            {
+                "interface_depth_m": interface_depth,
+                "delta_t_cold_c": delta_t_cold,
+                "delta_t_hot_c": delta_t_hot,
+                "pressure_events_s": pressure_event_times,
+                "das_lf_amplitude": das_lf_amplitude,
+            },
+        )
 
     # --- 2. Slope Velocity ---
-    def generate_slope_velocity(self, flow_start_depth=1000.0, flow_velocity_ms=0.3,
-                                 flow_duration_s=600.0, start_time_s=300.0):
+    def generate_slope_velocity(
+        self, flow_start_depth=1000.0, flow_velocity_ms=0.3, flow_duration_s=600.0, start_time_s=300.0
+    ):
         """Gera o rastreamento de frente térmica em deslocamento (Slope Velocity).
 
         Simula um pistão/slug de fluido frio deslocando-se verticalmente a
@@ -723,20 +750,33 @@ class SignatureGenerator:
             if start_time_s <= t <= (start_time_s + flow_duration_s):
                 elapsed = t - start_time_s
                 front_depth = flow_start_depth + flow_velocity_ms * elapsed
-                delta_t = -50.0 * np.exp(-0.5 * ((self.depth - front_depth) / 50)**2)
+                delta_t = -50.0 * np.exp(-0.5 * ((self.depth - front_depth) / 50) ** 2)
                 temp_profile += delta_t
-                flow_sig = np.exp(-0.5 * ((self.depth - front_depth) / 30)**2)
+                flow_sig = np.exp(-0.5 * ((self.depth - front_depth) / 30) ** 2)
                 das_data[i, :] = flow_sig * 5e-4 * np.sin(2 * np.pi * 2 * elapsed)
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.SLOPE_VELOCITY, {
-            'flow_start_depth_m': flow_start_depth, 'flow_velocity_ms': flow_velocity_ms,
-            'flow_duration_s': flow_duration_s, 'start_time_s': start_time_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.SLOPE_VELOCITY,
+            {
+                "flow_start_depth_m": flow_start_depth,
+                "flow_velocity_ms": flow_velocity_ms,
+                "flow_duration_s": flow_duration_s,
+                "start_time_s": start_time_s,
+            },
+        )
 
     # --- 3. Warm-Back ---
-    def generate_warm_back(self, injection_depths=None, injection_temp_delta=-60.0,
-                            warm_back_tau_s=1800.0, injection_start_s=300.0, injection_duration_s=600.0):
+    def generate_warm_back(
+        self,
+        injection_depths=None,
+        injection_temp_delta=-60.0,
+        warm_back_tau_s=1800.0,
+        injection_start_s=300.0,
+        injection_duration_s=600.0,
+    ):
         """Gera a recuperação térmica (warm-back) após injeção de fluido frio.
 
         Simula o resfriamento do poço durante a injeção em zonas permeáveis e a
@@ -796,26 +836,35 @@ class SignatureGenerator:
                 pass
             elif injection_start_s <= t < (injection_start_s + injection_duration_s):
                 for z_inj in injection_depths:
-                    temp_profile += injection_temp_delta * np.exp(-0.5 * ((self.depth - z_inj) / 30)**2)
+                    temp_profile += injection_temp_delta * np.exp(-0.5 * ((self.depth - z_inj) / 30) ** 2)
             else:
                 elapsed_post = t - (injection_start_s + injection_duration_s)
                 recovery = 1 - np.exp(-elapsed_post / warm_back_tau_s)
                 for z_inj in injection_depths:
-                    temp_profile += injection_temp_delta * (1 - recovery) * np.exp(-0.5 * ((self.depth - z_inj) / 30)**2)
+                    temp_profile += (
+                        injection_temp_delta * (1 - recovery) * np.exp(-0.5 * ((self.depth - z_inj) / 30) ** 2)
+                    )
             dts_data[i, :] = temp_profile
 
             # DAS: gerado no mesmo loop para consistência temporal
             if injection_start_s <= t:
-                das_data[i, :] = 5e-3 * np.sin(2 * np.pi * 0.05 * t) * np.exp(-0.5 * ((self.depth - 1500) / 200)**2)
+                das_data[i, :] = 5e-3 * np.sin(2 * np.pi * 0.05 * t) * np.exp(-0.5 * ((self.depth - 1500) / 200) ** 2)
 
-        return self._finalize(dts_data, das_data, EventSignatureType.WARM_BACK, {
-            'injection_depths_m': injection_depths, 'injection_temp_delta_c': injection_temp_delta,
-            'warm_back_tau_s': warm_back_tau_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.WARM_BACK,
+            {
+                "injection_depths_m": injection_depths,
+                "injection_temp_delta_c": injection_temp_delta,
+                "warm_back_tau_s": warm_back_tau_s,
+            },
+        )
 
     # --- 4. Valve Chatter ---
-    def generate_valve_chatter(self, valve_depth=1400.0, chatter_frequency_hz=0.5,
-                                multipointing_cycle_min=30.0, n_cycles=8, start_time_s=600.0):
+    def generate_valve_chatter(
+        self, valve_depth=1400.0, chatter_frequency_hz=0.5, multipointing_cycle_min=30.0, n_cycles=8, start_time_s=600.0
+    ):
         """Gera chatter/multipointing de válvula de gás lift (GLV).
 
         Simula a vibração mecânica de alta frequência do obturador de uma válvula
@@ -876,19 +925,31 @@ class SignatureGenerator:
                 cycle_phase = (elapsed % cycle_period_s) / cycle_period_s
                 if cycle_phase < 0.3:
                     activity = np.sin(np.pi * cycle_phase / 0.3)
-                    chatter = activity * np.sin(2 * np.pi * chatter_frequency_hz * elapsed) *                               np.exp(-0.5 * ((self.depth - valve_depth) / 5)**2)
+                    chatter = (
+                        activity
+                        * np.sin(2 * np.pi * chatter_frequency_hz * elapsed)
+                        * np.exp(-0.5 * ((self.depth - valve_depth) / 5) ** 2)
+                    )
                     das_data[i, :] = chatter * 5e-3
-                    temp_profile += activity * 20.0 * np.exp(-0.5 * ((self.depth - valve_depth) / 10)**2)
+                    temp_profile += activity * 20.0 * np.exp(-0.5 * ((self.depth - valve_depth) / 10) ** 2)
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.VALVE_CHATTER, {
-            'valve_depth_m': valve_depth, 'chatter_frequency_hz': chatter_frequency_hz,
-            'multipointing_cycle_min': multipointing_cycle_min, 'n_cycles': n_cycles
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.VALVE_CHATTER,
+            {
+                "valve_depth_m": valve_depth,
+                "chatter_frequency_hz": chatter_frequency_hz,
+                "multipointing_cycle_min": multipointing_cycle_min,
+                "n_cycles": n_cycles,
+            },
+        )
 
     # --- 5. Slugging Cycle ---
-    def generate_slugging_cycle(self, slug_period_min=27.5, slug_depth_range=(1000.0, 2000.0),
-                                 start_time_s=300.0, n_cycles=8):
+    def generate_slugging_cycle(
+        self, slug_period_min=27.5, slug_depth_range=(1000.0, 2000.0), start_time_s=300.0, n_cycles=8
+    ):
         """Gera o ciclo periódico de slugging em trecho de produção bifásica.
 
         Simula flutuações cíclicas de pressão e temperatura causadas pela
@@ -944,19 +1005,22 @@ class SignatureGenerator:
                 amplitude = np.zeros_like(self.depth)
                 amplitude[z_mask] = 30.0 * np.sin(phase - self.depth[z_mask] / 100)
                 das_sig = np.zeros_like(self.depth)
-                das_sig[z_mask] = 5e-4 * np.sin(phase) * np.sin(2 * np.pi * 0.1 * self.depth[z_mask] / self.well.depth_bottom)
+                das_sig[z_mask] = (
+                    5e-4 * np.sin(phase) * np.sin(2 * np.pi * 0.1 * self.depth[z_mask] / self.well.depth_bottom)
+                )
                 temp_profile += amplitude
                 das_data[i, :] = das_sig
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.SLUGGING_CYCLE, {
-            'slug_period_min': slug_period_min, 'slug_depth_range_m': slug_depth_range,
-            'n_cycles': n_cycles
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.SLUGGING_CYCLE,
+            {"slug_period_min": slug_period_min, "slug_depth_range_m": slug_depth_range, "n_cycles": n_cycles},
+        )
 
     # --- 6. Leak Path ---
-    def generate_leak_path(self, leak_depth=1914.0, leak_strength=30.0,
-                            bleed_start_s=300.0, bleed_duration_s=900.0):
+    def generate_leak_path(self, leak_depth=1914.0, leak_strength=30.0, bleed_start_s=300.0, bleed_duration_s=900.0):
         """Gera o caminho de vazamento entre tubing e ânulo durante bleed.
 
         Simula a comunicação indevida entre a coluna de produção e o ânulo
@@ -1005,19 +1069,26 @@ class SignatureGenerator:
             temp_profile = self._get_baseline()
             if bleed_start_s <= t <= (bleed_start_s + bleed_duration_s):
                 progress = (t - bleed_start_s) / bleed_duration_s
-                temp_profile += leak_strength * progress * np.exp(-0.5 * ((self.depth - leak_depth) / 20)**2)
-                das_data[i, :] = 5e-4 * progress * np.sin(2 * np.pi * 3 * self.depth / self.well.depth_bottom) *                                   np.exp(-0.5 * ((self.depth - leak_depth) / 15)**2)
+                temp_profile += leak_strength * progress * np.exp(-0.5 * ((self.depth - leak_depth) / 20) ** 2)
+                das_data[i, :] = (
+                    5e-4
+                    * progress
+                    * np.sin(2 * np.pi * 3 * self.depth / self.well.depth_bottom)
+                    * np.exp(-0.5 * ((self.depth - leak_depth) / 15) ** 2)
+                )
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.LEAK_PATH, {
-            'leak_depth_m': leak_depth, 'leak_strength_c': leak_strength,
-            'bleed_duration_s': bleed_duration_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.LEAK_PATH,
+            {"leak_depth_m": leak_depth, "leak_strength_c": leak_strength, "bleed_duration_s": bleed_duration_s},
+        )
 
     # --- 7. GLV Bellow Rupture ---
-    def generate_glv_bellow_rupture(self, valve_depth=1400.0, n_valves=5,
-                                     rupture_valve_idx=2, start_time_s=0.0,
-                                     rupture_duration_s=300.0):
+    def generate_glv_bellow_rupture(
+        self, valve_depth=1400.0, n_valves=5, rupture_valve_idx=2, start_time_s=0.0, rupture_duration_s=300.0
+    ):
         """Gera a ruptura de fole (bellow) em válvula de gás lift (GLV).
 
         Simula a operação cíclica de uma mandrilha de válvulas de gás lift e a
@@ -1089,23 +1160,34 @@ class SignatureGenerator:
                         activity = np.sin(np.pi * cycle_phase / 0.3)
                         # Frequência 0.3 Hz evita alias exato com trace_interval=2s
                         # (0.5 Hz seria sempre nulo nas amostras de tempo par).
-                        chatter = activity * np.sin(2 * np.pi * 0.3 * elapsed) *                                   np.exp(-0.5 * ((self.depth - v_depth) / 5)**2)
+                        chatter = (
+                            activity
+                            * np.sin(2 * np.pi * 0.3 * elapsed)
+                            * np.exp(-0.5 * ((self.depth - v_depth) / 5) ** 2)
+                        )
                         # Amplitude elevada para destacar válvulas sobre o ruído.
                         das_data[i, :] += chatter * 10.0
-                        temp_profile += activity * 30.0 * np.exp(-0.5 * ((self.depth - v_depth) / 10)**2)
+                        temp_profile += activity * 30.0 * np.exp(-0.5 * ((self.depth - v_depth) / 10) ** 2)
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.GLV_BELLOW_RUPTURE, {
-            'valve_depth_m': valve_depth, 'n_valves': n_valves,
-            'rupture_valve_idx': rupture_valve_idx,
-            'rupture_valve_depth_m': valve_depths[rupture_valve_idx],
-            'rupture_duration_s': rupture_duration_s,
-            'valve_depths_m': valve_depths
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.GLV_BELLOW_RUPTURE,
+            {
+                "valve_depth_m": valve_depth,
+                "n_valves": n_valves,
+                "rupture_valve_idx": rupture_valve_idx,
+                "rupture_valve_depth_m": valve_depths[rupture_valve_idx],
+                "rupture_duration_s": rupture_duration_s,
+                "valve_depths_m": valve_depths,
+            },
+        )
 
     # --- 8. Perforation Effectiveness ---
-    def generate_perforation_effectiveness(self, perf_depths=None, effective_perfs=None,
-                                            shot_density_spm=6.0, start_time_s=300.0, flow_duration_s=1800.0):
+    def generate_perforation_effectiveness(
+        self, perf_depths=None, effective_perfs=None, shot_density_spm=6.0, start_time_s=300.0, flow_duration_s=1800.0
+    ):
         """Gera a avaliação de efetividade de canhoneio em intervalos produtores/injetores.
 
         Compara o perfil térmico e acústico de intervalos canhoneados efetivos
@@ -1177,24 +1259,44 @@ class SignatureGenerator:
                     if is_effective:
                         z_mask = (self.depth >= z_top) & (self.depth <= z_bottom)
                         temp_profile[z_mask] += progress * (-30.0)
-                        das_data[i, z_mask] += progress * 2e-4 * np.sin(2 * np.pi * 0.05 * self.depth[z_mask] / (z_bottom - z_top))
+                        das_data[i, z_mask] += (
+                            progress * 2e-4 * np.sin(2 * np.pi * 0.05 * self.depth[z_mask] / (z_bottom - z_top))
+                        )
                     else:
                         n_shots = int((z_bottom - z_top) * shot_density_spm / 0.3048)
                         n_open = max(1, n_shots // 3)
                         for j in range(n_open):
                             z_shot = z_top + j * (z_bottom - z_top) / n_open
-                            temp_profile += progress * (-60.0) * np.exp(-0.5 * ((self.depth - z_shot) / 2)**2)
-                            das_data[i, :] += progress * 5e-4 * np.exp(-0.5 * ((self.depth - z_shot) / 2)**2) * np.sin(2 * np.pi * 0.1 * t)
+                            temp_profile += progress * (-60.0) * np.exp(-0.5 * ((self.depth - z_shot) / 2) ** 2)
+                            das_data[i, :] += (
+                                progress
+                                * 5e-4
+                                * np.exp(-0.5 * ((self.depth - z_shot) / 2) ** 2)
+                                * np.sin(2 * np.pi * 0.1 * t)
+                            )
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.PERFORATION_EFFECTIVENESS, {
-            'perf_depths_m': perf_depths, 'effective_perfs': effective_perfs,
-            'shot_density_spm': shot_density_spm, 'flow_duration_s': flow_duration_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.PERFORATION_EFFECTIVENESS,
+            {
+                "perf_depths_m": perf_depths,
+                "effective_perfs": effective_perfs,
+                "shot_density_spm": shot_density_spm,
+                "flow_duration_s": flow_duration_s,
+            },
+        )
 
     # --- 9. Frac Screen-out ---
-    def generate_frac_screenout(self, perf_depth=2000.0, frac_half_length_m=100.0,
-                                 screenout_time_s=1800.0, start_time_s=300.0, injection_rate_bpm=10.0):
+    def generate_frac_screenout(
+        self,
+        perf_depth=2000.0,
+        frac_half_length_m=100.0,
+        screenout_time_s=1800.0,
+        start_time_s=300.0,
+        injection_rate_bpm=10.0,
+    ):
         """Gera o embuchamento de fratura (screen-out) durante estimulação hidráulica.
 
         Simula a propagação inicial da fratura seguida de um *screen-out*
@@ -1259,25 +1361,41 @@ class SignatureGenerator:
                 if elapsed < screenout_time_s:
                     frac_tip = perf_depth + min(elapsed * 0.05, frac_half_length_m)
                     z_mask = (self.depth >= perf_depth) & (self.depth <= frac_tip + perf_depth)
-                    temp_profile[z_mask] += -30.0 * np.exp(-0.5 * ((self.depth[z_mask] - perf_depth) / 30)**2)
+                    temp_profile[z_mask] += -30.0 * np.exp(-0.5 * ((self.depth[z_mask] - perf_depth) / 30) ** 2)
                     das_data[i, z_mask] += 1e-4 * self._rng.standard_normal(np.sum(z_mask))
                 else:
                     post_screen = elapsed - screenout_time_s
                     z_mask = (self.depth >= perf_depth - 20) & (self.depth <= perf_depth + frac_half_length_m + 20)
-                    temp_profile[z_mask] += 40.0 * (1 - np.exp(-post_screen / 60)) * np.exp(-0.5 * ((self.depth[z_mask] - perf_depth) / 50)**2)
-                    das_data[i, :] += 5e-4 * np.sin(2 * np.pi * 5 * post_screen) * np.exp(-0.5 * ((self.depth - perf_depth) / 30)**2)
+                    temp_profile[z_mask] += (
+                        40.0
+                        * (1 - np.exp(-post_screen / 60))
+                        * np.exp(-0.5 * ((self.depth[z_mask] - perf_depth) / 50) ** 2)
+                    )
+                    das_data[i, :] += (
+                        5e-4
+                        * np.sin(2 * np.pi * 5 * post_screen)
+                        * np.exp(-0.5 * ((self.depth - perf_depth) / 30) ** 2)
+                    )
                     if post_screen < 60:
                         das_data[i, :] += 2e-3 * np.exp(-post_screen / 10) * np.sin(2 * np.pi * 50 * post_screen)
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.FRAC_SCREENOUT, {
-            'perf_depth_m': perf_depth, 'frac_half_length_m': frac_half_length_m,
-            'screenout_time_s': screenout_time_s, 'injection_rate_bpm': injection_rate_bpm
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.FRAC_SCREENOUT,
+            {
+                "perf_depth_m": perf_depth,
+                "frac_half_length_m": frac_half_length_m,
+                "screenout_time_s": screenout_time_s,
+                "injection_rate_bpm": injection_rate_bpm,
+            },
+        )
 
     # --- 10. Frac Proppant Distribution ---
-    def generate_frac_proppant_distribution(self, perf_depth=2000.0, frac_height_m=50.0,
-                                               proppant_stages=None, start_time_s=300.0, stage_duration_s=300.0):
+    def generate_frac_proppant_distribution(
+        self, perf_depth=2000.0, frac_height_m=50.0, proppant_stages=None, start_time_s=300.0, stage_duration_s=300.0
+    ):
         """Gera a distribuição de propante ao longo de estágios de fraturamento.
 
         Simula a sequência de estágios de injeção (pad, estágios com concentração
@@ -1337,11 +1455,11 @@ class SignatureGenerator:
         """
         if proppant_stages is None:
             proppant_stages = [
-                {'name': 'Pad', 'concentration_ppg': 0, 'depth_bias': 0},
-                {'name': 'Stage_1', 'concentration_ppg': 1, 'depth_bias': -10},
-                {'name': 'Stage_2', 'concentration_ppg': 2, 'depth_bias': 5},
-                {'name': 'Stage_3', 'concentration_ppg': 3, 'depth_bias': -5},
-                {'name': 'Flush', 'concentration_ppg': 0, 'depth_bias': 0}
+                {"name": "Pad", "concentration_ppg": 0, "depth_bias": 0},
+                {"name": "Stage_1", "concentration_ppg": 1, "depth_bias": -10},
+                {"name": "Stage_2", "concentration_ppg": 2, "depth_bias": 5},
+                {"name": "Stage_3", "concentration_ppg": 3, "depth_bias": -5},
+                {"name": "Flush", "concentration_ppg": 0, "depth_bias": 0},
             ]
         dts_data, das_data = self._init_arrays()
         baseline = self._get_baseline()
@@ -1354,26 +1472,41 @@ class SignatureGenerator:
                 if stage_idx < len(proppant_stages):
                     stage = proppant_stages[stage_idx]
                     stage_progress = (elapsed % stage_duration_s) / stage_duration_s
-                    z_top = perf_depth - frac_height_m/2 + stage['depth_bias']
-                    z_bottom = perf_depth + frac_height_m/2 + stage['depth_bias']
+                    z_top = perf_depth - frac_height_m / 2 + stage["depth_bias"]
+                    z_bottom = perf_depth + frac_height_m / 2 + stage["depth_bias"]
                     z_mask = (self.depth >= z_top) & (self.depth <= z_bottom)
-                    temp_profile[z_mask] += -15.0 * stage_progress * (1 + stage['concentration_ppg'] * 0.5)
-                    if stage['concentration_ppg'] > 0:
-                        das_data[i, z_mask] += 2e-4 * stage['concentration_ppg'] * self._rng.standard_normal(np.sum(z_mask))
+                    temp_profile[z_mask] += -15.0 * stage_progress * (1 + stage["concentration_ppg"] * 0.5)
+                    if stage["concentration_ppg"] > 0:
+                        das_data[i, z_mask] += (
+                            2e-4 * stage["concentration_ppg"] * self._rng.standard_normal(np.sum(z_mask))
+                        )
                     if stage_progress < 0.1:
-                        marker_depth = perf_depth - frac_height_m/2 - 20
-                        temp_profile += 5.0 * np.exp(-0.5 * ((self.depth - marker_depth) / 3)**2)
+                        marker_depth = perf_depth - frac_height_m / 2 - 20
+                        temp_profile += 5.0 * np.exp(-0.5 * ((self.depth - marker_depth) / 3) ** 2)
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.FRAC_PROPPANT_DISTRIBUTION, {
-            'perf_depth_m': perf_depth, 'frac_height_m': frac_height_m,
-            'proppant_stages': proppant_stages, 'stage_duration_s': stage_duration_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.FRAC_PROPPANT_DISTRIBUTION,
+            {
+                "perf_depth_m": perf_depth,
+                "frac_height_m": frac_height_m,
+                "proppant_stages": proppant_stages,
+                "stage_duration_s": stage_duration_s,
+            },
+        )
 
     # --- 11. Frac Height Growth ---
-    def generate_frac_height_growth(self, perf_depth=2000.0, target_height_m=80.0,
-                                     actual_height_m=120.0, barrier_depth=2050.0,
-                                     start_time_s=300.0, injection_duration_s=1800.0):
+    def generate_frac_height_growth(
+        self,
+        perf_depth=2000.0,
+        target_height_m=80.0,
+        actual_height_m=120.0,
+        barrier_depth=2050.0,
+        start_time_s=300.0,
+        injection_duration_s=1800.0,
+    ):
         """Gera o crescimento vertical de altura de fratura durante a injeção.
 
         Simula a expansão progressiva da altura da fratura em relação à altura
@@ -1437,32 +1570,44 @@ class SignatureGenerator:
             if start_time_s <= t <= (start_time_s + injection_duration_s):
                 elapsed = t - start_time_s
                 progress = elapsed / injection_duration_s
-                target_top = perf_depth - target_height_m/2
-                target_bottom = perf_depth + target_height_m/2
-                actual_top = perf_depth - actual_height_m/2 * progress
-                actual_bottom = perf_depth + actual_height_m/2 * progress
+                target_top = perf_depth - target_height_m / 2
+                target_bottom = perf_depth + target_height_m / 2
+                actual_top = perf_depth - actual_height_m / 2 * progress
+                actual_bottom = perf_depth + actual_height_m / 2 * progress
                 z_target = (self.depth >= target_top) & (self.depth <= target_bottom)
                 temp_profile[z_target] += -20.0 * progress
-                z_excess = ((self.depth >= actual_top) & (self.depth < target_top)) |                            ((self.depth > target_bottom) & (self.depth <= actual_bottom))
+                z_excess = ((self.depth >= actual_top) & (self.depth < target_top)) | (
+                    (self.depth > target_bottom) & (self.depth <= actual_bottom)
+                )
                 temp_profile[z_excess] += -8.0 * progress * 0.5
                 if progress > 0.5:
                     n_events = int(5 * progress)
                     for _ in range(n_events):
                         z_event = self._rng.choice(self.depth[z_excess]) if np.any(z_excess) else perf_depth
-                        das_data[i, :] += 2e-4 * np.exp(-0.5 * ((self.depth - z_event) / 5)**2) * np.sin(2 * np.pi * self._rng.uniform(10, 100) * elapsed)
+                        das_data[i, :] += (
+                            2e-4
+                            * np.exp(-0.5 * ((self.depth - z_event) / 5) ** 2)
+                            * np.sin(2 * np.pi * self._rng.uniform(10, 100) * elapsed)
+                        )
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.FRAC_HEIGHT_GROWTH, {
-            'perf_depth_m': perf_depth, 'target_height_m': target_height_m,
-            'actual_height_m': actual_height_m, 'barrier_depth_m': barrier_depth,
-            'injection_duration_s': injection_duration_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.FRAC_HEIGHT_GROWTH,
+            {
+                "perf_depth_m": perf_depth,
+                "target_height_m": target_height_m,
+                "actual_height_m": actual_height_m,
+                "barrier_depth_m": barrier_depth,
+                "injection_duration_s": injection_duration_s,
+            },
+        )
 
     # --- 12. Cement Bond Evaluation ---
-    def generate_cement_bond_evaluation(self, casing_depths=None,
-                                         cement_quality=None,
-                                         start_time_s=300.0,
-                                         evaluation_duration_s=600.0):
+    def generate_cement_bond_evaluation(
+        self, casing_depths=None, cement_quality=None, start_time_s=300.0, evaluation_duration_s=600.0
+    ):
         """Gera a avaliação de aderência de cimentação (CBL/VDL ou equivalente térmico).
 
         Simula um perfil de qualidade de cimentação ao longo do revestimento,
@@ -1529,11 +1674,11 @@ class SignatureGenerator:
             casing_depths = [(500.0, 3000.0)]
         if cement_quality is None:
             cement_quality = [
-                {'depth_range': (500, 1000), 'quality': 0.9},
-                {'depth_range': (1000, 1500), 'quality': 0.7},
-                {'depth_range': (1500, 2000), 'quality': 0.3},
-                {'depth_range': (2000, 2500), 'quality': 0.8},
-                {'depth_range': (2500, 3000), 'quality': 0.2},
+                {"depth_range": (500, 1000), "quality": 0.9},
+                {"depth_range": (1000, 1500), "quality": 0.7},
+                {"depth_range": (1500, 2000), "quality": 0.3},
+                {"depth_range": (2000, 2500), "quality": 0.8},
+                {"depth_range": (2500, 3000), "quality": 0.2},
             ]
         dts_data, das_data = self._init_arrays()
 
@@ -1542,32 +1687,43 @@ class SignatureGenerator:
             if start_time_s <= t <= (start_time_s + evaluation_duration_s):
                 progress = (t - start_time_s) / evaluation_duration_s
                 for cq in cement_quality:
-                    z_top, z_bottom = cq['depth_range']
-                    quality = cq['quality']
+                    z_top, z_bottom = cq["depth_range"]
+                    quality = cq["quality"]
                     z_mask = (self.depth >= z_top) & (self.depth <= z_bottom)
                     if quality > 0.7:
                         pass
                     elif quality > 0.4:
-                        temp_profile[z_mask] += progress * (-10.0 * (1 - quality)) * np.sin(2 * np.pi * self.depth[z_mask] / 100)
+                        temp_profile[z_mask] += (
+                            progress * (-10.0 * (1 - quality)) * np.sin(2 * np.pi * self.depth[z_mask] / 100)
+                        )
                     else:
                         n_channels = max(1, int(5 * (1 - quality)))
                         for _ in range(n_channels):
                             z_channel = self._rng.uniform(z_top, z_bottom)
-                            temp_profile += progress * (-40.0) * np.exp(-0.5 * ((self.depth - z_channel) / 5)**2)
-                            das_data[i, :] += progress * 1e-3 * np.exp(-0.5 * ((self.depth - z_channel) / 3)**2) * np.sin(2 * np.pi * 0.5 * t)
+                            temp_profile += progress * (-40.0) * np.exp(-0.5 * ((self.depth - z_channel) / 5) ** 2)
+                            das_data[i, :] += (
+                                progress
+                                * 1e-3
+                                * np.exp(-0.5 * ((self.depth - z_channel) / 3) ** 2)
+                                * np.sin(2 * np.pi * 0.5 * t)
+                            )
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.CEMENT_BOND_EVALUATION, {
-            'casing_depths_m': casing_depths,
-            'cement_quality': cement_quality,
-            'evaluation_duration_s': evaluation_duration_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.CEMENT_BOND_EVALUATION,
+            {
+                "casing_depths_m": casing_depths,
+                "cement_quality": cement_quality,
+                "evaluation_duration_s": evaluation_duration_s,
+            },
+        )
 
     # --- 13. Re-Cementing Assessment ---
-    def generate_re_cementing_assessment(self, original_cement_depths=None,
-                                          squeeze_zones=None,
-                                          start_time_s=300.0,
-                                          squeeze_duration_s=900.0):
+    def generate_re_cementing_assessment(
+        self, original_cement_depths=None, squeeze_zones=None, start_time_s=300.0, squeeze_duration_s=900.0
+    ):
         """Gera a avaliação de recimentação (squeeze) em zonas deficientes.
 
         Simula a injeção de cimento de reparo (*squeeze*) sobre intervalos com
@@ -1623,8 +1779,8 @@ class SignatureGenerator:
             original_cement_depths = [(1500, 1600)]
         if squeeze_zones is None:
             squeeze_zones = [
-                {'depth_range': (1500, 1550), 'effectiveness': 0.8},
-                {'depth_range': (1550, 1600), 'effectiveness': 0.3},
+                {"depth_range": (1500, 1550), "effectiveness": 0.8},
+                {"depth_range": (1550, 1600), "effectiveness": 0.3},
             ]
         dts_data, das_data = self._init_arrays()
         baseline = self._get_baseline()
@@ -1636,7 +1792,7 @@ class SignatureGenerator:
                 if elapsed < squeeze_duration_s:
                     progress = elapsed / squeeze_duration_s
                     for sz in squeeze_zones:
-                        z_top, z_bottom = sz['depth_range']
+                        z_top, z_bottom = sz["depth_range"]
                         z_mask = (self.depth >= z_top) & (self.depth <= z_bottom)
                         temp_profile[z_mask] += progress * (-40.0)
                         das_data[i, z_mask] += progress * 2e-4 * self._rng.standard_normal(np.sum(z_mask))
@@ -1644,8 +1800,8 @@ class SignatureGenerator:
                     post_squeeze = elapsed - squeeze_duration_s
                     recovery = 1 - np.exp(-post_squeeze / 600)
                     for sz in squeeze_zones:
-                        z_top, z_bottom = sz['depth_range']
-                        effectiveness = sz['effectiveness']
+                        z_top, z_bottom = sz["depth_range"]
+                        effectiveness = sz["effectiveness"]
                         z_mask = (self.depth >= z_top) & (self.depth <= z_bottom)
                         if effectiveness > 0.6:
                             temp_profile[z_mask] += -40.0 * (1 - recovery) * 0.5
@@ -1654,17 +1810,21 @@ class SignatureGenerator:
                             das_data[i, z_mask] += 2e-4 * (1 - recovery) * np.sin(2 * np.pi * 0.1 * post_squeeze)
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.RE_CEMENTING_ASSESSMENT, {
-            'original_cement_depths_m': original_cement_depths,
-            'squeeze_zones': squeeze_zones,
-            'squeeze_duration_s': squeeze_duration_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.RE_CEMENTING_ASSESSMENT,
+            {
+                "original_cement_depths_m": original_cement_depths,
+                "squeeze_zones": squeeze_zones,
+                "squeeze_duration_s": squeeze_duration_s,
+            },
+        )
 
     # --- 14. Crossflow Zonal ---
-    def generate_crossflow_zonal(self, zone_depths=None,
-                                  crossflow_rate_ms=None,
-                                  start_time_s=300.0,
-                                  crossflow_duration_s=1800.0):
+    def generate_crossflow_zonal(
+        self, zone_depths=None, crossflow_rate_ms=None, start_time_s=300.0, crossflow_duration_s=1800.0
+    ):
         """Gera o fluxo cruzado zonal (*crossflow*) entre camadas permeáveis.
 
         Simula a migração de fluidos entre zonas de diferentes pressões quando o
@@ -1732,28 +1892,32 @@ class SignatureGenerator:
                 for z_idx, (z_depth, z_rate) in enumerate(zip(zone_depths, crossflow_rate_ms)):
                     front_depth = z_depth + z_rate * elapsed
                     if z_rate > 0:
-                        delta_t = -20.0 * progress * np.exp(-0.5 * ((self.depth - front_depth) / 40)**2)
+                        delta_t = -20.0 * progress * np.exp(-0.5 * ((self.depth - front_depth) / 40) ** 2)
                     else:
-                        delta_t = 15.0 * progress * np.exp(-0.5 * ((self.depth - front_depth) / 40)**2)
+                        delta_t = 15.0 * progress * np.exp(-0.5 * ((self.depth - front_depth) / 40) ** 2)
                     temp_profile += delta_t
-                    flow_sig = np.exp(-0.5 * ((self.depth - z_depth) / 25)**2)
+                    flow_sig = np.exp(-0.5 * ((self.depth - z_depth) / 25) ** 2)
                     das_data[i, :] += flow_sig * 1e-4 * np.sin(2 * np.pi * abs(z_rate) * 10 * elapsed)
                 for j in range(len(zone_depths) - 1):
-                    z_mid = (zone_depths[j] + zone_depths[j+1]) / 2
-                    temp_profile += 8.0 * progress * np.exp(-0.5 * ((self.depth - z_mid) / 30)**2)
+                    z_mid = (zone_depths[j] + zone_depths[j + 1]) / 2
+                    temp_profile += 8.0 * progress * np.exp(-0.5 * ((self.depth - z_mid) / 30) ** 2)
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.CROSSFLOW_ZONAL, {
-            'zone_depths_m': zone_depths,
-            'crossflow_rate_ms': crossflow_rate_ms,
-            'crossflow_duration_s': crossflow_duration_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.CROSSFLOW_ZONAL,
+            {
+                "zone_depths_m": zone_depths,
+                "crossflow_rate_ms": crossflow_rate_ms,
+                "crossflow_duration_s": crossflow_duration_s,
+            },
+        )
 
     # --- 15. Cement Channeling ---
-    def generate_cement_channeling(self, channel_depths=None,
-                                     channel_widths=None,
-                                     start_time_s=300.0,
-                                     flow_duration_s=1800.0):
+    def generate_cement_channeling(
+        self, channel_depths=None, channel_widths=None, start_time_s=300.0, flow_duration_s=1800.0
+    ):
         """Gera a canalização de cimento (*cement channeling*) atrás do revestimento.
 
         Simula microcanais/contínuos de vazio na bainha de cimento que permitem
@@ -1811,20 +1975,24 @@ class SignatureGenerator:
             if start_time_s <= t <= (start_time_s + flow_duration_s):
                 progress = (t - start_time_s) / flow_duration_s
                 for z_chan, w_chan in zip(channel_depths, channel_widths):
-                    z_mask = (self.depth >= z_chan - w_chan/2) & (self.depth <= z_chan + w_chan/2)
+                    z_mask = (self.depth >= z_chan - w_chan / 2) & (self.depth <= z_chan + w_chan / 2)
                     temp_profile[z_mask] += progress * (-25.0)
                     das_data[i, z_mask] += progress * 2e-4 * self._rng.standard_normal(np.sum(z_mask))
                     channel_extension = 50.0
-                    z_ext_mask = (self.depth >= z_chan - channel_extension) & (self.depth <= z_chan + channel_extension)
-                    distance_factor = np.exp(-0.5 * ((self.depth - z_chan) / (channel_extension/2))**2)
+                    distance_factor = np.exp(-0.5 * ((self.depth - z_chan) / (channel_extension / 2)) ** 2)
                     temp_profile += progress * (-10.0) * distance_factor
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data, EventSignatureType.CEMENT_CHANNELING, {
-            'channel_depths_m': channel_depths,
-            'channel_widths_m': channel_widths,
-            'flow_duration_s': flow_duration_s
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.CEMENT_CHANNELING,
+            {
+                "channel_depths_m": channel_depths,
+                "channel_widths_m": channel_widths,
+                "flow_duration_s": flow_duration_s,
+            },
+        )
 
     # --- 16. Fracture Interference (CL-09 — padrões morfológicos em strain) ---
     def generate_frac_interference(
@@ -1925,8 +2093,7 @@ class SignatureGenerator:
         """
         if self.n_t < 16 or self.n_z < 5:
             raise ValueError(
-                f"generate_frac_interference requer n_t >= 16 e n_z >= 5; "
-                f"recebido n_t={self.n_t}, n_z={self.n_z}"
+                f"generate_frac_interference requer n_t >= 16 e n_z >= 5; " f"recebido n_t={self.n_t}, n_z={self.n_z}"
             )
         if strain_amplitude_ustrain < 0.0:
             raise ValueError("strain_amplitude_ustrain deve ser >= 0")
@@ -1961,9 +2128,7 @@ class SignatureGenerator:
 
         amp = float(strain_amplitude_ustrain)
         ruido_ustrain = (
-            float(strain_noise_ustrain)
-            if strain_noise_ustrain is not None
-            else (0.0005 * amp if amp > 0.0 else 0.001)
+            float(strain_noise_ustrain) if strain_noise_ustrain is not None else (0.0005 * amp if amp > 0.0 else 0.001)
         )
         if ruido_ustrain < 0.0:
             raise ValueError("strain_noise_ustrain deve ser >= 0")
@@ -2011,8 +2176,10 @@ class SignatureGenerator:
                 z_fim_ant = z_ini - span
             t_a0 = float(self.time[i_a0])
             t_a1 = float(self.time[i_a1])
-            z_ridge = z_ini + (z_fim_ant - z_ini) * (self.time[i_a0:i_a1 + 1] - t_a0) / max(t_a1 - t_a0, dt_s)
-            rate[i_a0:i_a1 + 1] += (0.5 * band_rate) * np.exp(
+            z_ridge = z_ini + (z_fim_ant - z_ini) * (self.time[i_a0 : i_a1 + 1] - t_a0) / max(  # noqa: E203
+                t_a1 - t_a0, dt_s
+            )
+            rate[i_a0 : i_a1 + 1] += (0.5 * band_rate) * np.exp(  # noqa: E203
                 -0.5 * ((self.depth[None, :] - z_ridge[:, None]) / sigma_ridge) ** 2
             )
             ant_time_mean = 0.5 * (t_a0 + t_a1)
@@ -2051,8 +2218,10 @@ class SignatureGenerator:
             0.5 * (1.0 + np.cos(np.pi * np.clip(u_bump, -1.0, 1.0))),
             0.0,
         )
-        rate += (2.0 * band_rate) * bump[:, None] * np.exp(
-            -0.5 * ((self.depth[None, :] - perf_depth) / (0.35 * gauge)) ** 2
+        rate += (
+            (2.0 * band_rate)
+            * bump[:, None]
+            * np.exp(-0.5 * ((self.depth[None, :] - perf_depth) / (0.35 * gauge)) ** 2)
         )
 
         if include_band:
@@ -2120,71 +2289,77 @@ class SignatureGenerator:
 
         esperados: List[str] = []
         if include_heart:
-            esperados.append('heart_shape')
+            esperados.append("heart_shape")
         if include_band:
-            esperados.append('convergence_band')
+            esperados.append("convergence_band")
         if include_blue_wings:
-            esperados.append('blue_wings')
+            esperados.append("blue_wings")
         if include_break_line and include_band and n_band >= 3:
-            esperados.append('break_line')
+            esperados.append("break_line")
         if include_shutin_reversal and include_band:
-            esperados.append('post_shutin_reversal')
+            esperados.append("post_shutin_reversal")
         if include_antenna:
-            esperados.append('antenna')
+            esperados.append("antenna")
 
         flags = {
-            'include_heart': bool(include_heart),
-            'include_antenna': bool(include_antenna),
-            'include_break_line': bool(include_break_line),
-            'include_shutin_reversal': bool(include_shutin_reversal),
-            'include_blue_wings': bool(include_blue_wings),
-            'include_band': bool(include_band),
+            "include_heart": bool(include_heart),
+            "include_antenna": bool(include_antenna),
+            "include_break_line": bool(include_break_line),
+            "include_shutin_reversal": bool(include_shutin_reversal),
+            "include_blue_wings": bool(include_blue_wings),
+            "include_band": bool(include_band),
         }
         shutin_efetivo = float(shutin_time_s) if include_shutin_reversal else None
 
-        sig = self._finalize(dts_data, das_data, EventSignatureType.FRAC_INTERFERENCE, {
-            'perf_depth_m': perf_depth,
-            'hit_depth_m': perf_depth,
-            'hit_time_s': hit_time_s,
-            'shutin_time_s': shutin_efetivo,
-            'gauge_length_m': gauge,
-            'dt_s': dt_s,
-            'dx_m': dx_m,
-            'sampling_rate_hz': 1.0 / dt_s,
-            'strain_amplitude_ustrain': amp,
-            'strain_noise_ustrain': float(ruido_ustrain),
-            'expected_band_width_m': expected_band_width_m,
-            **flags,
-        })
-        sig['strain'] = strain
-        sig['strain_rate'] = strain_rate
-        sig['metadata'] = {
-            'dt_s': dt_s,
-            'dx_m': dx_m,
-            'gauge_length_m': gauge,
-            'shutin_time_s': shutin_efetivo,
+        sig = self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.FRAC_INTERFERENCE,
+            {
+                "perf_depth_m": perf_depth,
+                "hit_depth_m": perf_depth,
+                "hit_time_s": hit_time_s,
+                "shutin_time_s": shutin_efetivo,
+                "gauge_length_m": gauge,
+                "dt_s": dt_s,
+                "dx_m": dx_m,
+                "sampling_rate_hz": 1.0 / dt_s,
+                "strain_amplitude_ustrain": amp,
+                "strain_noise_ustrain": float(ruido_ustrain),
+                "expected_band_width_m": expected_band_width_m,
+                **flags,
+            },
+        )
+        sig["strain"] = strain
+        sig["strain_rate"] = strain_rate
+        sig["metadata"] = {
+            "dt_s": dt_s,
+            "dx_m": dx_m,
+            "gauge_length_m": gauge,
+            "shutin_time_s": shutin_efetivo,
         }
-        sig['ground_truth'] = {
-            'expected_patterns': esperados,
-            'hit_time_s': hit_time_s,
-            'hit_depth_m': perf_depth,
-            'hit_channel': int(c_perf),
-            'hit_depth_rel_m': float(c_perf * dx_m),
-            'shutin_time_s': shutin_efetivo,
-            'injection_start_s': t_inj_inicio,
-            'band_top_md': band_top_md,
-            'band_bottom_md': band_bottom_md,
-            'band_width_m': expected_band_width_m,
-            'gauge_length_m': gauge,
-            'antenna_time_s': ant_time_mean,
-            'antenna_depth_m': ant_depth_mean,
-            'flags': flags,
+        sig["ground_truth"] = {
+            "expected_patterns": esperados,
+            "hit_time_s": hit_time_s,
+            "hit_depth_m": perf_depth,
+            "hit_channel": int(c_perf),
+            "hit_depth_rel_m": float(c_perf * dx_m),
+            "shutin_time_s": shutin_efetivo,
+            "injection_start_s": t_inj_inicio,
+            "band_top_md": band_top_md,
+            "band_bottom_md": band_bottom_md,
+            "band_width_m": expected_band_width_m,
+            "gauge_length_m": gauge,
+            "antenna_time_s": ant_time_mean,
+            "antenna_depth_m": ant_depth_mean,
+            "flags": flags,
         }
         return sig
 
     # --- 17. Water Breakthrough (Fase 9 / CL-12) ---
-    def generate_water_breakthrough(self, depth_center_m=1500.0, cluster_width_m=40.0,
-                                    delta_t_c=-8.0, producao_ramp=None, snr_db=30.0):
+    def generate_water_breakthrough(
+        self, depth_center_m=1500.0, cluster_width_m=40.0, delta_t_c=-8.0, producao_ramp=None, snr_db=30.0
+    ):
         """Gera a assinatura térmica de avanço de água (water breakthrough).
 
         Poço produtor com chegada de água mais fria: cluster térmico centrado
@@ -2259,9 +2434,7 @@ class SignatureGenerator:
         else:
             fracao_ramp = float(producao_ramp)
             if not np.isfinite(fracao_ramp) or not 0.0 < fracao_ramp <= 1.0:
-                raise ValueError(
-                    f"producao_ramp deve ser None ou 0 < frac <= 1, recebido {producao_ramp!r}"
-                )
+                raise ValueError(f"producao_ramp deve ser None ou 0 < frac <= 1, recebido {producao_ramp!r}")
         if snr_db is not None and (not np.isfinite(snr_db) or snr_db <= 0.0):
             raise ValueError(f"snr_db deve ser None ou > 0, recebido {snr_db!r}")
 
@@ -2289,29 +2462,35 @@ class SignatureGenerator:
         temperatura_ref = float(self.T_SURFACE + self.T_GRADIENT * depth_center_m)
         dts = temperatura_ref + campo
         if snr_db is not None:
-            potencia = float(np.mean(campo ** 2))
+            potencia = float(np.mean(campo**2))
             if potencia > 0.0:
                 desvio = np.sqrt(potencia / 10.0 ** (snr_db / 10.0))
                 dts = dts + self._rng.normal(0.0, desvio, dts.shape)
         das = np.zeros((self.n_t, self.n_z))
 
         return {
-            'dts': dts, 'das': das,
-            'signature_type': EventSignatureType.WATER_BREAKTHROUGH,
-            'parameters': {
-                'depth_center_m': float(depth_center_m),
-                'cluster_width_m': float(cluster_width_m),
-                'delta_t_c': float(delta_t_c),
-                'producao_ramp': float(fracao_ramp),
-                'snr_db': None if snr_db is None else float(snr_db),
+            "dts": dts,
+            "das": das,
+            "signature_type": EventSignatureType.WATER_BREAKTHROUGH,
+            "parameters": {
+                "depth_center_m": float(depth_center_m),
+                "cluster_width_m": float(cluster_width_m),
+                "delta_t_c": float(delta_t_c),
+                "producao_ramp": float(fracao_ramp),
+                "snr_db": None if snr_db is None else float(snr_db),
             },
         }
 
     # --- 18. FIP Pressurization (Fase 9 / CL-12) ---
-    def generate_fip_pressurization(self, p_q_mpa=None, q_break_m3_min=4.0,
-                                    pre_slope_mpa_per_m3min=1.2,
-                                    post_slope_mpa_per_m3min=3.0,
-                                    n_pontos=200, ruido_mpa=0.0):
+    def generate_fip_pressurization(
+        self,
+        p_q_mpa=None,
+        q_break_m3_min=4.0,
+        pre_slope_mpa_per_m3min=1.2,
+        post_slope_mpa_per_m3min=3.0,
+        n_pontos=200,
+        ruido_mpa=0.0,
+    ):
         """Gera séries sintéticas pressão [MPa] × vazão [m³/min] com FIP conhecida.
 
         Curva de pressurização de poço com quebra de inclinação ("joelho") em
@@ -2379,25 +2558,31 @@ class SignatureGenerator:
         pressao = np.where(
             vazao <= q_break_m3_min,
             base + pre_slope_mpa_per_m3min * vazao,
-            base + pre_slope_mpa_per_m3min * q_break_m3_min
-            + post_slope_mpa_per_m3min * (vazao - q_break_m3_min),
+            base + pre_slope_mpa_per_m3min * q_break_m3_min + post_slope_mpa_per_m3min * (vazao - q_break_m3_min),
         )
         if ruido_mpa > 0.0:
             pressao = pressao + self._rng.normal(0.0, ruido_mpa, pressao.shape)
 
         return {
-            'pressao_mpa': pressao.astype(np.float64),
-            'vazao_m3_min': vazao.astype(np.float64),
-            'fip_esperado_mpa': float(base + pre_slope_mpa_per_m3min * q_break_m3_min),
-            'q_joelho_esperado': float(q_break_m3_min),
+            "pressao_mpa": pressao.astype(np.float64),
+            "vazao_m3_min": vazao.astype(np.float64),
+            "fip_esperado_mpa": float(base + pre_slope_mpa_per_m3min * q_break_m3_min),
+            "q_joelho_esperado": float(q_break_m3_min),
         }
 
     # --- 19. Fratura Hidráulica KGD (Fase 8, geomecânica acoplada) ---
-    def generate_hydraulic_fracture_kgd(self, regime="tenacidade", e_pascal=20e9,
-                                        poisson=0.20, k1c_pam_sqrt=1.5e6,
-                                        viscosidade_pa_s=0.002, vazao_m3_s=0.05,
-                                        altura_m=30.0, tempo_total_s=600.0,
-                                        snr_db=25.0):
+    def generate_hydraulic_fracture_kgd(
+        self,
+        regime="tenacidade",
+        e_pascal=20e9,
+        poisson=0.20,
+        k1c_pam_sqrt=1.5e6,
+        viscosidade_pa_s=0.002,
+        vazao_m3_s=0.05,
+        altura_m=30.0,
+        tempo_total_s=600.0,
+        snr_db=25.0,
+    ):
         """Gera a assinatura de fratura hidráulica KGD (Fase 8, geomecânica).
 
         Acoplamento com o propagador geomecânico KGD lumped do núcleo C++20
@@ -2483,22 +2668,26 @@ class SignatureGenerator:
             raise ValueError(f"snr_db deve ser finito e >= 0, recebido {snr_db!r}")
 
         propagacao = _propaga_fratura_kgd(
-            regime=regime, e_pascal=e_pascal, poisson=poisson,
-            k1c_pam_sqrt=k1c_pam_sqrt, viscosidade_pa_s=viscosidade_pa_s,
-            vazao_m3_s=vazao_m3_s, altura_m=altura_m,
-            tempo_total_s=float(tempo_total_s), n_passos=600, n_x=128,
+            regime=regime,
+            e_pascal=e_pascal,
+            poisson=poisson,
+            k1c_pam_sqrt=k1c_pam_sqrt,
+            viscosidade_pa_s=viscosidade_pa_s,
+            vazao_m3_s=vazao_m3_s,
+            altura_m=altura_m,
+            tempo_total_s=float(tempo_total_s),
+            n_passos=600,
+            n_x=128,
         )
 
         # Reamostra L(t) e p_net(t) na grade temporal da aquisição.
         tempos_prop = np.asarray(propagacao["tempos_s"], dtype=np.float64)
-        L_t = np.interp(self.time, tempos_prop,
-                        np.asarray(propagacao["comprimento_m"], dtype=np.float64))
-        p_net_t = np.interp(self.time, tempos_prop,
-                            np.asarray(propagacao["pressao_net_pa"], dtype=np.float64))
+        L_t = np.interp(self.time, tempos_prop, np.asarray(propagacao["comprimento_m"], dtype=np.float64))
+        p_net_t = np.interp(self.time, tempos_prop, np.asarray(propagacao["pressao_net_pa"], dtype=np.float64))
 
         z_centro = 0.5 * (self.depth[0] + self.depth[-1])
-        amp_das = 2.0e-3       # amplitude de pico do envelope DAS [unidade sintética]
-        resfriamento = -15.0   # resfriamento da zona fracturada [°C]
+        amp_das = 2.0e-3  # amplitude de pico do envelope DAS [unidade sintética]
+        resfriamento = -15.0  # resfriamento da zona fracturada [°C]
         fator_ruido = amp_das * 10.0 ** (-float(snr_db) / 20.0)
 
         # Limita a frente ao trecho monitorado (uma asa de extensão máxima).
@@ -2513,34 +2702,35 @@ class SignatureGenerator:
                 # Envelope gaussiano da banda: frente em z_centro + L_i,
                 # espalhamento proporcional a L_i (mínimo: 2 canais).
                 sigma = max(0.15 * L_i, 2.0 * self.well.dx_m)
-                envelope = amp_das * np.exp(
-                    -0.5 * ((self.depth - (z_centro + L_i)) / sigma) ** 2
-                )
+                envelope = amp_das * np.exp(-0.5 * ((self.depth - (z_centro + L_i)) / sigma) ** 2)
                 # Limita a banda à região fracturada (poço → frente).
                 envelope[self.depth > z_centro + L_i + 3.0 * sigma] = 0.0
                 envelope[self.depth < z_centro] = 0.0
                 das_data[i, :] = envelope
                 banda = envelope != 0.0
                 if np.any(banda):
-                    das_data[i, banda] += (
-                        fator_ruido * self._rng.standard_normal(int(np.count_nonzero(banda)))
-                    )
+                    das_data[i, banda] += fator_ruido * self._rng.standard_normal(int(np.count_nonzero(banda)))
                 # Zona resfriada ao redor do poço, largura ∝ L(t).
                 sigma_t = max(0.4 * L_i, 2.0 * self.well.dx_m)
                 zona = (self.depth >= z_centro) & (self.depth <= z_centro + L_i)
-                temp_profile[zona] += resfriamento * np.exp(
-                    -0.5 * ((self.depth[zona] - z_centro) / sigma_t) ** 2
-                )
+                temp_profile[zona] += resfriamento * np.exp(-0.5 * ((self.depth[zona] - z_centro) / sigma_t) ** 2)
             dts_data[i, :] = temp_profile
 
-        return self._finalize(dts_data, das_data,
-                              EventSignatureType.HYDRAULIC_FRACTURE_KGD, {
-            'regime': str(propagacao["metadados"]["regime"]),
-            'e_pascal': float(e_pascal), 'poisson': float(poisson),
-            'k1c_pam_sqrt': float(k1c_pam_sqrt),
-            'viscosidade_pa_s': float(viscosidade_pa_s),
-            'vazao_m3_s': float(vazao_m3_s), 'altura_m': float(altura_m),
-            'tempo_total_s': float(tempo_total_s), 'snr_db': float(snr_db),
-            'frac_half_length_m': L_t.astype(np.float64),
-            'frac_net_pressure_pa': p_net_t.astype(np.float64),
-        })
+        return self._finalize(
+            dts_data,
+            das_data,
+            EventSignatureType.HYDRAULIC_FRACTURE_KGD,
+            {
+                "regime": str(propagacao["metadados"]["regime"]),
+                "e_pascal": float(e_pascal),
+                "poisson": float(poisson),
+                "k1c_pam_sqrt": float(k1c_pam_sqrt),
+                "viscosidade_pa_s": float(viscosidade_pa_s),
+                "vazao_m3_s": float(vazao_m3_s),
+                "altura_m": float(altura_m),
+                "tempo_total_s": float(tempo_total_s),
+                "snr_db": float(snr_db),
+                "frac_half_length_m": L_t.astype(np.float64),
+                "frac_net_pressure_pa": p_net_t.astype(np.float64),
+            },
+        )

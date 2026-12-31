@@ -40,13 +40,15 @@ class DASFeatureExtractor:
     DTSFeatureExtractor : Extrator equivalente para perfis de temperatura (°C).
     """
 
-    def __init__(self,
-                 stats: bool = True,
-                 spectral: bool = True,
-                 wavelet: bool = False,
-                 das_specific: bool = True,
-                 fs_hz: Optional[float] = None,
-                 channel_spacing_m: Optional[float] = None):
+    def __init__(
+        self,
+        stats: bool = True,
+        spectral: bool = True,
+        wavelet: bool = False,
+        das_specific: bool = True,
+        fs_hz: Optional[float] = None,
+        channel_spacing_m: Optional[float] = None,
+    ):
         """Inicializa o extrator DAS.
 
         Parameters
@@ -107,16 +109,19 @@ class DASFeatureExtractor:
 
     def _statistical_features(self, patch: np.ndarray) -> np.ndarray:
         """Retorna 8 estatísticas globais `[média, desvio, mediana, p25, p75, máx|x|, skew, kurtose]`."""
-        return np.array([
-            patch.mean(),
-            patch.std(),
-            np.median(patch),
-            np.percentile(patch, 25),
-            np.percentile(patch, 75),
-            np.max(np.abs(patch)),
-            float(stats.skew(patch.ravel())),
-            float(stats.kurtosis(patch.ravel())),
-        ], dtype=np.float32)
+        return np.array(
+            [
+                patch.mean(),
+                patch.std(),
+                np.median(patch),
+                np.percentile(patch, 25),
+                np.percentile(patch, 75),
+                np.max(np.abs(patch)),
+                float(stats.skew(patch.ravel())),
+                float(stats.kurtosis(patch.ravel())),
+            ],
+            dtype=np.float32,
+        )
 
     def _spectral_features(self, patch: np.ndarray) -> np.ndarray:
         """Features espectrais via Welch ao longo do tempo (média por canal).
@@ -143,12 +148,15 @@ class DASFeatureExtractor:
             psd_per_channel.append(psd)
 
         psd_mean = np.mean(psd_per_channel, axis=0)
-        return np.array([
-            psd_mean.mean(),
-            psd_mean.std(),
-            psd_mean.max(),
-            float(f[np.argmax(psd_mean)] if len(f) > 0 else 0.0),
-        ], dtype=np.float32)
+        return np.array(
+            [
+                psd_mean.mean(),
+                psd_mean.std(),
+                psd_mean.max(),
+                float(f[np.argmax(psd_mean)] if len(f) > 0 else 0.0),
+            ],
+            dtype=np.float32,
+        )
 
     def _wavelet_features(self, patch: np.ndarray) -> np.ndarray:
         """Features wavelet simplificadas usando CWT Morlet no canal 0.
@@ -171,16 +179,18 @@ class DASFeatureExtractor:
 
         # Usa apenas o primeiro canal para simplificar
         widths = np.arange(1, min(16, n_t // 2))
-        w = morlet2(min(n_t, 64), 6)
         try:
             coef = cwt(patch[:, 0], lambda t, w: morlet2(t, w).imag, widths)
             energy = np.abs(coef) ** 2
-            return np.array([
-                energy.mean(),
-                energy.std(),
-                energy.max(),
-                float(np.unravel_index(np.argmax(energy), energy.shape)[0]),
-            ], dtype=np.float32)
+            return np.array(
+                [
+                    energy.mean(),
+                    energy.std(),
+                    energy.max(),
+                    float(np.unravel_index(np.argmax(energy), energy.shape)[0]),
+                ],
+                dtype=np.float32,
+            )
         except Exception:
             return np.zeros(4, dtype=np.float32)
 
@@ -222,9 +232,7 @@ class DASFeatureExtractor:
             if lag == 0:
                 velocities.append(0.0)
             elif self.fs_hz and self.channel_spacing_m:
-                velocities.append(
-                    float(np.sign(lag) * self.channel_spacing_m * self.fs_hz / abs(lag))
-                )
+                velocities.append(float(np.sign(lag) * self.channel_spacing_m * self.fs_hz / abs(lag)))
             else:
                 velocities.append(float(np.sign(lag) / abs(lag)))
         return float(np.median(velocities)) if velocities else 0.0
@@ -256,12 +264,15 @@ class DASFeatureExtractor:
         # sempre-positiva removida na Onda 2, ML:D-04)
         apparent_velocity = self._apparent_velocity(patch)
 
-        return np.array([
-            strain_rate,
-            apparent_velocity,
-            np.max(patch) - np.min(patch),  # amplitude pico-a-pico
-            float(np.argmax(np.abs(patch)) / max(patch.size, 1)),
-        ], dtype=np.float32)
+        return np.array(
+            [
+                strain_rate,
+                apparent_velocity,
+                np.max(patch) - np.min(patch),  # amplitude pico-a-pico
+                float(np.argmax(np.abs(patch)) / max(patch.size, 1)),
+            ],
+            dtype=np.float32,
+        )
 
 
 class DTSFeatureExtractor:
@@ -281,12 +292,14 @@ class DTSFeatureExtractor:
     preserva o comportamento legado.
     """
 
-    def __init__(self,
-                 stats: bool = True,
-                 spectral: bool = True,
-                 thermal: bool = True,
-                 anomaly: bool = True,
-                 fs_hz: Optional[float] = None):
+    def __init__(
+        self,
+        stats: bool = True,
+        spectral: bool = True,
+        thermal: bool = True,
+        anomaly: bool = True,
+        fs_hz: Optional[float] = None,
+    ):
         """Inicializa o extrator DTS.
 
         Parameters
@@ -344,16 +357,19 @@ class DTSFeatureExtractor:
 
     def _statistical_features(self, patch: np.ndarray) -> np.ndarray:
         """Retorna 8 estatísticas `[média, desvio, mediana, p25, p75, máx|x|]` em °C + skew/kurtose."""
-        return np.array([
-            patch.mean(),
-            patch.std(),
-            np.median(patch),
-            np.percentile(patch, 25),
-            np.percentile(patch, 75),
-            np.max(np.abs(patch)),
-            float(stats.skew(patch.ravel())),
-            float(stats.kurtosis(patch.ravel())),
-        ], dtype=np.float32)
+        return np.array(
+            [
+                patch.mean(),
+                patch.std(),
+                np.median(patch),
+                np.percentile(patch, 25),
+                np.percentile(patch, 75),
+                np.max(np.abs(patch)),
+                float(stats.skew(patch.ravel())),
+                float(stats.kurtosis(patch.ravel())),
+            ],
+            dtype=np.float32,
+        )
 
     def _spectral_features(self, patch: np.ndarray) -> np.ndarray:
         """Features espectrais via Welch ao longo do tempo (média por canal).
@@ -379,12 +395,15 @@ class DTSFeatureExtractor:
             psd_per_channel.append(psd)
 
         psd_mean = np.mean(psd_per_channel, axis=0)
-        return np.array([
-            psd_mean.mean(),
-            psd_mean.std(),
-            psd_mean.max(),
-            float(f[np.argmax(psd_mean)] if len(f) > 0 else 0.0),
-        ], dtype=np.float32)
+        return np.array(
+            [
+                psd_mean.mean(),
+                psd_mean.std(),
+                psd_mean.max(),
+                float(f[np.argmax(psd_mean)] if len(f) > 0 else 0.0),
+            ],
+            dtype=np.float32,
+        )
 
     def delta_T_over_xf(self, patch: np.ndarray, depth_step_m: float) -> float:
         """Razão ΔT do cluster térmico / extensão X_f em °C/m (ML:E-05).
@@ -451,20 +470,23 @@ class DTSFeatureExtractor:
         # Gradiente geotérmico médio no tempo (dT/dz)
         gradients = np.zeros((n_t, n_c - 1), dtype=np.float32)
         for t in range(n_t):
-            gradients[t, :] = np.gradient(patch[t, :], depth_step_m)[:n_c - 1]
+            gradients[t, :] = np.gradient(patch[t, :], depth_step_m)[: n_c - 1]
 
         mean_profile = np.mean(patch, axis=0)
         depth = np.arange(n_c) * depth_step_m
         geo_gradient = float(np.polyfit(depth, mean_profile, 1)[0])
 
-        return np.array([
-            geo_gradient,
-            gradients.mean(),
-            gradients.std(),
-            gradients.max(),
-            gradients.min(),
-            self.delta_T_over_xf(patch, depth_step_m),
-        ], dtype=np.float32)
+        return np.array(
+            [
+                geo_gradient,
+                gradients.mean(),
+                gradients.std(),
+                gradients.max(),
+                gradients.min(),
+                self.delta_T_over_xf(patch, depth_step_m),
+            ],
+            dtype=np.float32,
+        )
 
     def _anomaly_features(self, patch: np.ndarray) -> np.ndarray:
         """Features de anomalia: outliers temporais por canal (`|z| > 3.0`).
@@ -486,16 +508,18 @@ class DTSFeatureExtractor:
         anomaly_ratio = anomaly_mask.mean()
         max_zscore = np.max(np.abs(zscore))
 
-        return np.array([
-            anomaly_ratio,
-            max_zscore,
-            np.sum(anomaly_mask),
-            np.std(std_per_channel),
-        ], dtype=np.float32)
+        return np.array(
+            [
+                anomaly_ratio,
+                max_zscore,
+                np.sum(anomaly_mask),
+                np.std(std_per_channel),
+            ],
+            dtype=np.float32,
+        )
 
 
-def extract_features_batch(patches: list,
-                           extractor: Optional[DASFeatureExtractor] = None) -> np.ndarray:
+def extract_features_batch(patches: list, extractor: Optional[DASFeatureExtractor] = None) -> np.ndarray:
     """Extrai features de uma lista de patches NumPy 2D `(n_times, n_channels)`.
 
     Parameters

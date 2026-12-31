@@ -76,7 +76,7 @@ def _cenario_banda(largura: int = 5, amp: float = 0.2, seed: int = 1) -> np.ndar
     """Banda retilínea persistente centrada em z = 40 m a partir de t = 2 s."""
     rate = np.zeros((N_T, N_Z), dtype=np.float64)
     c0 = 40 - largura // 2
-    rate[20:120, c0:c0 + largura] = amp
+    rate[20:120, c0 : c0 + largura] = amp  # noqa: E203
     return _integrar_taxa(rate, seed=seed)
 
 
@@ -113,9 +113,7 @@ class TestComputeStrainRatePython:
             # Inclui explicitamente as bordas t=0 e t=n_times-1 (diferenças unilaterais).
             np.testing.assert_allclose(taxa[0], inclinacoes, atol=1e-12)
             np.testing.assert_allclose(taxa[-1], inclinacoes, atol=1e-12)
-            np.testing.assert_allclose(
-                taxa, np.broadcast_to(inclinacoes, strain.shape), atol=1e-12
-            )
+            np.testing.assert_allclose(taxa, np.broadcast_to(inclinacoes, strain.shape), atol=1e-12)
 
     def test_serie_de_duas_amostras_usa_diferenca_unilateral(self):
         strain = np.array([[1.0, 5.0], [3.5, 5.0]], dtype=np.float64)
@@ -212,15 +210,18 @@ class TestLFDASProcessorStrainRate:
         # A inclinação física é 2.5 µε/s — não 2.5 × 0.0042.
         np.testing.assert_allclose(taxa, 2.5, atol=1e-12)
 
-    @pytest.mark.parametrize("strain_ruim,dt_ruim", [
-        (np.zeros(10), 0.1),
-        (np.zeros((2, 3, 4)), 0.1),
-        (np.zeros((0, 4)), 0.1),
-        (np.zeros((10, 4)), 0.0),
-        (np.zeros((10, 4)), -1.0),
-        (np.zeros((10, 4)), np.nan),
-        (np.zeros((10, 4)), np.inf),
-    ])
+    @pytest.mark.parametrize(
+        "strain_ruim,dt_ruim",
+        [
+            (np.zeros(10), 0.1),
+            (np.zeros((2, 3, 4)), 0.1),
+            (np.zeros((0, 4)), 0.1),
+            (np.zeros((10, 4)), 0.0),
+            (np.zeros((10, 4)), -1.0),
+            (np.zeros((10, 4)), np.nan),
+            (np.zeros((10, 4)), np.inf),
+        ],
+    )
     def test_validacao_de_array_e_dt(self, strain_ruim, dt_ruim):
         proc = _lfdas_rapido()
         with pytest.raises(ValueError):
@@ -328,20 +329,23 @@ class TestFractureSignatureDetector:
         assert com["metadata"]["shutin_time_s"] == pytest.approx(8.0)
         assert com["by_pattern"]["post_shutin_reversal"][0]["time_s"] == pytest.approx(8.0)
 
-    @pytest.mark.parametrize("kwargs", [
-        {"dt_s": 0.0, "dx_m": 1.0},
-        {"dt_s": -0.1, "dx_m": 1.0},
-        {"dt_s": np.nan, "dx_m": 1.0},
-        {"dt_s": DT, "dx_m": 0.0},
-        {"dt_s": DT, "dx_m": -1.0},
-        {"dt_s": DT, "dx_m": np.inf},
-        {"dt_s": DT, "dx_m": 1.0, "gauge_length_m": 0.0},
-        {"dt_s": DT, "dx_m": 1.0, "gauge_length_m": np.nan},
-        {"dt_s": DT, "dx_m": 1.0, "shutin_time_s": -1.0},
-        {"dt_s": DT, "dx_m": 1.0, "shutin_time_s": np.nan},
-        {"dt_s": DT, "dx_m": 1.0, "shutin_time_s": np.inf},
-        {"dt_s": DT, "dx_m": 1.0, "shutin_time_s": True},
-    ])
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"dt_s": 0.0, "dx_m": 1.0},
+            {"dt_s": -0.1, "dx_m": 1.0},
+            {"dt_s": np.nan, "dx_m": 1.0},
+            {"dt_s": DT, "dx_m": 0.0},
+            {"dt_s": DT, "dx_m": -1.0},
+            {"dt_s": DT, "dx_m": np.inf},
+            {"dt_s": DT, "dx_m": 1.0, "gauge_length_m": 0.0},
+            {"dt_s": DT, "dx_m": 1.0, "gauge_length_m": np.nan},
+            {"dt_s": DT, "dx_m": 1.0, "shutin_time_s": -1.0},
+            {"dt_s": DT, "dx_m": 1.0, "shutin_time_s": np.nan},
+            {"dt_s": DT, "dx_m": 1.0, "shutin_time_s": np.inf},
+            {"dt_s": DT, "dx_m": 1.0, "shutin_time_s": True},
+        ],
+    )
     def test_detect_valida_parametros_fisicos(self, kwargs):
         det = FractureSignatureDetector()
         with pytest.raises(ValueError):
@@ -353,17 +357,20 @@ class TestFractureSignatureDetector:
         with pytest.raises(ValueError):
             det.detect(np.zeros(shape_ruim), dt_s=DT, dx_m=DZ)
 
-    @pytest.mark.parametrize("attr,valor", [
-        ("min_confidence", 0.0),
-        ("min_confidence", 1.2),
-        ("min_snr", -1.0),
-        ("convergence_width_min_ratio", 0.0),
-        ("antenna_max_rms_residual_m", 0.0),
-        ("shutin_reversal_min_snr", np.nan),
-        ("smoothing", -1),
-        ("smoothing", 1.5),
-        ("smoothing", True),
-    ])
+    @pytest.mark.parametrize(
+        "attr,valor",
+        [
+            ("min_confidence", 0.0),
+            ("min_confidence", 1.2),
+            ("min_snr", -1.0),
+            ("convergence_width_min_ratio", 0.0),
+            ("antenna_max_rms_residual_m", 0.0),
+            ("shutin_reversal_min_snr", np.nan),
+            ("smoothing", -1),
+            ("smoothing", 1.5),
+            ("smoothing", True),
+        ],
+    )
     def test_detect_rejeita_limiares_calibrados_invalidos(self, attr, valor):
         det = FractureSignatureDetector()
         setattr(det, attr, valor)
@@ -392,10 +399,7 @@ class TestCalibracaoDoDetector:
         assert len(antes["by_pattern"]["convergence_band"]) == 1
 
         cal = carrega_calibracao_lua(
-            lua=(
-                "return { thresholds = { "
-                "min_snr = 30.0, smoothing = 2, convergence_width_max_ratio = 2.0 } }"
-            )
+            lua=("return { thresholds = { " "min_snr = 30.0, smoothing = 2, convergence_width_max_ratio = 2.0 } }")
         )
         aplicados = aplica_calibracao(det, cal)
         assert aplicados == {
@@ -442,9 +446,7 @@ class TestCalibracaoDoDetector:
             t = T[it]
             z_ant = 10.0 + 2.0 * (t - 1.0) + 0.4 * math.sin(2.0 * math.pi * (t - 1.0) / 2.5)
             rate[it] = 0.5 * np.exp(-0.5 * ((z - z_ant) / 0.25) ** 2)
-        rate += 2.0 * np.exp(-0.5 * ((T[:, None] - 9.0) / 0.5) ** 2) * np.exp(
-            -0.5 * ((z[None, :] - 25.0) / 0.6) ** 2
-        )
+        rate += 2.0 * np.exp(-0.5 * ((T[:, None] - 9.0) / 0.5) ** 2) * np.exp(-0.5 * ((z[None, :] - 25.0) / 0.6) ** 2)
         strain = _integrar_taxa(rate, seed=4)
 
         det = FractureSignatureDetector()

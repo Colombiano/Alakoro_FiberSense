@@ -17,7 +17,6 @@ são pulados com aviso registrado — nunca falham o benchmark inteiro.
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
@@ -81,10 +80,7 @@ def carrega_config_benchmark(caminho: str) -> Dict[str, Any]:
             from lupa import lua_type
 
             if lua_type(tabela) != "table":
-                raise ValueError(
-                    "o script de benchmark deve retornar uma tabela Lua "
-                    "(return { ... })"
-                )
+                raise ValueError("o script de benchmark deve retornar uma tabela Lua " "(return { ... })")
             tabela = tabela_para_dict(tabela)
         except ImportError:
             raise
@@ -157,9 +153,7 @@ def _disponibilidade_metodo(metodo: str) -> Optional[str]:
         if not deps["openmvs"]:
             return "OpenMVS (DensifyPointCloud) não está no PATH"
         if metodo == "colmap-cuda":
-            binario, cuda = fotogrametria.escolhe_binario_colmap(
-                ConfigFotogrametria(dir_fotos=".", dir_saida=".")
-            )
+            binario, cuda = fotogrametria.escolhe_binario_colmap(ConfigFotogrametria(dir_fotos=".", dir_saida="."))
             if not cuda:
                 return f"binário COLMAP com CUDA indisponível (usando '{binario}')"
     elif metodo.startswith("odm"):
@@ -182,7 +176,9 @@ def _docker_gpu_disponivel() -> bool:
     try:
         proc = subprocess.run(
             ["docker", "run", "--rm", "--gpus", "all", "alpine", "true"],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True,
+            text=True,
+            timeout=120,
         )
         ok = proc.returncode == 0
     except (OSError, subprocess.SubprocessError):
@@ -252,9 +248,7 @@ def benchmark_reconstrucao(
                 )
                 kwargs["colmap_bin"] = binario
             tarefa = lambda: fotogrametria.gerar_reconstrucao_colmap(  # noqa: E731
-                ConfigFotogrametria(
-                    dir_fotos=dir_fotos, dir_saida=saida, usar_gpu=True, **kwargs
-                ),
+                ConfigFotogrametria(dir_fotos=dir_fotos, dir_saida=saida, usar_gpu=True, **kwargs),
                 executar=True,
             )
         else:  # odm-cpu / odm-gpu
@@ -276,7 +270,5 @@ def benchmark_reconstrucao(
 
     cpu = relatorio["metodos"].get("colmap-cpu", {}).get("media")
     gpu = relatorio["metodos"].get("colmap-cuda", {}).get("media")
-    relatorio["speedup_gpu_cpu"] = (
-        float(cpu) / float(gpu) if cpu and gpu and gpu > 0 else None
-    )
+    relatorio["speedup_gpu_cpu"] = float(cpu) / float(gpu) if cpu and gpu and gpu > 0 else None
     return relatorio

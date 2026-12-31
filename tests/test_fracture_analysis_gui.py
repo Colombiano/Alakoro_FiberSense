@@ -198,17 +198,20 @@ def test_selecao_na_lista_isola_padrao_e_toggle_restaura_uniao(qtbot):
     np.testing.assert_array_equal(janela.viewer_strain.overlay_item.image[..., 3], alpha_uniao)
 
 
-@pytest.mark.parametrize("strain_ruim,taxa_ruim,rel_ruim,exc", [
-    (np.zeros(10), np.zeros(10), {"patterns": []}, ValueError),
-    (np.zeros((2, 3, 4)), np.zeros((2, 3, 4)), {"patterns": []}, ValueError),
-    (np.zeros((0, 10)), np.zeros((0, 10)), {"patterns": []}, ValueError),
-    (np.zeros((10, 0)), np.zeros((10, 0)), {"patterns": []}, ValueError),
-    (np.zeros((80, 40)), np.zeros((80, 39)), {"patterns": []}, ValueError),
-    (np.zeros((80, 40)), np.zeros((80, 40)), {}, ValueError),
-    (np.zeros((80, 40)), np.zeros((80, 40)), {"patterns": "heart_shape"}, ValueError),
-    (np.zeros((80, 40)), np.zeros((80, 40)), {"patterns": [1]}, ValueError),
-    (np.zeros((80, 40)), np.zeros((80, 40)), [], TypeError),
-])
+@pytest.mark.parametrize(
+    "strain_ruim,taxa_ruim,rel_ruim,exc",
+    [
+        (np.zeros(10), np.zeros(10), {"patterns": []}, ValueError),
+        (np.zeros((2, 3, 4)), np.zeros((2, 3, 4)), {"patterns": []}, ValueError),
+        (np.zeros((0, 10)), np.zeros((0, 10)), {"patterns": []}, ValueError),
+        (np.zeros((10, 0)), np.zeros((10, 0)), {"patterns": []}, ValueError),
+        (np.zeros((80, 40)), np.zeros((80, 39)), {"patterns": []}, ValueError),
+        (np.zeros((80, 40)), np.zeros((80, 40)), {}, ValueError),
+        (np.zeros((80, 40)), np.zeros((80, 40)), {"patterns": "heart_shape"}, ValueError),
+        (np.zeros((80, 40)), np.zeros((80, 40)), {"patterns": [1]}, ValueError),
+        (np.zeros((80, 40)), np.zeros((80, 40)), [], TypeError),
+    ],
+)
 def test_entradas_invalidas_rejeitadas(qtbot, strain_ruim, taxa_ruim, rel_ruim, exc):
     janela = JanelaAnaliseFraturamento()
     qtbot.addWidget(janela)
@@ -243,9 +246,7 @@ def test_integracao_real_com_detector_em_array_pequeno(qtbot):
     strain = np.cumsum(rate, axis=0) * dt_s + np.random.default_rng(3).normal(0.0, 0.0005, rate.shape)
     taxa = compute_strain_rate(strain, dt_s=dt_s, smoothing=0)
 
-    rel = fracture_signature_detection(
-        strain, strain_rate=taxa, dt_s=dt_s, dx_m=1.0, gauge_length_m=5.0
-    )
+    rel = fracture_signature_detection(strain, strain_rate=taxa, dt_s=dt_s, dx_m=1.0, gauge_length_m=5.0)
     janela.atualizar(strain, taxa, rel)
 
     textos = [janela.lista_resultados.item(i).text() for i in range(janela.lista_resultados.count())]

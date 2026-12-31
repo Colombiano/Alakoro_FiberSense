@@ -26,12 +26,12 @@ def to_numpy(patch: AlakoroPatch) -> np.ndarray:
     return patch.data
 
 
-def from_numpy(data: np.ndarray,
-               time: Optional[np.ndarray] = None,
-               distance: Optional[np.ndarray] = None,
-               modality: str = "das") -> AlakoroPatch:
+def from_numpy(
+    data: np.ndarray, time: Optional[np.ndarray] = None, distance: Optional[np.ndarray] = None, modality: str = "das"
+) -> AlakoroPatch:
     """Cria AlakoroPatch a partir de arrays NumPy."""
     from .dasdae import DASDAEAdapter
+
     dc_patch = DASDAEAdapter.array_to_patch(data, modality=modality)
 
     if time is not None:
@@ -45,6 +45,7 @@ def from_numpy(data: np.ndarray,
 def to_dataframe(patch: AlakoroPatch) -> "pd.DataFrame":
     """Converte AlakoroPatch para pandas DataFrame."""
     import pandas as pd
+
     time = np.asarray(patch.coords.get_array("time"))
     distance = np.asarray(patch.coords.get_array("distance"))
     return pd.DataFrame(
@@ -67,6 +68,7 @@ def from_dataframe(df: "pd.DataFrame", modality: str = "das") -> AlakoroPatch:
 def to_xarray(patch: AlakoroPatch) -> "xr.DataArray":
     """Converte AlakoroPatch para xarray DataArray."""
     import xarray as xr
+
     time = np.asarray(patch.coords.get_array("time"))
     distance = np.asarray(patch.coords.get_array("distance"))
     return xr.DataArray(
@@ -94,7 +96,7 @@ def to_obspy(patch: AlakoroPatch) -> "Stream":
 
 def from_obspy(stream: "Stream", distance_step: float = 1.0) -> AlakoroPatch:
     """Cria AlakoroPatch a partir de ObsPy Stream."""
-    from obspy.core import Stream
+    from obspy.core import Stream  # noqa: F401 - usado nas anotações string "Stream"
     from dascore.core.attrs import PatchAttrs
 
     if len(stream) == 0:
@@ -107,7 +109,6 @@ def from_obspy(stream: "Stream", distance_step: float = 1.0) -> AlakoroPatch:
     for i, tr in enumerate(stream):
         data[:, i] = tr.data
 
-    start_time = stream[0].stats.starttime.isoformat()
     dt_s = stream[0].stats.delta
 
     patch = Patch(

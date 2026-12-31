@@ -203,7 +203,11 @@ def decompoe_deformacao_dss(
                 beta_catalogo = beta_higro_ue_rh(props, "transversal", D_EMC_D_UR_PADRAO)
                 beta_teto = min(float(beta_ur_max), max(250.0, 1.5 * beta_catalogo))
                 higro[:, z], betas[z] = estima_componente_higroscopico(
-                    dss_sem_cabo[:, z], ur_2d[:, z], dt_s, tau_higro_s, beta_teto,
+                    dss_sem_cabo[:, z],
+                    ur_2d[:, z],
+                    dt_s,
+                    tau_higro_s,
+                    beta_teto,
                 )
 
     mecanico = dss_sem_cabo - higro

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import traceback
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 from PySide6.QtCore import QObject, Signal
@@ -19,9 +19,9 @@ from alakoro.io.alakoro_spool import AlakoroPatch
 class BatchWorker(QObject):
     """Processa múltiplos arquivos com o mesmo pipeline."""
 
-    file_started = Signal(str)          # path do arquivo atual
+    file_started = Signal(str)  # path do arquivo atual
     file_finished = Signal(str, object)  # path, resultado
-    file_error = Signal(str, str)       # path, mensagem
+    file_error = Signal(str, str)  # path, mensagem
     progress_percent = Signal(int)
     finished = Signal()
 
@@ -102,6 +102,7 @@ class BatchWorker(QObject):
 
         if self.export_format == "nc":
             import xarray as xr
+
             xr.DataArray(patch.data, dims=("time", "channel")).to_netcdf(out_path)
         elif self.export_format == "npy":
             np.save(out_path, patch.data)
@@ -109,6 +110,7 @@ class BatchWorker(QObject):
             np.savetxt(out_path, patch.data, delimiter=",")
         elif self.export_format in ("png", "jpg"):
             import matplotlib.pyplot as plt
+
             plt.imsave(out_path, patch.data.T, cmap="RdBu_r")
         else:
             np.save(out_path, patch.data)

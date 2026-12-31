@@ -17,7 +17,7 @@ by `carrega_cenario_lua`.
 from __future__ import annotations
 
 from dataclasses import fields as campos_dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -63,8 +63,11 @@ def _amostra_mapa(mapa: Optional[np.ndarray], x_m: float, y_m: float, gsd_m_px: 
 
 
 def _criticidade_media_segmento(
-    mapa_criticidade: np.ndarray, p0: np.ndarray, p1: np.ndarray,
-    gsd_m_px: float, passo_m: float,
+    mapa_criticidade: np.ndarray,
+    p0: np.ndarray,
+    p1: np.ndarray,
+    gsd_m_px: float,
+    passo_m: float,
 ) -> float:
     """Média da criticidade no segmento, amostrada a cada ~`passo_m` [m]."""
     comprimento = float(np.hypot(p1[0] - p0[0], p1[1] - p0[1]))
@@ -162,8 +165,7 @@ def rota_para_geometria(
             material = material_padrao
         orientacao = _classifica_orientacao(p1[0] - p0[0], p1[1] - p0[1])
         crit = (
-            _criticidade_media_segmento(mapa_criticidade, p0, p1, gsd, passo)
-            if mapa_criticidade is not None else 0.0
+            _criticidade_media_segmento(mapa_criticidade, p0, p1, gsd, passo) if mapa_criticidade is not None else 0.0
         )
         segmentos.append(
             {
@@ -212,8 +214,7 @@ def rota_para_geometria(
         comprimento_fibra_m=float(comprimento_polilinha(pontos)),
         trechos=trechos,
         profundidade_posicoes=(
-            None if profundidade_posicoes is None
-            else np.asarray(profundidade_posicoes, dtype=float)
+            None if profundidade_posicoes is None else np.asarray(profundidade_posicoes, dtype=float)
         ),
     )
 
@@ -270,7 +271,7 @@ def _lista_lua(valores: List[Any], indent: int) -> str:
         return "{ " + ", ".join(_valor_lua(v, indent) for v in valores) + " }"
     linhas = []
     for i in range(0, len(valores), 8):
-        bloco = ", ".join(_valor_lua(v, indent) for v in valores[i:i + 8])
+        bloco = ", ".join(_valor_lua(v, indent) for v in valores[i : i + 8])  # noqa: E203
         linhas.append(f"{filho}{bloco},")
     return "{\n" + "\n".join(linhas) + f"\n{padrao}}}"
 

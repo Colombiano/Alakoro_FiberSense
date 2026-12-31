@@ -32,7 +32,7 @@ def _tijolo_sintetico(tam=256):
         off = (largura // 2) if (lin // altura) % 2 else 0
         for col in range(off, tam, largura):
             tom = rng.uniform(0.35, 0.8)
-            base[lin + 2:lin + altura - 2, col + 2:col + largura - 2] = tom
+            base[lin + 2 : lin + altura - 2, col + 2 : col + largura - 2] = tom  # noqa: E203
     return np.clip(base + rng.normal(0, 0.02, (tam, tam)), 0.0, 1.0)
 
 
@@ -69,8 +69,13 @@ class TestClassificacao:
     def test_features_presentes(self):
         r = classifica_fachada(_tijolo_sintetico(128))
         for chave in (
-            "contraste", "homogeneidade", "energia", "correlacao",
-            "anisotropia_energia", "fracao_uniforme", "entropia",
+            "contraste",
+            "homogeneidade",
+            "energia",
+            "correlacao",
+            "anisotropia_energia",
+            "fracao_uniforme",
+            "entropia",
         ):
             assert chave in r["features"]
             assert np.isfinite(r["features"][chave])

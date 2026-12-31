@@ -25,11 +25,9 @@ class MLOntoBridge:
     def __init__(self, ontology: Optional[OntologyModel] = None):
         self.onto = ontology or OntologyModel()
 
-    def add_event(self,
-                  prediction: Dict,
-                  well_id: str,
-                  event_type: str = "DetectedEvent",
-                  confidence_threshold: float = 0.5) -> bool:
+    def add_event(
+        self, prediction: Dict, well_id: str, event_type: str = "DetectedEvent", confidence_threshold: float = 0.5
+    ) -> bool:
         """
         Adiciona um evento predito à ontologia, se confiança for suficiente.
 

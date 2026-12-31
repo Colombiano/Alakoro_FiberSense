@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, Optional, Set, Union
+from typing import Any, Dict, Set, Union
 
 from alakoro.io.alakoro_spool import AlakoroPatch, AlakoroSpool
 
@@ -54,9 +54,7 @@ class BaseVendorDriver(ABC):
         return path.suffix.lower() in cls.supported_extensions
 
     @abstractmethod
-    def read(
-        self, path: Union[str, Path], **kwargs: Any
-    ) -> Union[AlakoroPatch, AlakoroSpool]:
+    def read(self, path: Union[str, Path], **kwargs: Any) -> Union[AlakoroPatch, AlakoroSpool]:
         """
         Lê um arquivo ou diretório e retorna AlakoroPatch ou AlakoroSpool.
         """

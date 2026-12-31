@@ -69,21 +69,29 @@ def _ler_cabecalho(arquivo) -> Tuple[str, Dict[str, Any]]:
             elementos[atual] = {"contagem": int(partes[2]), "props": []}
         elif partes[0] == "property" and atual is not None:
             if partes[1] == "list":
-                elementos[atual]["props"].append(
-                    ("list", partes[2], partes[3], partes[4])
-                )
+                elementos[atual]["props"].append(("list", partes[2], partes[3], partes[4]))
             else:
                 elementos[atual]["props"].append(("scalar", partes[1], partes[2]))
     return fmt, {"elementos": elementos, "textura": textura}
 
 
 _TIPOS = {
-    "char": (np.int8, 1), "int8": (np.int8, 1), "uchar": (np.uint8, 1),
-    "uint8": (np.uint8, 1), "short": (np.int16, 2), "int16": (np.int16, 2),
-    "ushort": (np.uint16, 2), "uint16": (np.uint16, 2),
-    "int": (np.int32, 4), "int32": (np.int32, 4), "uint": (np.uint32, 4),
-    "uint32": (np.uint32, 4), "float": (np.float32, 4), "float32": (np.float32, 4),
-    "double": (np.float64, 8), "float64": (np.float64, 8),
+    "char": (np.int8, 1),
+    "int8": (np.int8, 1),
+    "uchar": (np.uint8, 1),
+    "uint8": (np.uint8, 1),
+    "short": (np.int16, 2),
+    "int16": (np.int16, 2),
+    "ushort": (np.uint16, 2),
+    "uint16": (np.uint16, 2),
+    "int": (np.int32, 4),
+    "int32": (np.int32, 4),
+    "uint": (np.uint32, 4),
+    "uint32": (np.uint32, 4),
+    "float": (np.float32, 4),
+    "float32": (np.float32, 4),
+    "double": (np.float64, 8),
+    "float64": (np.float64, 8),
 }
 
 
@@ -130,8 +138,7 @@ def carrega_malha_texturizada(caminho: Union[str, Path]) -> Dict[str, Any]:
         fmt, schema = _ler_cabecalho(f)
         if fmt not in ("ascii", "binary_little_endian"):
             raise ValueError(
-                f"formato PLY '{fmt}' não suportado (use ascii ou "
-                "binary_little_endian; big-endian é recusado)"
+                f"formato PLY '{fmt}' não suportado (use ascii ou " "binary_little_endian; big-endian é recusado)"
             )
         elementos = schema["elementos"]
         if "vertex" not in elementos or "face" not in elementos:
@@ -178,7 +185,7 @@ def carrega_malha_texturizada(caminho: Union[str, Path]) -> Dict[str, Any]:
                         else:
                             n = int(campos[i])
                             i += 1
-                            valores.append(np.array(campos[i:i + n], dtype=float))
+                            valores.append(np.array(campos[i : i + n], dtype=float))  # noqa: E203
                             i += n
                 else:
                     valores = _ler_registro_bin(f, dados["props"])
@@ -188,9 +195,7 @@ def carrega_malha_texturizada(caminho: Union[str, Path]) -> Dict[str, Any]:
                 elif elem == "face":
                     vi = np.asarray(valores[idx_i], dtype=np.int64).reshape(-1)
                     if vi.size != 3:
-                        raise ValueError(
-                            f"face com {vi.size} vértices (triângulos esperados)"
-                        )
+                        raise ValueError(f"face com {vi.size} vértices (triângulos esperados)")
                     faces[f_atual] = vi
                     uv = np.asarray(valores[idx_t], dtype=float).reshape(-1, 2)
                     if uv.shape != (3, 2):
@@ -307,25 +312,21 @@ def gera_ortofoto_da_malha(
         if not dentro.any():
             continue
         prof_tri = w0 * profundidade[a] + w1 * profundidade[b] + w2 * profundidade[c]
-        uv_tri = (
-            w0[..., None] * texcoords[f, 0]
-            + w1[..., None] * texcoords[f, 1]
-            + w2[..., None] * texcoords[f, 2]
-        )
+        uv_tri = w0[..., None] * texcoords[f, 0] + w1[..., None] * texcoords[f, 1] + w2[..., None] * texcoords[f, 2]
         # Amostragem vizinho mais próximo no atlas. Convenção do OpenMVS: UV
         # com origem embaixo (OpenGL), PIL com origem no topo → v invertido.
         am_col = np.clip(np.rint(uv_tri[..., 0] * (aw - 1)).astype(int), 0, aw - 1)
         am_lin = np.clip(np.rint((1.0 - uv_tri[..., 1]) * (ah - 1)).astype(int), 0, ah - 1)
         cor = atlas[am_lin, am_col]
 
-        faixa_z = zbuffer[lin_min:lin_max + 1, col_min:col_max + 1]
-        faixa_v = valida[lin_min:lin_max + 1, col_min:col_max + 1]
+        faixa_z = zbuffer[lin_min : lin_max + 1, col_min : col_max + 1]  # noqa: E203
+        faixa_v = valida[lin_min : lin_max + 1, col_min : col_max + 1]  # noqa: E203
         vence = dentro & (prof_tri < faixa_z)
         if not vence.any():
             continue
         faixa_z[vence] = prof_tri[vence]
         faixa_v[vence] = True
-        imagem[lin_min:lin_max + 1, col_min:col_max + 1][vence] = cor[vence]
+        imagem[lin_min : lin_max + 1, col_min : col_max + 1][vence] = cor[vence]  # noqa: E203
 
     prof_img = np.where(valida, zbuffer, np.nan)
     return {

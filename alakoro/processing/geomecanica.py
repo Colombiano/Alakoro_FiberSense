@@ -61,12 +61,19 @@ _MENSAGEM_LUA = (
 )
 
 _REGIMES_ACEITOS = {
-    "tenacidade": "tenacidade", "toughness": "tenacidade", "K": "tenacidade",
-    "viscosidade": "viscosidade", "viscosity": "viscosidade", "M": "viscosidade",
+    "tenacidade": "tenacidade",
+    "toughness": "tenacidade",
+    "K": "tenacidade",
+    "viscosidade": "viscosidade",
+    "viscosity": "viscosidade",
+    "M": "viscosidade",
 }
 _LEAKOFFS_ACEITOS = {
-    "nenhum": "nenhum", "none": "nenhum", "off": "nenhum",
-    "carter": "carter", "Carter": "carter",
+    "nenhum": "nenhum",
+    "none": "nenhum",
+    "off": "nenhum",
+    "carter": "carter",
+    "Carter": "carter",
 }
 
 # Constante de calibração lumped do vértice viscoso (γ_v), espelhando o C++20.
@@ -104,9 +111,7 @@ def _normaliza_regime(regime: str) -> str:
     """Normaliza o nome do regime (PT/EN) para 'tenacidade'/'viscosidade'."""
     chave = str(regime)
     if chave not in _REGIMES_ACEITOS:
-        raise ValueError(
-            f"regime desconhecido {regime!r} (use 'tenacidade' ou 'viscosidade')"
-        )
+        raise ValueError(f"regime desconhecido {regime!r} (use 'tenacidade' ou 'viscosidade')")
     return _REGIMES_ACEITOS[chave]
 
 
@@ -114,15 +119,24 @@ def _normaliza_leakoff(leakoff: str) -> str:
     """Normaliza o nome do leakoff para 'nenhum'/'carter'."""
     chave = str(leakoff)
     if chave not in _LEAKOFFS_ACEITOS:
-        raise ValueError(
-            f"leakoff desconhecido {leakoff!r} (use 'nenhum' ou 'carter')"
-        )
+        raise ValueError(f"leakoff desconhecido {leakoff!r} (use 'nenhum' ou 'carter')")
     return _LEAKOFFS_ACEITOS[chave]
 
 
 def _monta_parametros(
-    *, e_pascal, poisson, k1c_pam_sqrt, viscosidade_pa_s, vazao_m3_s,
-    altura_m, tempo_total_s, n_passos, n_x, regime, leakoff, leakoff_m_s_sqrt,
+    *,
+    e_pascal,
+    poisson,
+    k1c_pam_sqrt,
+    viscosidade_pa_s,
+    vazao_m3_s,
+    altura_m,
+    tempo_total_s,
+    n_passos,
+    n_x,
+    regime,
+    leakoff,
+    leakoff_m_s_sqrt,
 ) -> Dict[str, Any]:
     """Valida os parâmetros do propagador (guards PT, espelhando o C++20)."""
     regime = _normaliza_regime(regime)
@@ -179,13 +193,13 @@ def _propaga_kgd_numpy(p: Dict[str, Any]) -> Dict[str, Any]:
     regime = p["regime"]
     leakoff = p["leakoff"]
     e_linha = p["e_pascal"] / (1.0 - p["poisson"] ** 2)
-    q = p["vazao_m3_s"] / 2.0                      # por asa
-    Q = p["vazao_m3_s"]                            # total
+    q = p["vazao_m3_s"] / 2.0  # por asa
+    Q = p["vazao_m3_s"]  # total
     H = p["altura_m"]
     mu = p["viscosidade_pa_s"]
-    mu_linha = 12.0 * mu                           # convenção Detournay
+    mu_linha = 12.0 * mu  # convenção Detournay
     k1c = p["k1c_pam_sqrt"]
-    dois_cl = p["leakoff_m_s_sqrt"]                # 2·c_l
+    dois_cl = p["leakoff_m_s_sqrt"]  # 2·c_l
     t_total = p["tempo_total_s"]
     com_leakoff = leakoff == "carter"
     n_passos = p["n_passos"]
@@ -199,9 +213,7 @@ def _propaga_kgd_numpy(p: Dict[str, Any]) -> Dict[str, Any]:
 
     # Constante da lei de potência por asa (sem leakoff), para o passo exato.
     c_tenacidade = q * e_linha / (2.0 * np.sqrt(np.pi) * H * k1c)
-    c_viscosidade = _GAMA_VISCOSO * (
-        e_linha * q ** 3 / (mu_linha * H ** 4)
-    ) ** (1.0 / 5.0)
+    c_viscosidade = _GAMA_VISCOSO * (e_linha * q**3 / (mu_linha * H**4)) ** (1.0 / 5.0)
 
     V_leak = 0.0  # acumulado total nas duas asas (Euler explícito com Carter)
 
@@ -227,7 +239,7 @@ def _propaga_kgd_numpy(p: Dict[str, Any]) -> Dict[str, Any]:
         # Pressão de entrada: Sneddon + queda de lubrificação de Poiseuille
         # com largura média w̄ = (π/4)·w_max (crescente com L).
         w_medio = (np.pi / 4.0) * w_max
-        dp_lub = 12.0 * mu * q * L / (H * w_medio ** 3)
+        dp_lub = 12.0 * mu * q * L / (H * w_medio**3)
         return w_max, p_bar, p_bar + dp_lub
 
     L = 0.0
@@ -238,8 +250,7 @@ def _propaga_kgd_numpy(p: Dict[str, Any]) -> Dict[str, Any]:
             if k == 1:
                 # Semente: lei fechada sem leakoff avaliada em t_1 (aproximação
                 # explícita documentada; evita a singularidade L=0 do Euler).
-                L = (c_tenacidade * t) ** (2.0 / 3.0) if regime == "tenacidade" \
-                    else c_viscosidade * t ** (4.0 / 5.0)
+                L = (c_tenacidade * t) ** (2.0 / 3.0) if regime == "tenacidade" else c_viscosidade * t ** (4.0 / 5.0)
             else:
                 # Euler explícito com taxa de leakoff por asa (despreza dL/dt).
                 rate = dois_cl * H * L / np.sqrt(t - dt)
@@ -255,12 +266,10 @@ def _propaga_kgd_numpy(p: Dict[str, Any]) -> Dict[str, Any]:
             V_leak += 2.0 * rate * dt
         elif regime == "tenacidade":
             # Passo exato: L^{3/2} avança linearmente; semente L(dt) exata.
-            L = (c_tenacidade * t) ** (2.0 / 3.0) if k == 1 else \
-                (L ** 1.5 + c_tenacidade * dt) ** (2.0 / 3.0)
+            L = (c_tenacidade * t) ** (2.0 / 3.0) if k == 1 else (L**1.5 + c_tenacidade * dt) ** (2.0 / 3.0)
         else:
             # Passo exato da lei L ∝ t^{4/5}; semente L(dt) exata.
-            L = c_viscosidade * t ** (4.0 / 5.0) if k == 1 else \
-                L * (t / (t - dt)) ** (4.0 / 5.0)
+            L = c_viscosidade * t ** (4.0 / 5.0) if k == 1 else L * (t / (t - dt)) ** (4.0 / 5.0)
 
         w_max, _, p_entrada = estado(t, L)
         tempos[k - 1] = t
@@ -271,8 +280,7 @@ def _propaga_kgd_numpy(p: Dict[str, Any]) -> Dict[str, Any]:
     # Referências analíticas (leakoff desligado) no instante final.
     L_f = comprimentos[-1]
     if regime == "tenacidade":
-        L_ref = (Q * e_linha * t_total /
-                 (4.0 * np.sqrt(np.pi) * H * k1c)) ** (2.0 / 3.0)
+        L_ref = (Q * e_linha * t_total / (4.0 * np.sqrt(np.pi) * H * k1c)) ** (2.0 / 3.0)
         w_max_analitico = 4.0 * k1c * np.sqrt(L_ref) / (e_linha * np.sqrt(np.pi))
         p_net_analitico = k1c / np.sqrt(np.pi * L_ref)
     else:
@@ -285,7 +293,7 @@ def _propaga_kgd_numpy(p: Dict[str, Any]) -> Dict[str, Any]:
     # pressão líquida equivalente p̄ do instante final.
     w_f, p_bar_f, _ = estado(t_total, L_f)
     perfil_x = L_f * np.arange(n_x, dtype=np.float64) / (n_x - 1)
-    raiz = np.sqrt(np.maximum(L_f * L_f - perfil_x ** 2, 0.0))
+    raiz = np.sqrt(np.maximum(L_f * L_f - perfil_x**2, 0.0))
     perfil_abertura = (4.0 * p_bar_f / e_linha) * raiz
 
     return {
@@ -315,11 +323,8 @@ def _valida_kgd_numpy(resultado: Dict[str, Any], p: Dict[str, Any]) -> Dict[str,
     aberturas = np.asarray(resultado["abertura_max_m"], dtype=np.float64)
     n = tempos.size
     if n == 0 or comprimentos.size != n or aberturas.size != n:
-        raise ValueError(
-            "valida_kgd: séries temporais vazias ou com tamanhos inconsistentes"
-        )
-    for nome, arr in (("tempos_s", tempos), ("comprimento_m", comprimentos),
-                      ("abertura_max_m", aberturas)):
+        raise ValueError("valida_kgd: séries temporais vazias ou com tamanhos inconsistentes")
+    for nome, arr in (("tempos_s", tempos), ("comprimento_m", comprimentos), ("abertura_max_m", aberturas)):
         if not np.all(np.isfinite(arr)):
             raise ValueError(f"valida_kgd: {nome} contém NaN/Inf (CL-01)")
 
@@ -335,14 +340,11 @@ def _valida_kgd_numpy(resultado: Dict[str, Any], p: Dict[str, Any]) -> Dict[str,
         raise ValueError("valida_kgd: w_max_final deve ser finito e > 0")
 
     # Fechamento de volume no instante final: 2·H·(π/2)·w_max·L = Q·t − V_leak.
-    v_leak = (4.0 * p["leakoff_m_s_sqrt"] * H * L_f * np.sqrt(t_total)
-              if p["leakoff"] == "carter" else 0.0)
+    v_leak = 4.0 * p["leakoff_m_s_sqrt"] * H * L_f * np.sqrt(t_total) if p["leakoff"] == "carter" else 0.0
     armazenamento = 2.0 * H * (np.pi / 2.0) * w_f * L_f
     injetado = Q * t_total - v_leak
     if not injetado > 0.0:
-        raise ValueError(
-            "valida_kgd: volume injetado menos leakoff deve ser > 0"
-        )
+        raise ValueError("valida_kgd: volume injetado menos leakoff deve ser > 0")
     erro_volume = abs(armazenamento - injetado) / injetado
 
     # Fechamento de tenacidade (vértice K apenas).
@@ -354,20 +356,16 @@ def _valida_kgd_numpy(resultado: Dict[str, Any], p: Dict[str, Any]) -> Dict[str,
         erro_tenacidade = float("nan")
 
     # Regressão log-log L × t na janela [0.1, 1.0]·t_total (np.polyfit).
-    mascara = ((tempos >= 0.1 * t_total) & (tempos <= t_total)
-               & (comprimentos > 0.0))
+    mascara = (tempos >= 0.1 * t_total) & (tempos <= t_total) & (comprimentos > 0.0)
     if int(np.count_nonzero(mascara)) < 8:
-        raise ValueError(
-            "valida_kgd: janela [0.1, 1.0]*t_total com menos de 8 pontos"
-        )
+        raise ValueError("valida_kgd: janela [0.1, 1.0]*t_total com menos de 8 pontos")
     lx = np.log(tempos[mascara])
     ly = np.log(comprimentos[mascara])
     expoente, intercepto = np.polyfit(lx, ly, 1)
     residuos = ly - (intercepto + expoente * lx)
     sse = float(residuos @ residuos)
     sst = float(np.sum((ly - ly.mean()) ** 2))
-    r2 = 1.0 if sst <= np.finfo(np.float64).eps * max(float(ly @ ly), 1.0) \
-        else 1.0 - sse / sst
+    r2 = 1.0 if sst <= np.finfo(np.float64).eps * max(float(ly @ ly), 1.0) else 1.0 - sse / sst
 
     return {
         "erro_volume": float(erro_volume),
@@ -450,10 +448,7 @@ def abertura_sneddon(
     L = _exige_positivo(meio_comprimento_m, "meio_comprimento_m")
     e_linha = _exige_positivo(e_linha_pa, "e_linha_pa")
     if abs(x) > L:
-        raise ValueError(
-            f"abertura_sneddon: |x_m| deve ser <= meio_comprimento_m; "
-            f"recebido |{x!r}| > {L!r}"
-        )
+        raise ValueError(f"abertura_sneddon: |x_m| deve ser <= meio_comprimento_m; " f"recebido |{x!r}| > {L!r}")
     if p_bar == 0.0:
         return 0.0  # fratura fechada: abertura nula
     if _CPP_GEOMEC_DISPONIVEL:
@@ -610,44 +605,36 @@ def propaga_fratura_kgd(
     parametros = {
         "e_pascal": float(e_pascal) if e_pascal is not None else base.get("e_pascal"),
         "poisson": float(poisson) if poisson is not None else base.get("poisson"),
-        "k1c_pam_sqrt": (
-            float(k1c_pam_sqrt) if k1c_pam_sqrt is not None else base.get("k1c_pam_sqrt")
-        ),
-        "viscosidade_pa_s": (
-            float(viscosidade_pa_s)
-            if viscosidade_pa_s is not None
-            else base.get("viscosidade_pa_s")
-        ),
-        "vazao_m3_s": (
-            float(vazao_m3_s) if vazao_m3_s is not None else base.get("vazao_m3_s")
-        ),
+        "k1c_pam_sqrt": (float(k1c_pam_sqrt) if k1c_pam_sqrt is not None else base.get("k1c_pam_sqrt")),
+        "viscosidade_pa_s": (float(viscosidade_pa_s) if viscosidade_pa_s is not None else base.get("viscosidade_pa_s")),
+        "vazao_m3_s": (float(vazao_m3_s) if vazao_m3_s is not None else base.get("vazao_m3_s")),
         "altura_m": float(altura_m) if altura_m is not None else base.get("altura_m"),
-        "tempo_total_s": (
-            float(tempo_total_s)
-            if tempo_total_s is not None
-            else base.get("tempo_total_s")
-        ),
+        "tempo_total_s": (float(tempo_total_s) if tempo_total_s is not None else base.get("tempo_total_s")),
         "n_passos": int(n_passos) if n_passos is not None else base.get("n_passos"),
         "n_x": int(n_x) if n_x is not None else base.get("n_x"),
         "regime": regime if regime != "tenacidade" else str(base.get("regime", "tenacidade")),
         "leakoff": leakoff if leakoff != "nenhum" else str(base.get("leakoff", "nenhum")),
         "leakoff_m_s_sqrt": (
-            float(leakoff_m_s_sqrt)
-            if leakoff_m_s_sqrt != 0.0
-            else float(base.get("leakoff_m_s_sqrt", 0.0))
+            float(leakoff_m_s_sqrt) if leakoff_m_s_sqrt != 0.0 else float(base.get("leakoff_m_s_sqrt", 0.0))
         ),
     }
     faltantes = [
         chave
-        for chave in ("e_pascal", "poisson", "k1c_pam_sqrt", "viscosidade_pa_s",
-                      "vazao_m3_s", "altura_m", "tempo_total_s", "n_passos", "n_x")
+        for chave in (
+            "e_pascal",
+            "poisson",
+            "k1c_pam_sqrt",
+            "viscosidade_pa_s",
+            "vazao_m3_s",
+            "altura_m",
+            "tempo_total_s",
+            "n_passos",
+            "n_x",
+        )
         if parametros[chave] is None
     ]
     if faltantes:
-        raise ValueError(
-            "parâmetros obrigatórios ausentes (nem em kwargs nem em cfg): "
-            + ", ".join(faltantes)
-        )
+        raise ValueError("parâmetros obrigatórios ausentes (nem em kwargs nem em cfg): " + ", ".join(faltantes))
 
     p = _monta_parametros(**parametros)
 
@@ -665,9 +652,10 @@ def propaga_fratura_kgd(
             "n_x": p["n_x"],
         }
         saida = _cpp_propaga_kgd(params_cpp, p["regime"], p["leakoff"])
-        resultado = {chave: np.asarray(valor, dtype=np.float64)
-                     if isinstance(valor, np.ndarray) else valor
-                     for chave, valor in saida.items()}
+        resultado = {
+            chave: np.asarray(valor, dtype=np.float64) if isinstance(valor, np.ndarray) else valor
+            for chave, valor in saida.items()
+        }
         backend = "cpp"
     else:
         resultado = _propaga_kgd_numpy(p)
@@ -744,20 +732,15 @@ def valida_kgd(
     """
     base = dict(parametros or {})
     base.update(kwargs)  # kwargs explícitas vencem o dict
-    regime_eff = _normaliza_regime(regime if regime is not None
-                                   else base.get("regime", "tenacidade"))
-    leakoff_eff = _normaliza_leakoff(leakoff if leakoff is not None
-                                     else base.get("leakoff", "nenhum"))
+    regime_eff = _normaliza_regime(regime if regime is not None else base.get("regime", "tenacidade"))
+    leakoff_eff = _normaliza_leakoff(leakoff if leakoff is not None else base.get("leakoff", "nenhum"))
 
-    chaves_necessarias = ("e_pascal", "poisson", "vazao_m3_s", "altura_m",
-                          "tempo_total_s", "k1c_pam_sqrt")
+    chaves_necessarias = ("e_pascal", "poisson", "vazao_m3_s", "altura_m", "tempo_total_s", "k1c_pam_sqrt")
     if leakoff_eff == "carter":
         chaves_necessarias += ("leakoff_m_s_sqrt",)
     faltantes = [chave for chave in chaves_necessarias if chave not in base]
     if faltantes:
-        raise ValueError(
-            "valida_kgd: parâmetros ausentes: " + ", ".join(faltantes)
-        )
+        raise ValueError("valida_kgd: parâmetros ausentes: " + ", ".join(faltantes))
     p = {
         "e_pascal": _exige_positivo(base["e_pascal"], "e_pascal"),
         "poisson": _exige_finito(base["poisson"], "poisson"),
@@ -765,18 +748,14 @@ def valida_kgd(
         "altura_m": _exige_positivo(base["altura_m"], "altura_m"),
         "tempo_total_s": _exige_positivo(base["tempo_total_s"], "tempo_total_s"),
         "k1c_pam_sqrt": _exige_finito(base["k1c_pam_sqrt"], "k1c_pam_sqrt"),
-        "leakoff_m_s_sqrt": _exige_nao_negativo(
-            base.get("leakoff_m_s_sqrt", 0.0), "leakoff_m_s_sqrt"
-        ),
+        "leakoff_m_s_sqrt": _exige_nao_negativo(base.get("leakoff_m_s_sqrt", 0.0), "leakoff_m_s_sqrt"),
         "regime": regime_eff,
         "leakoff": leakoff_eff,
     }
 
     if _CPP_GEOMEC_DISPONIVEL:
         return {
-            chave: float(valor)
-            for chave, valor in _cpp_valida_kgd(resultado, base, regime_eff,
-                                                leakoff_eff).items()
+            chave: float(valor) for chave, valor in _cpp_valida_kgd(resultado, base, regime_eff, leakoff_eff).items()
         }
     return _valida_kgd_numpy(resultado, p)
 
@@ -827,10 +806,7 @@ def carrega_config_geomecanica(caminho: str) -> Dict[str, Any]:
             from lupa import lua_type
 
             if lua_type(tabela) != "table":
-                raise ValueError(
-                    "o script de configuração deve retornar uma tabela Lua "
-                    "(return { ... })"
-                )
+                raise ValueError("o script de configuração deve retornar uma tabela Lua " "(return { ... })")
             tabela = tabela_para_dict(tabela)
         except ImportError:
             raise
@@ -843,9 +819,20 @@ def carrega_config_geomecanica(caminho: str) -> Dict[str, Any]:
         if isinstance(conteudo, dict):
             cfg.update(conteudo)
     # chaves avulsas no topo que correspondam a parâmetros do propagador
-    for chave in ("e_pascal", "poisson", "k1c_pam_sqrt", "viscosidade_pa_s",
-                  "vazao_m3_s", "altura_m", "tempo_total_s", "n_passos", "n_x",
-                  "regime", "leakoff", "leakoff_m_s_sqrt"):
+    for chave in (
+        "e_pascal",
+        "poisson",
+        "k1c_pam_sqrt",
+        "viscosidade_pa_s",
+        "vazao_m3_s",
+        "altura_m",
+        "tempo_total_s",
+        "n_passos",
+        "n_x",
+        "regime",
+        "leakoff",
+        "leakoff_m_s_sqrt",
+    ):
         if chave in tabela and chave not in cfg:
             cfg[chave] = tabela[chave]
     if "validacao" in tabela:

@@ -30,6 +30,7 @@ try:
         compute_strain_rate_d as _cpp_compute_strain_rate_d,
         detect_fracture_patterns_d as _cpp_detect_fracture_patterns_d,
     )
+
     _ERRO_IMPORT_CPP: Optional[ImportError] = None
 except ImportError as exc:  # pragma: no cover - ambiente sem extensão compilada
     _CppMorphologyConfig = None
@@ -79,9 +80,7 @@ def _como_array_2d(valor: Any, nome: str) -> np.ndarray:
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{nome} deve ser conversível para array float64 2D: {exc}") from exc
     if arr.ndim != 2:
-        raise ValueError(
-            f"{nome} deve ser um array 2D (tempo, canal); recebido ndim={arr.ndim}"
-        )
+        raise ValueError(f"{nome} deve ser um array 2D (tempo, canal); recebido ndim={arr.ndim}")
     if arr.shape[0] == 0 or arr.shape[1] == 0:
         raise ValueError(f"{nome} não pode ter dimensão vazia (shape={arr.shape})")
     return np.ascontiguousarray(arr, dtype=np.float64)
@@ -105,15 +104,11 @@ def _validar_shutin(shutin_time_s: Any) -> Optional[float]:
     if shutin_time_s is None:
         return None
     if isinstance(shutin_time_s, (bool, np.bool_, str, bytes)):
-        raise ValueError(
-            f"shutin_time_s deve ser None ou finito >= 0; recebido {shutin_time_s!r}"
-        )
+        raise ValueError(f"shutin_time_s deve ser None ou finito >= 0; recebido {shutin_time_s!r}")
     try:
         v = float(shutin_time_s)
     except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"shutin_time_s deve ser None ou finito >= 0; recebido {shutin_time_s!r}"
-        ) from exc
+        raise ValueError(f"shutin_time_s deve ser None ou finito >= 0; recebido {shutin_time_s!r}") from exc
     if not math.isfinite(v) or v < 0.0:
         raise ValueError(f"shutin_time_s deve ser None ou finito >= 0; recebido {shutin_time_s!r}")
     return v
@@ -137,9 +132,7 @@ def _validar_smoothing(smoothing: Any, *, permitir_float_inteiro: bool = False) 
         try:
             n = int(operator.index(smoothing))
         except TypeError as exc:
-            raise TypeError(
-                f"smoothing deve ser inteiro >= 0; recebido {type(smoothing).__name__}"
-            ) from exc
+            raise TypeError(f"smoothing deve ser inteiro >= 0; recebido {type(smoothing).__name__}") from exc
     if n < 0:
         raise ValueError(f"smoothing deve ser inteiro >= 0; recebido {n}")
     return n
@@ -161,9 +154,7 @@ def _normalizar_deteccao(bruta: Mapping[str, Any]) -> dict[str, Any]:
         det[campo] = float(det[campo])
     det["label_pt"] = str(det.get("label_pt", padrao))
     if not (0.0 <= det["confidence"] <= 1.0):
-        raise ValueError(
-            f"confiança fora do intervalo [0, 1] na detecção {padrao}: {det['confidence']}"
-        )
+        raise ValueError(f"confiança fora do intervalo [0, 1] na detecção {padrao}: {det['confidence']}")
     return det
 
 
@@ -269,14 +260,10 @@ class FractureSignatureDetector:
             validos = _campos_config_cpp()
             for nome, valor in config.items():
                 if nome not in validos:
-                    raise ValueError(
-                        f"campo desconhecido em FractureMorphologyConfig: {nome!r}"
-                    )
+                    raise ValueError(f"campo desconhecido em FractureMorphologyConfig: {nome!r}")
                 self._config_extra[str(nome)] = valor
         else:
-            raise TypeError(
-                "config deve ser um mapeamento de limiares ou FractureMorphologyConfig"
-            )
+            raise TypeError("config deve ser um mapeamento de limiares ou FractureMorphologyConfig")
 
     def _montar_config(self, gauge_length_m: float, shutin_time_s: Optional[float]) -> Any:
         """Constrói um `FractureMorphologyConfig` C++ novo com os limiares efetivos."""
@@ -288,27 +275,16 @@ class FractureSignatureDetector:
         # Atributos calibráveis têm prioridade sobre o config base do construtor.
         min_conf = _validar_positivo_finito(self.min_confidence, "min_confidence")
         if min_conf > 1.0:
-            raise ValueError(
-                f"min_confidence deve estar em (0, 1]; recebido {self.min_confidence!r}"
-            )
+            raise ValueError(f"min_confidence deve estar em (0, 1]; recebido {self.min_confidence!r}")
         min_snr = _validar_positivo_finito(self.min_snr, "min_snr")
-        w_min = _validar_positivo_finito(
-            self.convergence_width_min_ratio, "convergence_width_min_ratio"
-        )
-        w_max = _validar_positivo_finito(
-            self.convergence_width_max_ratio, "convergence_width_max_ratio"
-        )
+        w_min = _validar_positivo_finito(self.convergence_width_min_ratio, "convergence_width_min_ratio")
+        w_max = _validar_positivo_finito(self.convergence_width_max_ratio, "convergence_width_max_ratio")
         if w_max < w_min:
             raise ValueError(
-                f"convergence_width_max_ratio ({w_max}) deve ser >= "
-                f"convergence_width_min_ratio ({w_min})"
+                f"convergence_width_max_ratio ({w_max}) deve ser >= " f"convergence_width_min_ratio ({w_min})"
             )
-        ant_rmse = _validar_positivo_finito(
-            self.antenna_max_rms_residual_m, "antenna_max_rms_residual_m"
-        )
-        rev_snr = _validar_positivo_finito(
-            self.shutin_reversal_min_snr, "shutin_reversal_min_snr"
-        )
+        ant_rmse = _validar_positivo_finito(self.antenna_max_rms_residual_m, "antenna_max_rms_residual_m")
+        rev_snr = _validar_positivo_finito(self.shutin_reversal_min_snr, "shutin_reversal_min_snr")
         raio = _validar_smoothing(self.smoothing, permitir_float_inteiro=True)
 
         cfg.min_confidence = min_conf
@@ -508,8 +484,7 @@ def fracture_signature_detection(
         taxa_fornecida = _como_array_2d(strain_rate, "strain_rate")
         if taxa_fornecida.shape != arr.shape:
             raise ValueError(
-                f"strain_rate deve ter o mesmo shape de strain {arr.shape}; "
-                f"recebido {taxa_fornecida.shape}"
+                f"strain_rate deve ter o mesmo shape de strain {arr.shape}; " f"recebido {taxa_fornecida.shape}"
             )
 
     relatorio = det.detect(

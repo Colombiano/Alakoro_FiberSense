@@ -55,7 +55,7 @@ class LFDASProcessor:
     Extrator LF-DAS / eXDTS
     LF-DAS / eXDTS Extractor
 
-    Converte dados DAS (Rayleigh, alta freq) em série térmica de 
+    Converte dados DAS (Rayleigh, alta freq) em série térmica de
     alta taxa (~2s refresh) filtrando <1 Hz.
     Converts DAS data (Rayleigh, high freq) into high-rate thermal
     series (~2s refresh) by filtering < 1 Hz.
@@ -126,13 +126,10 @@ class LFDASProcessor:
         lf_low, lf_high = float(lf_band_hz[0]), float(lf_band_hz[1])
         if not (0.0 < lf_low < lf_high < nyquist):
             raise ValueError(
-                f"lf_band_hz={lf_band_hz} inválido para Nyquist={nyquist} Hz; "
-                "exigido 0 < low < high < Nyquist"
+                f"lf_band_hz={lf_band_hz} inválido para Nyquist={nyquist} Hz; " "exigido 0 < low < high < Nyquist"
             )
         if not (0.0 < hf_cutoff_hz < nyquist):
-            raise ValueError(
-                f"hf_cutoff_hz={hf_cutoff_hz} inválido para Nyquist={nyquist} Hz"
-            )
+            raise ValueError(f"hf_cutoff_hz={hf_cutoff_hz} inválido para Nyquist={nyquist} Hz")
         self.lf_band_hz = (lf_low, lf_high)
         self.hf_cutoff_hz = float(hf_cutoff_hz)
 
@@ -150,9 +147,7 @@ class LFDASProcessor:
             self.decimation_factor = 1
 
         normalized_cutoff = cutoff_hz / nyquist
-        self.b, self.a = scipy_signal.butter(
-            filter_order, normalized_cutoff, btype='low'
-        )
+        self.b, self.a = scipy_signal.butter(filter_order, normalized_cutoff, btype="low")
 
     @property
     def refresh_rate_s(self) -> float:
@@ -166,32 +161,22 @@ class LFDASProcessor:
         # Pré-processamento opcional com processadores avançados C++20
         working = das_data.astype(np.float64)
         if self.use_median_filter:
-            patch = AlakoroPatch(
-                DASDAEAdapter.array_to_patch(working, modality="das"),
-                modality="das"
-            )
+            patch = AlakoroPatch(DASDAEAdapter.array_to_patch(working, modality="das"), modality="das")
             working = cpp_median(patch, window_size=self.median_window_size).data
 
         if self.use_wavelet_denoise:
-            patch = AlakoroPatch(
-                DASDAEAdapter.array_to_patch(working, modality="das"),
-                modality="das"
-            )
+            patch = AlakoroPatch(DASDAEAdapter.array_to_patch(working, modality="das"), modality="das")
             working = cpp_wavelet_denoise(
-                patch, scales=self.wavelet_scales,
+                patch,
+                scales=self.wavelet_scales,
                 sample_rate_hz=self.sampling_rate_hz,
-                threshold=self.wavelet_threshold
+                threshold=self.wavelet_threshold,
             ).data
 
         if self.use_cpp_backend:
             # Backend C++20: filtro Butterworth de 2ª ordem do alakoro_core
-            patch = AlakoroPatch(
-                DASDAEAdapter.array_to_patch(working, modality="das"),
-                modality="das"
-            )
-            filtered_patch = cpp_lowpass(
-                patch, sample_rate_hz=self.sampling_rate_hz, cutoff_hz=self.cutoff_hz
-            )
+            patch = AlakoroPatch(DASDAEAdapter.array_to_patch(working, modality="das"), modality="das")
+            filtered_patch = cpp_lowpass(patch, sample_rate_hz=self.sampling_rate_hz, cutoff_hz=self.cutoff_hz)
             filtered = filtered_patch.data
         else:
             # Backend scipy: filtro Butterworth de ordem configurável
@@ -199,49 +184,47 @@ class LFDASProcessor:
             for z in range(n_z):
                 filtered[:, z] = scipy_signal.filtfilt(self.b, self.a, working[:, z])
 
-        decimated = filtered[::self.decimation_factor, :]
+        decimated = filtered[:: self.decimation_factor, :]
 
         temperature = decimated * self.thermal_coefficient_c_per_rad
 
         if self.spatial_smooth_sigma > 0:
             for t in range(temperature.shape[0]):
-                temperature[t, :] = gaussian_filter1d(
-                    temperature[t, :], sigma=self.spatial_smooth_sigma
-                )
+                temperature[t, :] = gaussian_filter1d(temperature[t, :], sigma=self.spatial_smooth_sigma)
 
         time_original = np.arange(n_t) * trace_interval_s
-        time_decimated = time_original[::self.decimation_factor]
+        time_decimated = time_original[:: self.decimation_factor]
 
         method = (
-            'LF-DAS Butterworth C++20 <1Hz + decimation'
+            "LF-DAS Butterworth C++20 <1Hz + decimation"
             if self.use_cpp_backend
-            else 'LF-DAS Butterworth IIR <1Hz + decimation'
+            else "LF-DAS Butterworth IIR <1Hz + decimation"
         )
         method_pt = (
-            'LF-DAS Butterworth C++20 <1Hz + decimação'
+            "LF-DAS Butterworth C++20 <1Hz + decimação"
             if self.use_cpp_backend
-            else 'LF-DAS Butterworth IIR <1Hz + decimação'
+            else "LF-DAS Butterworth IIR <1Hz + decimação"
         )
 
         return {
-            'temperature': temperature,
-            'time_s': time_decimated,
-            'n_channels': n_z,
-            'refresh_rate_s': self.refresh_rate_s,
-            'cutoff_hz': self.cutoff_hz,
-            'metadata': {
-                'method': method,
-                'method_pt': method_pt,
-                'original_sampling_hz': self.sampling_rate_hz,
-                'decimated_sampling_hz': self.sampling_rate_hz / self.decimation_factor,
-                'thermal_coefficient': self.thermal_coefficient_c_per_rad,
-                'spatial_smooth_sigma': self.spatial_smooth_sigma,
-                'refresh_rate_target_s': self.refresh_rate_target_s,
-                'refresh_rate_actual_s': self.refresh_rate_s,
-                'cpp_backend': self.use_cpp_backend,
-                'median_filter': self.use_median_filter,
-                'wavelet_denoise': self.use_wavelet_denoise,
-            }
+            "temperature": temperature,
+            "time_s": time_decimated,
+            "n_channels": n_z,
+            "refresh_rate_s": self.refresh_rate_s,
+            "cutoff_hz": self.cutoff_hz,
+            "metadata": {
+                "method": method,
+                "method_pt": method_pt,
+                "original_sampling_hz": self.sampling_rate_hz,
+                "decimated_sampling_hz": self.sampling_rate_hz / self.decimation_factor,
+                "thermal_coefficient": self.thermal_coefficient_c_per_rad,
+                "spatial_smooth_sigma": self.spatial_smooth_sigma,
+                "refresh_rate_target_s": self.refresh_rate_target_s,
+                "refresh_rate_actual_s": self.refresh_rate_s,
+                "cpp_backend": self.use_cpp_backend,
+                "median_filter": self.use_median_filter,
+                "wavelet_denoise": self.use_wavelet_denoise,
+            },
         }
 
     # ──────────────────────────────────────────────────────────────────
@@ -278,9 +261,7 @@ class LFDASProcessor:
                 btype="band",
             )
         else:
-            b, a = scipy_signal.butter(
-                self.filter_order, self.hf_cutoff_hz / nyquist, btype="high"
-            )
+            b, a = scipy_signal.butter(self.filter_order, self.hf_cutoff_hz / nyquist, btype="high")
         filtered = np.zeros_like(working)
         for z in range(n_z):
             filtered[:, z] = scipy_signal.filtfilt(b, a, working[:, z])
@@ -324,41 +305,39 @@ class LFDASProcessor:
         self.quality_flags["unwrap_jumps"] = self._detect_unwrap_jumps(working)
 
         filtered = self._filter_columns(working, "bandpass")
-        decimated = filtered[::self.decimation_factor, :]
+        decimated = filtered[:: self.decimation_factor, :]
         temperature = decimated * self.thermal_coefficient_c_per_rad
 
         if self.spatial_smooth_sigma > 0:
             for t in range(temperature.shape[0]):
-                temperature[t, :] = gaussian_filter1d(
-                    temperature[t, :], sigma=self.spatial_smooth_sigma
-                )
+                temperature[t, :] = gaussian_filter1d(temperature[t, :], sigma=self.spatial_smooth_sigma)
 
         time_original = np.arange(n_t) * trace_interval_s
-        time_decimated = time_original[::self.decimation_factor]
+        time_decimated = time_original[:: self.decimation_factor]
 
         return {
-            'temperature': temperature,
-            'time_s': time_decimated,
-            'n_channels': n_z,
-            'refresh_rate_s': self.refresh_rate_s,
-            'cutoff_hz': self.cutoff_hz,
-            'quality_flags': {
-                'unwrap_jumps': list(self.quality_flags["unwrap_jumps"]),
-                'invalid_channel_mask': validade["invalid_channel_mask"],
-                'n_nonfinite': validade["n_nonfinite"],
+            "temperature": temperature,
+            "time_s": time_decimated,
+            "n_channels": n_z,
+            "refresh_rate_s": self.refresh_rate_s,
+            "cutoff_hz": self.cutoff_hz,
+            "quality_flags": {
+                "unwrap_jumps": list(self.quality_flags["unwrap_jumps"]),
+                "invalid_channel_mask": validade["invalid_channel_mask"],
+                "n_nonfinite": validade["n_nonfinite"],
             },
-            'metadata': {
-                'method': 'LF-DAS bandpass 0.05-1Hz (rota explícita process_lf)',
-                'method_en': 'LF-DAS 0.05-1Hz bandpass (explicit process_lf route)',
-                'route': 'lf',
-                'lf_band_hz': self.lf_band_hz,
-                'original_sampling_hz': self.sampling_rate_hz,
-                'decimated_sampling_hz': self.sampling_rate_hz / self.decimation_factor,
-                'thermal_coefficient': self.thermal_coefficient_c_per_rad,
-                'spatial_smooth_sigma': self.spatial_smooth_sigma,
-                'refresh_rate_actual_s': self.refresh_rate_s,
-                'cpp_backend': self.use_cpp_backend,
-                'n_unwrap_jumps': len(self.quality_flags["unwrap_jumps"]),
+            "metadata": {
+                "method": "LF-DAS bandpass 0.05-1Hz (rota explícita process_lf)",
+                "method_en": "LF-DAS 0.05-1Hz bandpass (explicit process_lf route)",
+                "route": "lf",
+                "lf_band_hz": self.lf_band_hz,
+                "original_sampling_hz": self.sampling_rate_hz,
+                "decimated_sampling_hz": self.sampling_rate_hz / self.decimation_factor,
+                "thermal_coefficient": self.thermal_coefficient_c_per_rad,
+                "spatial_smooth_sigma": self.spatial_smooth_sigma,
+                "refresh_rate_actual_s": self.refresh_rate_s,
+                "cpp_backend": self.use_cpp_backend,
+                "n_unwrap_jumps": len(self.quality_flags["unwrap_jumps"]),
             },
         }
 
@@ -395,27 +374,28 @@ class LFDASProcessor:
         filtered = self._filter_columns(working, "highpass")
 
         return {
-            'hf_data': filtered,
-            'n_channels': n_z,
-            'cutoff_hz': self.hf_cutoff_hz,
-            'quality_flags': {
-                'clipped_samples': self.quality_flags["clipped_samples"],
-                'invalid_channel_mask': validade["invalid_channel_mask"],
-                'n_nonfinite': validade["n_nonfinite"],
+            "hf_data": filtered,
+            "n_channels": n_z,
+            "cutoff_hz": self.hf_cutoff_hz,
+            "quality_flags": {
+                "clipped_samples": self.quality_flags["clipped_samples"],
+                "invalid_channel_mask": validade["invalid_channel_mask"],
+                "n_nonfinite": validade["n_nonfinite"],
             },
-            'metadata': {
-                'method': 'HF-DAS highpass >1Hz (rota explícita process_hf)',
-                'method_en': 'HF-DAS >1Hz high-pass (explicit process_hf route)',
-                'route': 'hf',
-                'hf_cutoff_hz': self.hf_cutoff_hz,
-                'clip_limit': limit,
-                'original_sampling_hz': self.sampling_rate_hz,
-                'cpp_backend': self.use_cpp_backend,
+            "metadata": {
+                "method": "HF-DAS highpass >1Hz (rota explícita process_hf)",
+                "method_en": "HF-DAS >1Hz high-pass (explicit process_hf route)",
+                "route": "hf",
+                "hf_cutoff_hz": self.hf_cutoff_hz,
+                "clip_limit": limit,
+                "original_sampling_hz": self.sampling_rate_hz,
+                "cpp_backend": self.use_cpp_backend,
             },
         }
 
-    def compute_relative_difference(self, temperature: np.ndarray, 
-                                     baseline_indices: slice = slice(0, 10)) -> np.ndarray:
+    def compute_relative_difference(
+        self, temperature: np.ndarray, baseline_indices: slice = slice(0, 10)
+    ) -> np.ndarray:
         """Produto de diferença relativa contra baseline / Relative difference product against baseline"""
         baseline = np.mean(temperature[baseline_indices, :], axis=0)
         rel_diff = (temperature - baseline) / np.abs(baseline)

@@ -127,8 +127,9 @@ class TestRegrasIndividuais:
         # uniforme de 20 µε/°C × 20 K = ±400 µε em todo o traço: a proeminência
         # espacial da fissura some sem o DTS de referência.
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=5)
-        res = gerador.fissura_dss(25.0, abertura_mm=0.005, taxa_creep_ue_dia=0.0,
-                                  rugosidade_dss_ue=3.0, amplitude_termica_fissura_k=2.0)
+        res = gerador.fissura_dss(
+            25.0, abertura_mm=0.005, taxa_creep_ue_dia=0.0, rugosidade_dss_ue=3.0, amplitude_termica_fissura_k=2.0
+        )
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
         eventos = motor.inferir(dss=res["dss"])  # sem dts -> sem correção
         assert not [e for e in eventos if isinstance(e, PropagacaoFissuraEvento)]
@@ -138,8 +139,7 @@ class TestRegrasIndividuais:
         # espacial mesmo sob ruído térmico uniforme — a máscara DC torna a
         # fissura estática detectável sem correção térmica.
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=5)
-        res = gerador.fissura_dss(25.0, rugosidade_dss_ue=3.0, incluir_termico=True,
-                                  amplitude_termica_cabo_k=20.0)
+        res = gerador.fissura_dss(25.0, rugosidade_dss_ue=3.0, incluir_termico=True, amplitude_termica_cabo_k=20.0)
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
         eventos = motor.inferir(dss=res["dss"])
         propagacoes = [e for e in eventos if isinstance(e, PropagacaoFissuraEvento)]
@@ -151,8 +151,13 @@ class TestRegrasIndividuais:
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=5)
         pos = 25.0
         res = gerador.cenario_fissura_multimodal(
-            pos, abertura_mm=0.6, taxa_creep_ue_dia=40.0, offset_ponte_k=4.0,
-            n_eventos_das=2, duracao_janela_das_s=2.0, rugosidade_dss_ue=3.0,
+            pos,
+            abertura_mm=0.6,
+            taxa_creep_ue_dia=40.0,
+            offset_ponte_k=4.0,
+            n_eventos_das=2,
+            duracao_janela_das_s=2.0,
+            rugosidade_dss_ue=3.0,
             amplitude_termica_fissura_k=20.0,
         )
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
@@ -170,9 +175,9 @@ class TestRegrasIndividuais:
 
     def test_das_ruido_puro_nao_dispara_sta_lta(self, geometria, acq):
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=5)
-        res = gerador.ruido_ambiental(trafego=False, vento=False, pedestres=False,
-                                      sinos=False, duracao_janela_s=10.0,
-                                      rugosidade_base_ue=0.3)
+        res = gerador.ruido_ambiental(
+            trafego=False, vento=False, pedestres=False, sinos=False, duracao_janela_s=10.0, rugosidade_base_ue=0.3
+        )
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
         eventos = motor.inferir(das=res["das"], fs_das_hz=1000.0)
         assert not [e for e in eventos if isinstance(e, EventoAcusticoFissura)]
@@ -181,8 +186,7 @@ class TestRegrasIndividuais:
 class TestRegraRecalque:
     def test_recalque_detectado_na_extremidade_carregada(self, geometria, acq):
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=5)
-        res = gerador.recalque_diferencial(taxa_ue_dia=5.0, n_episodios=0,
-                                           extremidade="fim", rugosidade_dss_ue=2.0)
+        res = gerador.recalque_diferencial(taxa_ue_dia=5.0, n_episodios=0, extremidade="fim", rugosidade_dss_ue=2.0)
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
         eventos = motor.inferir(dss=res["dss"])
         recalques = [e for e in eventos if isinstance(e, RecalqueEvento)]
@@ -192,8 +196,7 @@ class TestRegraRecalque:
 
     def test_recalque_na_extremidade_inicial(self, geometria, acq):
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=5)
-        res = gerador.recalque_diferencial(taxa_ue_dia=8.0, n_episodios=0,
-                                           extremidade="inicio", rugosidade_dss_ue=2.0)
+        res = gerador.recalque_diferencial(taxa_ue_dia=8.0, n_episodios=0, extremidade="inicio", rugosidade_dss_ue=2.0)
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
         eventos = motor.inferir(dss=res["dss"])
         recalques = [e for e in eventos if isinstance(e, RecalqueEvento)]
@@ -213,8 +216,13 @@ class TestAberturaTermicaFissura:
         pos = 25.0
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=7)
         res = gerador.cenario_fissura_multimodal(
-            pos, abertura_mm=0.8, taxa_creep_ue_dia=50.0, offset_ponte_k=4.0,
-            n_eventos_das=0, duracao_janela_das_s=2.0, rugosidade_dss_ue=3.0,
+            pos,
+            abertura_mm=0.8,
+            taxa_creep_ue_dia=50.0,
+            offset_ponte_k=4.0,
+            n_eventos_das=0,
+            duracao_janela_das_s=2.0,
+            rugosidade_dss_ue=3.0,
             amplitude_termica_fissura_k=20.0,
         )
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
@@ -238,8 +246,12 @@ class TestTaxaCreep:
     def test_taxa_creep_preenchida_no_evento(self, geometria, acq):
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=7)
         res = gerador.cenario_fissura_multimodal(
-            25.0, abertura_mm=0.8, taxa_creep_ue_dia=40.0, n_eventos_das=0,
-            duracao_janela_das_s=2.0, rugosidade_dss_ue=3.0,
+            25.0,
+            abertura_mm=0.8,
+            taxa_creep_ue_dia=40.0,
+            n_eventos_das=0,
+            duracao_janela_das_s=2.0,
+            rugosidade_dss_ue=3.0,
             amplitude_termica_fissura_k=20.0,
         )
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
@@ -252,13 +264,10 @@ class TestTaxaCreep:
 
 class TestDanoModal:
     @staticmethod
-    def _das_com_migracao_modal(fs_hz=200.0, duracao_s=60.0, f1=2.0, f2=1.9,
-                                n_z=8, seed=3):
+    def _das_com_migracao_modal(fs_hz=200.0, duracao_s=60.0, f1=2.0, f2=1.9, n_z=8, seed=3):
         n_t = int(duracao_s * fs_hz)
         t = np.arange(n_t) / fs_hz
-        serie = np.where(t < duracao_s / 2.0,
-                         np.sin(2.0 * np.pi * f1 * t),
-                         np.sin(2.0 * np.pi * f2 * t))
+        serie = np.where(t < duracao_s / 2.0, np.sin(2.0 * np.pi * f1 * t), np.sin(2.0 * np.pi * f2 * t))
         rng = np.random.default_rng(seed)
         ruido = rng.normal(0.0, 0.05, (n_t, n_z))
         return serie[:, None] + ruido
@@ -292,13 +301,18 @@ class TestFusaoMultimodal:
         pos = 25.0
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=7)
         res = gerador.cenario_fissura_multimodal(
-            pos, abertura_mm=0.8, taxa_creep_ue_dia=50.0, offset_ponte_k=4.0,
-            n_eventos_das=6, degrau_ue=200.0, duracao_janela_das_s=20.0,
-            rugosidade_dss_ue=3.0, amplitude_termica_fissura_k=20.0,
+            pos,
+            abertura_mm=0.8,
+            taxa_creep_ue_dia=50.0,
+            offset_ponte_k=4.0,
+            n_eventos_das=6,
+            degrau_ue=200.0,
+            duracao_janela_das_s=20.0,
+            rugosidade_dss_ue=3.0,
+            amplitude_termica_fissura_k=20.0,
         )
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
-        eventos = motor.inferir(dts=res["dts"], dss=res["dss"], das=res["das"],
-                                fs_das_hz=1000.0)
+        eventos = motor.inferir(dts=res["dts"], dss=res["dss"], das=res["das"], fs_das_hz=1000.0)
         ids = {e.correlation_id for e in eventos if e.correlation_id}
         assert ids, "eventos corroborados devem compartilhar correlation_id"
         assert len(ids) == 1
@@ -320,8 +334,13 @@ class TestRobustezNaN:
     def test_canal_nan_ignorado_sem_crash(self, geometria, acq):
         gerador = GeradorAssinaturasMSE(geometria, acq, seed=7)
         res = gerador.cenario_fissura_multimodal(
-            25.0, abertura_mm=0.8, taxa_creep_ue_dia=50.0, offset_ponte_k=4.0,
-            n_eventos_das=4, duracao_janela_das_s=10.0, rugosidade_dss_ue=3.0,
+            25.0,
+            abertura_mm=0.8,
+            taxa_creep_ue_dia=50.0,
+            offset_ponte_k=4.0,
+            n_eventos_das=4,
+            duracao_janela_das_s=10.0,
+            rugosidade_dss_ue=3.0,
             amplitude_termica_fissura_k=20.0,
         )
         col_nan = 120  # ~60 m: canal inteiramente inválido
@@ -330,8 +349,7 @@ class TestRobustezNaN:
             arr[:, col_nan] = np.nan
             res[campo] = arr
         motor = MotorInferenciaMSE(geometria=geometria, acq=acq)
-        eventos = motor.inferir(dts=res["dts"], dss=res["dss"], das=res["das"],
-                                fs_das_hz=1000.0)
+        eventos = motor.inferir(dts=res["dts"], dss=res["dss"], das=res["das"], fs_das_hz=1000.0)
         prop = [e for e in eventos if isinstance(e, PropagacaoFissuraEvento)]
         assert prop and abs(prop[0].posicao_fissura_m - 25.0) < 2.0
         for e in eventos:

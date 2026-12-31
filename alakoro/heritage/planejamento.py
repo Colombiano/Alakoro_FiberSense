@@ -48,13 +48,9 @@ class ConfigPlanejamentoHeranca:
         }
 
 
-def rota_para_pontos_m(
-    rota: Sequence[Tuple[int, int]], passo_m: float
-) -> np.ndarray:
+def rota_para_pontos_m(rota: Sequence[Tuple[int, int]], passo_m: float) -> np.ndarray:
     """Converte células (linha, coluna) em vértices (x, y) [m] da polilinha."""
-    return np.array(
-        [(float(c) * passo_m, float(l) * passo_m) for (l, c) in rota], dtype=float
-    ).reshape(-1, 2)
+    return np.array([(float(c) * passo_m, float(l) * passo_m) for (l, c) in rota], dtype=float).reshape(-1, 2)
 
 
 def planejar_instalacao(
@@ -111,9 +107,7 @@ def planejar_instalacao(
     }
 
 
-def rota_para_geojson(
-    pontos_m: np.ndarray, sistema_referencia: str = "local"
-) -> Dict[str, Any]:
+def rota_para_geojson(pontos_m: np.ndarray, sistema_referencia: str = "local") -> Dict[str, Any]:
     """Exporta a polilinha da rota como GeoJSON (LineString em metros).
 
     ``sistema_referencia`` descreve o CRS dos vértices (ex.: "EPSG:31983" para

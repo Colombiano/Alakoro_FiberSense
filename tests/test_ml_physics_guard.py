@@ -20,9 +20,7 @@ from alakoro.ml.physics_guard import GuardaFisica
 from alakoro.simulation import AcquisitionConfig, WellGeometry
 from alakoro.validation.signature_validator import SignatureValidator
 
-EXEMPLO_LUA = (
-    Path(__file__).resolve().parents[1] / "examples" / "calibracao_ml_hibrido.lua"
-)
+EXEMPLO_LUA = Path(__file__).resolve().parents[1] / "examples" / "calibracao_ml_hibrido.lua"
 
 DT_S, DZ_M = 0.004, 1.0
 
@@ -64,8 +62,7 @@ def _patch_misto(n_t=64, n_z=64):
 
 def _assert_vereditos_iguais(a, b):
     """Compara dois vereditos do gate, NaN-safe (medidas indeterminadas)."""
-    for chave in ("aprovada", "velocidade_aparente_m_s",
-                  "gradiente_local_cpm", "contraste_sigma"):
+    for chave in ("aprovada", "velocidade_aparente_m_s", "gradiente_local_cpm", "contraste_sigma"):
         va, vb = a[chave], b[chave]
         if isinstance(va, float) and np.isnan(va) and np.isnan(vb):
             continue
@@ -86,14 +83,14 @@ class TestParidadeCppNumpy:
     def _avalia_cpp(self, dados, loc_t, loc_z, e_termica):
         lim = GuardaFisica()._limiares()
         return physics_guard._cpp_avalia(
-            np.ascontiguousarray(dados, dtype=np.float64),
-            DT_S, DZ_M, loc_t, loc_z, e_termica, lim)
+            np.ascontiguousarray(dados, dtype=np.float64), DT_S, DZ_M, loc_t, loc_z, e_termica, lim
+        )
 
     def _avalia_numpy(self, dados, loc_t, loc_z, e_termica):
         lim = GuardaFisica()._limiares()
         return physics_guard._avalia_numpy(
-            np.ascontiguousarray(dados, dtype=np.float64),
-            DT_S, DZ_M, loc_t, loc_z, e_termica, lim)
+            np.ascontiguousarray(dados, dtype=np.float64), DT_S, DZ_M, loc_t, loc_z, e_termica, lim
+        )
 
     def test_evento_coerente_velocidade_125(self):
         dados = _patch_evento_coerente()
@@ -127,11 +124,11 @@ class TestParidadeCppNumpy:
         "dados,loc_t,loc_z,e_termica",
         [
             (_patch_evento_coerente(), 76, 12, False),
-            (_patch_evento_coerente(), 0, 0, False),      # bordas
-            (_patch_evento_coerente(), 127, 23, False),   # bordas opostas
+            (_patch_evento_coerente(), 0, 0, False),  # bordas
+            (_patch_evento_coerente(), 127, 23, False),  # bordas opostas
             (_patch_termico_escada(), 64, 12, True),
-            (_patch_termico_escada(), 64, 12, False),     # gradiente não medido
-            (np.full((128, 24), 50.0), 64, 12, True),     # zona morta: contraste inf
+            (_patch_termico_escada(), 64, 12, False),  # gradiente não medido
+            (np.full((128, 24), 50.0), 64, 12, True),  # zona morta: contraste inf
             (_patch_ruido_puro(), 32, 32, False),
             (_patch_ruido_puro(), 32, 32, True),
             (np.tile(np.linspace(0.0, 5.0, 24), (128, 1)), 64, 12, True),  # rampa pura
@@ -184,8 +181,7 @@ class TestGuardaFisica:
         from alakoro.processing.calibration import aplica_calibracao
 
         guarda = GuardaFisica()
-        aplicados = aplica_calibracao(
-            guarda, {"thresholds": {"contraste_sigma_minimo": 0.5}})
+        aplicados = aplica_calibracao(guarda, {"thresholds": {"contraste_sigma_minimo": 0.5}})
         assert aplicados["contraste_sigma_minimo"] == 0.5
         assert guarda.contraste_sigma_minimo == 0.5
         assert GuardaFisica.contraste_sigma_minimo == 2.0
@@ -194,9 +190,9 @@ class TestGuardaFisica:
         dados = _patch_misto()
         guarda = GuardaFisica()
         predicoes = [
-            {"event": True, "location": (55, 15)},   # coerente: aprovada
-            {"event": True, "location": (32, 48)},   # ruído puro: ContrasteLocal
-            {"event": False, "confidence": 0.1},     # sem evento: ignorada
+            {"event": True, "location": (55, 15)},  # coerente: aprovada
+            {"event": True, "location": (32, 48)},  # ruído puro: ContrasteLocal
+            {"event": False, "confidence": 0.1},  # sem evento: ignorada
         ]
         r = guarda.filtrar(predicoes, dados, DT_S, DZ_M)
         assert r["n_predicoes"] == 2
@@ -204,8 +200,7 @@ class TestGuardaFisica:
         assert len(r["aceitas"]) == 1
         assert len(r["rejeitadas"]) == 1
         assert r["aceitas"][0]["veredito_fisico"]["aprovada"] is True
-        assert r["aceitas"][0]["veredito_fisico"]["velocidade_aparente_m_s"] == \
-            pytest.approx(125.0, rel=1e-9)
+        assert r["aceitas"][0]["veredito_fisico"]["velocidade_aparente_m_s"] == pytest.approx(125.0, rel=1e-9)
         assert r["rejeitadas"][0]["veredito_fisico"]["violacoes"] == ["ContrasteLocal"]
         # não-destrutiva: a predição original não ganha veredito nem muda event
         assert "veredito_fisico" not in predicoes[0]
@@ -235,7 +230,6 @@ class TestIntegracaoAPI:
     """predict_event/predict_flow com guarda= — não-destrutiva, regressão sem."""
 
     def _modelo_e_patch_evento(self):
-        import torch
         from alakoro.ml import EventCNN
 
         model = EventCNN(input_shape=(64, 16), n_classes=2)
@@ -249,8 +243,11 @@ class TestIntegracaoAPI:
 
         model, patch = self._modelo_e_patch_evento()
         r = predict_event(
-            model, patch, threshold=0.0,
-            guarda=GuardaFisica(), sample_rate_hz=250.0,
+            model,
+            patch,
+            threshold=0.0,
+            guarda=GuardaFisica(),
+            sample_rate_hz=250.0,
         )
         assert r["event"] is True
         assert "veredito_fisico" in r
@@ -280,8 +277,7 @@ class TestIntegracaoAPI:
         model, patch = self._modelo_e_patch_evento()
         from alakoro.ml import predict_event
 
-        r = predict_event(model, patch, threshold=2.0,
-                          guarda=GuardaFisica(), sample_rate_hz=250.0)
+        r = predict_event(model, patch, threshold=2.0, guarda=GuardaFisica(), sample_rate_hz=250.0)
         assert r["event"] is False
         assert "veredito_fisico" not in r  # sem localização: nada a medir
 
@@ -293,8 +289,7 @@ class TestIntegracaoAPI:
         rng = np.random.default_rng(0)
         das = rng.normal(size=(64, 16)).astype(np.float32)
         dts = rng.normal(size=(64, 16)).astype(np.float32)
-        r = predict_flow(model, das, dts, guarda=GuardaFisica(),
-                         sample_rate_hz=250.0)
+        r = predict_flow(model, das, dts, guarda=GuardaFisica(), sample_rate_hz=250.0)
         assert len(r["zones"]) == 4
         for zona in r["zones"]:
             assert "rate" in zona
@@ -321,8 +316,7 @@ def well():
 
 @pytest.fixture
 def acq():
-    return AcquisitionConfig(sampling_rate_hz=1000, trace_interval_s=2.0,
-                             duration_s=3600)
+    return AcquisitionConfig(sampling_rate_hz=1000, trace_interval_s=2.0, duration_s=3600)
 
 
 @pytest.fixture
@@ -399,8 +393,12 @@ class TestCompararGuardaFisica:
             {"event": True, "location": (32, 48), "depth_m": 2000.0},
         ]
         r = validator.comparar_guarda_fisica(
-            predicoes, self._sig_data(),
-            guarda=GuardaFisica(), dados=dados, dt_s=DT_S, dz_m=DZ_M,
+            predicoes,
+            self._sig_data(),
+            guarda=GuardaFisica(),
+            dados=dados,
+            dt_s=DT_S,
+            dz_m=DZ_M,
         )
         assert r["antes"]["n_falsos_positivos"] == 1
         assert r["depois"]["n_falsos_positivos"] == 0
@@ -414,22 +412,23 @@ class TestCompararGuardaFisica:
             {"event": True, "location": (32, 48), "depth_m": 1503.0},
         ]
         r = validator.comparar_guarda_fisica(
-            predicoes, self._sig_data(),
-            guarda=GuardaFisica(), dados=dados, dt_s=DT_S, dz_m=DZ_M,
+            predicoes,
+            self._sig_data(),
+            guarda=GuardaFisica(),
+            dados=dados,
+            dt_s=DT_S,
+            dz_m=DZ_M,
         )
         assert r["antes"]["n_falsos_positivos"] == 0
         assert np.isnan(r["reducao_falsos_positivos_pct"])
 
     def test_guarda_sem_dados_valueerror(self, validator):
         with pytest.raises(ValueError, match="dados"):
-            validator.comparar_guarda_fisica(
-                [], self._sig_data(), guarda=GuardaFisica(), dt_s=DT_S, dz_m=DZ_M)
+            validator.comparar_guarda_fisica([], self._sig_data(), guarda=GuardaFisica(), dt_s=DT_S, dz_m=DZ_M)
 
     def test_guarda_sem_dt_dz_valueerror(self, validator):
         with pytest.raises(ValueError, match="dt_s"):
-            validator.comparar_guarda_fisica(
-                [], self._sig_data(), guarda=GuardaFisica(),
-                dados=_patch_misto())
+            validator.comparar_guarda_fisica([], self._sig_data(), guarda=GuardaFisica(), dados=_patch_misto())
 
 
 class TestCalibracaoLua:
@@ -471,9 +470,9 @@ class TestDocstringsPhysicsGuard:
             linhas = texto.splitlines()
             for i, linha in enumerate(linhas[:-1]):
                 if linha.strip() in SECOES_NUMPY:
-                    assert linhas[i + 1].strip() == "-" * len(linha.strip()), (
-                        f"{alvo.__qualname__}: sublinhado inválido em '{linha.strip()}'"
-                    )
+                    assert linhas[i + 1].strip() == "-" * len(
+                        linha.strip()
+                    ), f"{alvo.__qualname__}: sublinhado inválido em '{linha.strip()}'"
 
     def test_unidades_fisicas_documentadas(self):
         assert "m/s" in self._doc(GuardaFisica)

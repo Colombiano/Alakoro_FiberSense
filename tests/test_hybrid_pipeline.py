@@ -34,13 +34,12 @@ def _patch_3d():
 
 class TestDascoreBranch:
     def test_dascore_keeps_2d(self):
-        out = HybridPipeline(_patch()).dascore(
-            "detrend", dim="time", type="linear"
-        ).to_numpy()
+        out = HybridPipeline(_patch()).dascore("detrend", dim="time", type="linear").to_numpy()
         assert out.shape == (16, 8)
 
     def test_dascore_dimensional_guard(self, monkeypatch):
         """Saída não-2D do DASCore deve levantar ValueError."""
+
         def fake_3d(self):
             return Patch(
                 data=np.zeros((2, 3, 4)),

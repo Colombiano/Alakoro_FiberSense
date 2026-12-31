@@ -54,20 +54,25 @@ class DASReductionPipeline:
     sta_lta_threshold: float = 3.0
     dead_channel_eps: float = 1e-12
 
-    def __init__(self,
-                 bands_hz: Optional[Sequence[Sequence[float]]] = None,
-                 decimation_factor: int = 10,
-                 window_s: float = 2.0,
-                 hop_s: float = 1.0,
-                 sta_lta_window_s: Optional[Sequence[float]] = (0.2, 5.0),
-                 sta_lta_threshold: float = 3.0,
-                 dead_channel_eps: float = 1e-12):
+    def __init__(
+        self,
+        bands_hz: Optional[Sequence[Sequence[float]]] = None,
+        decimation_factor: int = 10,
+        window_s: float = 2.0,
+        hop_s: float = 1.0,
+        sta_lta_window_s: Optional[Sequence[float]] = (0.2, 5.0),
+        sta_lta_threshold: float = 3.0,
+        dead_channel_eps: float = 1e-12,
+    ):
         self.bands_hz = bands_hz if bands_hz is not None else self._DEFAULT_BANDS_HZ
         self.decimation_factor = int(decimation_factor)
         self.window_s = float(window_s)
         self.hop_s = float(hop_s)
-        self.sta_lta_window_s = (None if sta_lta_window_s is None or sta_lta_window_s is False
-                                 else (float(sta_lta_window_s[0]), float(sta_lta_window_s[1])))
+        self.sta_lta_window_s = (
+            None
+            if sta_lta_window_s is None or sta_lta_window_s is False
+            else (float(sta_lta_window_s[0]), float(sta_lta_window_s[1]))
+        )
         self.sta_lta_threshold = float(sta_lta_threshold)
         self.dead_channel_eps = float(dead_channel_eps)
         self._validar_parametros()
@@ -126,8 +131,9 @@ class DASReductionPipeline:
             raise ValueError("sampling_rate_hz deve ser finito e > 0 (argumento ou patch.attrs.time_step)")
         return fs
 
-    def _detectar_eventos(self, quicklook: np.ndarray, fs_dec: float,
-                          canais_mortos: np.ndarray) -> List[Dict[str, Any]]:
+    def _detectar_eventos(
+        self, quicklook: np.ndarray, fs_dec: float, canais_mortos: np.ndarray
+    ) -> List[Dict[str, Any]]:
         if self.sta_lta_window_s is None:
             return []
         sta_s, lta_s = self.sta_lta_window_s
@@ -157,11 +163,13 @@ class DASReductionPipeline:
             cortes = np.where(np.diff(indices) > 1)[0] + 1
             for grupo in np.split(indices, cortes):
                 i_pk = int(grupo[int(np.argmax(col[grupo]))])
-                eventos.append({
-                    "time_s": float((i_pk + n_lta) / fs_dec),
-                    "channel": int(c),
-                    "ratio": float(col[i_pk]),
-                })
+                eventos.append(
+                    {
+                        "time_s": float((i_pk + n_lta) / fs_dec),
+                        "channel": int(c),
+                        "ratio": float(col[i_pk]),
+                    }
+                )
         eventos.sort(key=lambda ev: (ev["time_s"], ev["channel"]))
         return eventos
 
@@ -213,15 +221,18 @@ class DASReductionPipeline:
         from dascore.core.attrs import PatchAttrs
 
         coords = {dim: np.asarray(patch.patch.coords.get_array(dim)) for dim in patch.dims}
-        coords["time"] = coords["time"][:n_out * self.decimation_factor:self.decimation_factor]
-        attrs_novos = PatchAttrs(**{
-            **dict(patch.attrs),
-            "time_step": patch.attrs.time_step * self.decimation_factor,
-            "sampling_rate_hz": fs_dec,
-        })
+        coords["time"] = coords["time"][: n_out * self.decimation_factor : self.decimation_factor]  # noqa: E203
+        attrs_novos = PatchAttrs(
+            **{
+                **dict(patch.attrs),
+                "time_step": patch.attrs.time_step * self.decimation_factor,
+                "sampling_rate_hz": fs_dec,
+            }
+        )
         quicklook = AlakoroPatch(
             Patch(data=quick_arr, coords=coords, dims=patch.dims, attrs=attrs_novos),
-            well_id=patch.well_id, modality=patch.modality,
+            well_id=patch.well_id,
+            modality=patch.modality,
         )
 
         with np.errstate(invalid="ignore"):
@@ -229,7 +240,7 @@ class DASReductionPipeline:
         canais_mortos = ~np.isfinite(std_canais) | (std_canais < self.dead_channel_eps)
         limpo = np.nan_to_num(quick_arr, nan=0.0)
         suave = gaussian_filter1d(limpo, sigma=2.0, axis=0)
-        p_sinal = np.mean(suave ** 2, axis=0)
+        p_sinal = np.mean(suave**2, axis=0)
         p_ruido = np.mean((limpo - suave) ** 2, axis=0)
         with np.errstate(divide="ignore", invalid="ignore"):
             snr_db = 10.0 * np.log10(np.maximum(p_sinal, 1e-30) / np.maximum(p_ruido, 1e-30))
@@ -273,18 +284,23 @@ class DASReductionPipeline:
         }
 
 
-def das_reduction_pipeline(patch: AlakoroPatch,
-                           bands_hz: Optional[Sequence[Sequence[float]]] = None,
-                           decimation_factor: int = 10,
-                           window_s: float = 2.0,
-                           hop_s: float = 1.0,
-                           sta_lta_window_s: Optional[Sequence[float]] = (0.2, 5.0),
-                           sta_lta_threshold: float = 3.0,
-                           sampling_rate_hz: Optional[float] = None) -> Dict[str, Any]:
+def das_reduction_pipeline(
+    patch: AlakoroPatch,
+    bands_hz: Optional[Sequence[Sequence[float]]] = None,
+    decimation_factor: int = 10,
+    window_s: float = 2.0,
+    hop_s: float = 1.0,
+    sta_lta_window_s: Optional[Sequence[float]] = (0.2, 5.0),
+    sta_lta_threshold: float = 3.0,
+    sampling_rate_hz: Optional[float] = None,
+) -> Dict[str, Any]:
     """Executa `DASReductionPipeline` em uma única chamada (CL-14)."""
     pipeline = DASReductionPipeline(
-        bands_hz=bands_hz, decimation_factor=decimation_factor,
-        window_s=window_s, hop_s=hop_s, sta_lta_window_s=sta_lta_window_s,
+        bands_hz=bands_hz,
+        decimation_factor=decimation_factor,
+        window_s=window_s,
+        hop_s=hop_s,
+        sta_lta_window_s=sta_lta_window_s,
         sta_lta_threshold=sta_lta_threshold,
     )
     return pipeline.process(patch, sampling_rate_hz=sampling_rate_hz)

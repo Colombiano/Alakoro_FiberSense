@@ -50,9 +50,9 @@ class TestConstrucao:
         disco = json.loads((raiz / "meta.json").read_text())
         assert disco["shape_original"] == [1024, 1024]
         for nivel, (nl, nc) in enumerate(meta["tiles_por_nivel"]):
-            for l in range(nl):
+            for lin in range(nl):
                 for c in range(nc):
-                    assert (raiz / f"nivel_{nivel}" / f"tile_{l}_{c}.png").is_file()
+                    assert (raiz / f"nivel_{nivel}" / f"tile_{lin}_{c}.png").is_file()
 
     def test_tile_nivel0_e_crop_exato(self, tmp_path):
         imagem = np.arange(512 * 512, dtype=np.uint8).reshape(512, 512)
@@ -119,9 +119,8 @@ class TestCasoGrande:
         assert dt < 120.0, f"pirâmide lenta demais: {dt:.1f}s"
         # roundtrip de um crop do nível 0
         tile = carrega_tile(tmp_path / "grande", 0, 5, 7)
-        assert np.array_equal(tile, imagem[5 * 256:6 * 256, 7 * 256:8 * 256])
-        print(f"\n64 MPix: {meta['tiles_total']} tiles em {dt:.1f}s "
-              f"(~{meta['tiles_total'] / dt:.0f} tiles/s)")
+        assert np.array_equal(tile, imagem[5 * 256 : 6 * 256, 7 * 256 : 8 * 256])  # noqa: E203
+        print(f"\n64 MPix: {meta['tiles_total']} tiles em {dt:.1f}s " f"(~{meta['tiles_total'] / dt:.0f} tiles/s)")
 
 
 class TestLimiteDireto:

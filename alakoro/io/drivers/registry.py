@@ -40,11 +40,7 @@ def _discover_drivers() -> List[Type[BaseVendorDriver]]:
     for ep in eps:
         try:
             cls = ep.load()
-            if (
-                isinstance(cls, type)
-                and issubclass(cls, BaseVendorDriver)
-                and cls is not BaseVendorDriver
-            ):
+            if isinstance(cls, type) and issubclass(cls, BaseVendorDriver) and cls is not BaseVendorDriver:
                 drivers.append(cls)
         except Exception as exc:
             warnings.warn(f"Failed to load driver entry point {ep.name}: {exc}")
@@ -53,10 +49,7 @@ def _discover_drivers() -> List[Type[BaseVendorDriver]]:
     try:
         from .optional import example_vendor
 
-        if (
-            example_vendor.ExampleVendorDriver.is_available()
-            and example_vendor.ExampleVendorDriver not in drivers
-        ):
+        if example_vendor.ExampleVendorDriver.is_available() and example_vendor.ExampleVendorDriver not in drivers:
             drivers.append(example_vendor.ExampleVendorDriver)
     except Exception:
         pass
@@ -119,10 +112,7 @@ def _fallback_read(path: Union[str, Path], **kwargs: Any) -> Union[AlakoroPatch,
     except Exception as exc:
         errors["dascore"] = exc
 
-    raise RuntimeError(
-        f"No vendor driver or open-source reader could load {path}. "
-        f"Errors: {errors}"
-    )
+    raise RuntimeError(f"No vendor driver or open-source reader could load {path}. " f"Errors: {errors}")
 
 
 def read_vendor(

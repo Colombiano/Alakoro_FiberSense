@@ -64,8 +64,7 @@ def _detect_namespace(root: ET.Element) -> Dict[str, str]:
 
     for candidate in _KNOWN_WITSML_NAMESPACES:
         nsmap["witsml"] = candidate
-        if root.find(".//witsml:log", nsmap) is not None or \
-           root.find(".//witsml:well", nsmap) is not None:
+        if root.find(".//witsml:log", nsmap) is not None or root.find(".//witsml:well", nsmap) is not None:
             return nsmap
 
     nsmap["witsml"] = _KNOWN_WITSML_NAMESPACES[0]
@@ -76,8 +75,7 @@ def _qname(ns: str, local: str) -> str:
     return f"{{{ns}}}{local}"
 
 
-def _find_text(root: ET.Element, paths: list[str], ns: Dict[str, str],
-               default: str = "") -> str:
+def _find_text(root: ET.Element, paths: list[str], ns: Dict[str, str], default: str = "") -> str:
     for path in paths:
         elem = root.find(path, ns)
         if elem is not None and elem.text:
@@ -90,6 +88,7 @@ def _find_text(root: ET.Element, paths: list[str], ns: Dict[str, str],
 @dataclass
 class Well:
     """Representacao simplificada de um poco WITSML."""
+
     uid: str
     name: str
     field: Optional[str] = None
@@ -100,6 +99,7 @@ class Well:
 @dataclass
 class Wellbore:
     """Representacao simplificada de um wellbore WITSML."""
+
     uid: str
     name: str
     well_uid: Optional[str] = None
@@ -110,6 +110,7 @@ class Wellbore:
 @dataclass
 class WITSMLLog:
     """Representacao simplificada de um log WITSML."""
+
     uid: str
     name: str
     well_uid: Optional[str] = None
@@ -270,8 +271,7 @@ def _infer_modality_from_curves(mnemonics: List[str], units: List[str]) -> Optio
     return None
 
 
-def _infer_modality(log: ET.Element, ns: Dict[str, str],
-                    mnemonics: List[str], units: List[str]) -> Optional[str]:
+def _infer_modality(log: ET.Element, ns: Dict[str, str], mnemonics: List[str], units: List[str]) -> Optional[str]:
     """
     Infere a modalidade do log WITSML.
 
@@ -362,9 +362,7 @@ def read_log(path: str | Path, modality: Optional[str] = None) -> AlakoroPatch:
             )
             inferred = "das"
 
-    gauge_length_m = _find_text(
-        log, ["witsml:gaugeLength", "gaugeLength"], ns, default=0.0
-    )
+    gauge_length_m = _find_text(log, ["witsml:gaugeLength", "gaugeLength"], ns, default=0.0)
     try:
         gauge_length_m = float(gauge_length_m)
     except (TypeError, ValueError):
@@ -448,7 +446,6 @@ def write_log(
             sampling_rate_hz = 1000.0
     dt_s = 1.0 / sampling_rate_hz
 
-    distance_step = float(getattr(attrs, "distance_step", 1.0) or 1.0)
     data_units = str(getattr(attrs, "data_units", "") or "")
 
     if mnemonics is None:

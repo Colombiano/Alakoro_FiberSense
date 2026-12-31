@@ -328,9 +328,7 @@ class TestWrappersPythonPoliticas:
         arr = _dados_limpos(64, 4)
         arr[10, 2] = np.inf
         patch = _para_patch(arr, dt_s=0.002, dx_m=2.5)
-        out, flags = adv.butterworth_lowpass(
-            patch, 500.0, 50.0, nan_policy="zero", return_quality=True
-        )
+        out, flags = adv.butterworth_lowpass(patch, 500.0, 50.0, nan_policy="zero", return_quality=True)
         assert isinstance(out, AlakoroPatch)
         assert out.shape == (64, 4)
         assert np.all(np.isfinite(out.data))

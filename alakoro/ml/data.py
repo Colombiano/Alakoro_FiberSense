@@ -30,13 +30,15 @@ class DASDataset(Dataset):
     Cada patch é cortado em janelas (patches) de tamanho fixo.
     """
 
-    def __init__(self,
-                 source: Union[AlakoroSpool, Sequence[AlakoroPatch], np.ndarray, str, Path],
-                 labels: Optional[Sequence[int]] = None,
-                 window_size: Tuple[int, int] = (128, 32),
-                 stride: Tuple[int, int] = (64, 16),
-                 transform: Optional[Callable[[np.ndarray], np.ndarray]] = None,
-                 normalize: str = "zscore"):
+    def __init__(
+        self,
+        source: Union[AlakoroSpool, Sequence[AlakoroPatch], np.ndarray, str, Path],
+        labels: Optional[Sequence[int]] = None,
+        window_size: Tuple[int, int] = (128, 32),
+        stride: Tuple[int, int] = (64, 16),
+        transform: Optional[Callable[[np.ndarray], np.ndarray]] = None,
+        normalize: str = "zscore",
+    ):
         """
         Args:
             source: origem dos dados
@@ -87,7 +89,7 @@ class DASDataset(Dataset):
         windows = []
         for t in range(0, max(1, n_t - w_t + 1), s_t):
             for d in range(0, max(1, n_d - w_d + 1), s_d):
-                window = data[t:t + w_t, d:d + w_d]
+                window = data[t : t + w_t, d : d + w_d]  # noqa: E203
                 if window.shape != (w_t, w_d):
                     # Padding se necessário
                     pad_t = w_t - window.shape[0]
@@ -124,10 +126,9 @@ class DASDataset(Dataset):
         return tensor, label
 
 
-def split_dataset(dataset: DASDataset,
-                  train_frac: float = 0.7,
-                  val_frac: float = 0.15,
-                  random_seed: int = 42) -> Tuple[DASDataset, DASDataset, DASDataset]:
+def split_dataset(
+    dataset: DASDataset, train_frac: float = 0.7, val_frac: float = 0.15, random_seed: int = 42
+) -> Tuple[DASDataset, DASDataset, DASDataset]:
     """Divide o dataset em treino/validação/teste."""
     n = len(dataset)
     indices = np.arange(n)
@@ -138,8 +139,8 @@ def split_dataset(dataset: DASDataset,
     n_val = int(n * val_frac)
 
     train_idx = indices[:n_train]
-    val_idx = indices[n_train:n_train + n_val]
-    test_idx = indices[n_train + n_val:]
+    val_idx = indices[n_train : n_train + n_val]  # noqa: E203
+    test_idx = indices[n_train + n_val :]  # noqa: E203
 
     return (
         torch.utils.data.Subset(dataset, train_idx),

@@ -33,7 +33,7 @@ class SpectrogramView(QWidget):
 
         # Controles
         controls = QGroupBox("STFT Settings")
-        form = QFormLayout(controls)
+        QFormLayout(controls)
 
         self.channel_spin = QSpinBox()
         self.channel_spin.setRange(0, 0)

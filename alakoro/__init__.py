@@ -30,10 +30,7 @@ def main_gui():
     try:
         from alakoro.gui.main_window import main as _gui_main
     except ImportError as exc:
-        raise ImportError(
-            "GUI dependencies not installed. Run: "
-            "pip install alakoro-fibersense[gui]"
-        ) from exc
+        raise ImportError("GUI dependencies not installed. Run: " "pip install alakoro-fibersense[gui]") from exc
     _gui_main()
 
 

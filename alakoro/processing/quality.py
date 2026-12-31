@@ -46,9 +46,7 @@ def inspect_channel_validity(
     """
     arr = np.asarray(data)
     if arr.ndim != 2:
-        raise ValueError(
-            f"inspect_channel_validity espera array 2D (time, channels); recebido {arr.ndim}D"
-        )
+        raise ValueError(f"inspect_channel_validity espera array 2D (time, channels); recebido {arr.ndim}D")
     if not np.issubdtype(arr.dtype, np.number):
         raise TypeError("inspect_channel_validity requer array numérico")
     if isinstance(dead_channel_eps, (bool, np.bool_)):
@@ -118,9 +116,7 @@ def sanitize_nonfinite(
         raise ValueError(f"nan_policy desconhecida: {policy!r}; use uma de {POLITICAS_NAN}")
     arr = np.asarray(data, dtype=np.float64)
     if arr.ndim != 2:
-        raise ValueError(
-            f"sanitize_nonfinite espera array 2D (time, channels); recebido {arr.ndim}D"
-        )
+        raise ValueError(f"sanitize_nonfinite espera array 2D (time, channels); recebido {arr.ndim}D")
 
     finite = np.isfinite(arr)
     if finite.all():

@@ -28,9 +28,7 @@ qualitative field ground truth from the reference papers for comparison.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
-
-import numpy as np
+from typing import Any, Dict, List
 
 from alakoro.simulation.signature_generator import (
     AcquisitionConfig,
@@ -141,11 +139,11 @@ def _caso_culzean() -> CasoCampo:
     """Caso Culzean: HPHT gás, Mar do Norte (SPE-215512 / SPE-0324-0069-JPT)."""
     well = WellGeometry(depth_top=2200.0, depth_bottom=2400.0, n_channels=201)
     acq = AcquisitionConfig(
-        trace_interval_s=600.0,      # DTS real: 1 traço / 10 min
-        duration_s=10800.0,          # 3 h reduzidas (survey real: ~20 h)
-        gauge_length_m=10.0,         # DAS real: gauge 10 m (amostragem 2,5 m)
+        trace_interval_s=600.0,  # DTS real: 1 traço / 10 min
+        duration_s=10800.0,  # 3 h reduzidas (survey real: ~20 h)
+        gauge_length_m=10.0,  # DAS real: gauge 10 m (amostragem 2,5 m)
         apply_gauge_filter=True,
-        sampling_rate_hz=10000.0,    # taxa de pulso 10 kHz (metadado)
+        sampling_rate_hz=10000.0,  # taxa de pulso 10 kHz (metadado)
     )
     fases = [
         FaseSurvey("shut-in", 1.5, "Baseline geotérmico de referência para a inversão térmica."),
@@ -154,20 +152,33 @@ def _caso_culzean() -> CasoCampo:
         FaseSurvey("warm_back", 2.0, "Pós-fluxo shut-in: recuperação térmica (warm-back)."),
     ]
     geradores = [
-        GeradorConfig("generate_joule_thomson", {
-            "interface_depth": 2300.0, "delta_t_cold": -45.0, "delta_t_hot": 3.0,
-            "pressure_event_times": [7200.0, 9600.0],
-        }),
-        GeradorConfig("generate_perforation_effectiveness", {
-            "perf_depths": [(2250.0, 2270.0), (2330.0, 2350.0)],
-            "effective_perfs": [True, False],
-            "start_time_s": 6000.0, "flow_duration_s": 1800.0,
-        }),
-        GeradorConfig("generate_warm_back", {
-            "injection_depths": [2260.0, 2340.0],
-            "injection_start_s": 600.0, "injection_duration_s": 1800.0,
-            "warm_back_tau_s": 3600.0,
-        }),
+        GeradorConfig(
+            "generate_joule_thomson",
+            {
+                "interface_depth": 2300.0,
+                "delta_t_cold": -45.0,
+                "delta_t_hot": 3.0,
+                "pressure_event_times": [7200.0, 9600.0],
+            },
+        ),
+        GeradorConfig(
+            "generate_perforation_effectiveness",
+            {
+                "perf_depths": [(2250.0, 2270.0), (2330.0, 2350.0)],
+                "effective_perfs": [True, False],
+                "start_time_s": 6000.0,
+                "flow_duration_s": 1800.0,
+            },
+        ),
+        GeradorConfig(
+            "generate_warm_back",
+            {
+                "injection_depths": [2260.0, 2340.0],
+                "injection_start_s": 600.0,
+                "injection_duration_s": 1800.0,
+                "warm_back_tau_s": 3600.0,
+            },
+        ),
     ]
     return CasoCampo(
         nome="culzean",
@@ -202,8 +213,8 @@ def _caso_white_tiger() -> CasoCampo:
     """Caso White Tiger: gas lift offshore, Vietnã (SPE-219546-MS)."""
     well = WellGeometry(depth_top=3000.0, depth_bottom=3620.0, n_channels=311)
     acq = AcquisitionConfig(
-        trace_interval_s=2.0,        # LF-DAS real: refresh de 2 s
-        duration_s=1800.0,           # 30 min reduzidas (fase real: 4,5–6,5 h)
+        trace_interval_s=2.0,  # LF-DAS real: refresh de 2 s
+        duration_s=1800.0,  # 30 min reduzidas (fase real: 4,5–6,5 h)
         gauge_length_m=10.0,
         apply_gauge_filter=True,
     )
@@ -215,22 +226,42 @@ def _caso_white_tiger() -> CasoCampo:
         FaseSurvey("shut_in_final", 1.0, "Shut-in final de confirmação."),
     ]
     geradores = [
-        GeradorConfig("generate_glv_bellow_rupture", {
-            "valve_depth": 3200.0, "n_valves": 5, "rupture_valve_idx": 2,
-            "rupture_duration_s": 600.0,
-        }),
-        GeradorConfig("generate_valve_chatter", {
-            "valve_depth": 3250.0, "chatter_frequency_hz": 0.2,
-            "multipointing_cycle_min": 10.0, "start_time_s": 300.0,
-        }),
-        GeradorConfig("generate_leak_path", {
-            "leak_depth": 3300.0, "leak_strength": 25.0,
-            "bleed_start_s": 200.0, "bleed_duration_s": 600.0,
-        }),
-        GeradorConfig("generate_joule_thomson", {
-            "interface_depth": 3400.0, "delta_t_cold": -40.0, "delta_t_hot": 20.0,
-            "pressure_event_times": [600.0, 1200.0],
-        }),
+        GeradorConfig(
+            "generate_glv_bellow_rupture",
+            {
+                "valve_depth": 3200.0,
+                "n_valves": 5,
+                "rupture_valve_idx": 2,
+                "rupture_duration_s": 600.0,
+            },
+        ),
+        GeradorConfig(
+            "generate_valve_chatter",
+            {
+                "valve_depth": 3250.0,
+                "chatter_frequency_hz": 0.2,
+                "multipointing_cycle_min": 10.0,
+                "start_time_s": 300.0,
+            },
+        ),
+        GeradorConfig(
+            "generate_leak_path",
+            {
+                "leak_depth": 3300.0,
+                "leak_strength": 25.0,
+                "bleed_start_s": 200.0,
+                "bleed_duration_s": 600.0,
+            },
+        ),
+        GeradorConfig(
+            "generate_joule_thomson",
+            {
+                "interface_depth": 3400.0,
+                "delta_t_cold": -40.0,
+                "delta_t_hot": 20.0,
+                "pressure_event_times": [600.0, 1200.0],
+            },
+        ),
     ]
     return CasoCampo(
         nome="white_tiger",
@@ -265,9 +296,9 @@ def _caso_neuquen() -> CasoCampo:
     """Caso Neuquén: pressão sustentada em anular, Argentina (SPE-212919-MS)."""
     well = WellGeometry(depth_top=900.0, depth_bottom=1600.0, n_channels=281)
     acq = AcquisitionConfig(
-        trace_interval_s=30.0,       # enxuto (DTS real: refresh de 5 min)
-        duration_s=5400.0,           # 1,5 h reduzidas (survey real: 7 h)
-        gauge_length_m=5.0,          # DAS real: gauge 5 m (1,25 m espaçamento, 10 kHz)
+        trace_interval_s=30.0,  # enxuto (DTS real: refresh de 5 min)
+        duration_s=5400.0,  # 1,5 h reduzidas (survey real: 7 h)
+        gauge_length_m=5.0,  # DAS real: gauge 5 m (1,25 m espaçamento, 10 kHz)
         apply_gauge_filter=True,
         sampling_rate_hz=10000.0,
     )
@@ -279,19 +310,33 @@ def _caso_neuquen() -> CasoCampo:
         FaseSurvey("pos_baseline", 1.0, "Pós-baseline de confirmação."),
     ]
     geradores = [
-        GeradorConfig("generate_leak_path", {
-            "leak_depth": 1400.0, "leak_strength": 30.0,
-            "bleed_start_s": 600.0, "bleed_duration_s": 1200.0,
-        }),
-        GeradorConfig("generate_warm_back", {
-            "injection_depths": [1400.0],
-            "injection_start_s": 600.0, "injection_duration_s": 1200.0,
-            "warm_back_tau_s": 1500.0,
-        }),
-        GeradorConfig("generate_slope_velocity", {
-            "flow_start_depth": 1450.0, "flow_velocity_ms": -0.05,
-            "flow_duration_s": 1800.0, "start_time_s": 2400.0,
-        }),
+        GeradorConfig(
+            "generate_leak_path",
+            {
+                "leak_depth": 1400.0,
+                "leak_strength": 30.0,
+                "bleed_start_s": 600.0,
+                "bleed_duration_s": 1200.0,
+            },
+        ),
+        GeradorConfig(
+            "generate_warm_back",
+            {
+                "injection_depths": [1400.0],
+                "injection_start_s": 600.0,
+                "injection_duration_s": 1200.0,
+                "warm_back_tau_s": 1500.0,
+            },
+        ),
+        GeradorConfig(
+            "generate_slope_velocity",
+            {
+                "flow_start_depth": 1450.0,
+                "flow_velocity_ms": -0.05,
+                "flow_duration_s": 1800.0,
+                "start_time_s": 2400.0,
+            },
+        ),
     ]
     return CasoCampo(
         nome="neuquen",
@@ -326,8 +371,8 @@ def _caso_trident() -> CasoCampo:
     """Caso Trident: comunicação tubing-ânulo, Bacia de Campos (SPE-231683-MS)."""
     well = WellGeometry(depth_top=1500.0, depth_bottom=2200.0, n_channels=351)
     acq = AcquisitionConfig(
-        trace_interval_s=10.0,       # enxuto
-        duration_s=3600.0,           # 1 h reduzida (survey real: 18,5 h)
+        trace_interval_s=10.0,  # enxuto
+        duration_s=3600.0,  # 1 h reduzida (survey real: 18,5 h)
         gauge_length_m=10.0,
         apply_gauge_filter=True,
     )
@@ -342,18 +387,33 @@ def _caso_trident() -> CasoCampo:
     geradores = [
         # leak_depth=1914.0 é exatamente o default do gerador — confere com o
         # vazamento anular→tubing reportado no caso real (docs/.audit_work).
-        GeradorConfig("generate_leak_path", {
-            "leak_depth": 1914.0, "leak_strength": 28.0,
-            "bleed_start_s": 300.0, "bleed_duration_s": 900.0,
-        }),
-        GeradorConfig("generate_valve_chatter", {
-            "valve_depth": 1700.0, "chatter_frequency_hz": 0.04,
-            "multipointing_cycle_min": 20.0, "start_time_s": 600.0,
-        }),
-        GeradorConfig("generate_glv_bellow_rupture", {
-            "valve_depth": 1600.0, "n_valves": 4, "rupture_valve_idx": 1,
-            "rupture_duration_s": 900.0,
-        }),
+        GeradorConfig(
+            "generate_leak_path",
+            {
+                "leak_depth": 1914.0,
+                "leak_strength": 28.0,
+                "bleed_start_s": 300.0,
+                "bleed_duration_s": 900.0,
+            },
+        ),
+        GeradorConfig(
+            "generate_valve_chatter",
+            {
+                "valve_depth": 1700.0,
+                "chatter_frequency_hz": 0.04,
+                "multipointing_cycle_min": 20.0,
+                "start_time_s": 600.0,
+            },
+        ),
+        GeradorConfig(
+            "generate_glv_bellow_rupture",
+            {
+                "valve_depth": 1600.0,
+                "n_valves": 4,
+                "rupture_valve_idx": 1,
+                "rupture_duration_s": 900.0,
+            },
+        ),
     ]
     return CasoCampo(
         nome="trident",
@@ -388,10 +448,10 @@ def _caso_montney() -> CasoCampo:
     """Caso Montney: LF-DAS de fraturamento, shale Canadá (Chen et al., 2024)."""
     well = WellGeometry(depth_top=2300.0, depth_bottom=2500.0, n_channels=201)
     acq = AcquisitionConfig(
-        trace_interval_s=2.0,        # LF-DAS
-        duration_s=1200.0,           # 20 min reduzidas (estágios reais: horas)
+        trace_interval_s=2.0,  # LF-DAS
+        duration_s=1200.0,  # 20 min reduzidas (estágios reais: horas)
         gauge_length_m=10.0,
-        apply_gauge_filter=False,    # o strain geomecânico não passa pelo gauge
+        apply_gauge_filter=False,  # o strain geomecânico não passa pelo gauge
     )
     fases = [
         FaseSurvey("pre_hit", 5.0, "Pré-hit: lóbulos convergentes (heart shape) e antena opcional."),
@@ -399,18 +459,32 @@ def _caso_montney() -> CasoCampo:
         FaseSurvey("pos_shutin", 10.0, "Pós-shut-in: reversão global do strain rate na banda ativa."),
     ]
     geradores = [
-        GeradorConfig("generate_frac_interference", {
-            "perf_depth": 2400.0, "hit_time_s": 480.0, "shutin_time_s": 840.0,
-            "include_heart": True, "include_antenna": True,
-            "include_break_line": True, "include_shutin_reversal": True,
-            "include_blue_wings": True, "include_band": True,
-        }),
+        GeradorConfig(
+            "generate_frac_interference",
+            {
+                "perf_depth": 2400.0,
+                "hit_time_s": 480.0,
+                "shutin_time_s": 840.0,
+                "include_heart": True,
+                "include_antenna": True,
+                "include_break_line": True,
+                "include_shutin_reversal": True,
+                "include_blue_wings": True,
+                "include_band": True,
+            },
+        ),
         # Parâmetros do Formação Montney (Chen, Leung & van der Baan 2024):
         # E = 38,6 GPa, ν = 0,22, μ = 0,005 Pa·s; vértice de tenacidade.
-        GeradorConfig("generate_hydraulic_fracture_kgd", {
-            "regime": "tenacidade", "e_pascal": 38.6e9, "poisson": 0.22,
-            "viscosidade_pa_s": 0.005, "tempo_total_s": 1200.0,
-        }),
+        GeradorConfig(
+            "generate_hydraulic_fracture_kgd",
+            {
+                "regime": "tenacidade",
+                "e_pascal": 38.6e9,
+                "poisson": 0.22,
+                "viscosidade_pa_s": 0.005,
+                "tempo_total_s": 1200.0,
+            },
+        ),
     ]
     return CasoCampo(
         nome="montney",
@@ -429,10 +503,7 @@ def _caso_montney() -> CasoCampo:
             "rate from fracture growth and interference (heart shapes, blue "
             "wings, antennas, break lines, convergence bands)."
         ),
-        referencia_spe=(
-            "Chen, Leung & van der Baan (2024), Geomechanics for Energy and "
-            "the Environment 39:100574"
-        ),
+        referencia_spe=("Chen, Leung & van der Baan (2024), Geomechanics for Energy and " "the Environment 39:100574"),
         well=well,
         acq=acq,
         fases=fases,
@@ -500,10 +571,7 @@ def obtem_caso(nome: str) -> CasoCampo:
     if chave in _CASOS:
         return _CASOS[chave]
     nomes_validos = ", ".join(sorted(_CASOS))
-    raise ValueError(
-        f"Caso de campo desconhecido: {nome!r}. "
-        f"Casos disponíveis: {nomes_validos}."
-    )
+    raise ValueError(f"Caso de campo desconhecido: {nome!r}. " f"Casos disponíveis: {nomes_validos}.")
 
 
 def gera_caso(caso: CasoCampo) -> List[Dict[str, Any]]:
@@ -530,17 +598,12 @@ def gera_caso(caso: CasoCampo) -> List[Dict[str, Any]]:
         mudam.
     """
     if not isinstance(caso, CasoCampo):
-        raise TypeError(
-            f"gera_caso espera um CasoCampo; recebido {type(caso).__name__}"
-        )
+        raise TypeError(f"gera_caso espera um CasoCampo; recebido {type(caso).__name__}")
     gerador = SignatureGenerator(caso.well, caso.acq, seed=SEMENTE_PADRAO)
     assinaturas: List[Dict[str, Any]] = []
     for cfg in caso.geradores:
         metodo = getattr(gerador, cfg.metodo, None)
         if metodo is None or not callable(metodo):
-            raise ValueError(
-                f"Caso {caso.nome!r}: gerador desconhecido {cfg.metodo!r} "
-                "no SignatureGenerator"
-            )
+            raise ValueError(f"Caso {caso.nome!r}: gerador desconhecido {cfg.metodo!r} " "no SignatureGenerator")
         assinaturas.append(metodo(**dict(cfg.kwargs)))
     return assinaturas

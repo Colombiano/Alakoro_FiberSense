@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -134,9 +133,7 @@ class ReportDialog(QDialog):
 </html>"""
 
     def _export_html(self):
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Salvar relatório HTML", "", "HTML (*.html)"
-        )
+        path, _ = QFileDialog.getSaveFileName(self, "Salvar relatório HTML", "", "HTML (*.html)")
         if path:
             Path(path).write_text(self._build_html(), encoding="utf-8")
             QMessageBox.information(self, "Concluído / Done", f"Salvo em / Saved to:\n{path}")
@@ -152,9 +149,7 @@ class ReportDialog(QDialog):
             )
             return
 
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Salvar relatório PDF", "", "PDF (*.pdf)"
-        )
+        path, _ = QFileDialog.getSaveFileName(self, "Salvar relatório PDF", "", "PDF (*.pdf)")
         if path:
             html = self._build_html()
             weasyprint.HTML(string=html).write_pdf(path)

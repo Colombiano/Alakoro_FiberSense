@@ -138,21 +138,25 @@ class TestDTSMascaraEAtenuacao:
 
     def test_mascara_ponta_numpy_fallback(self, monkeypatch):
         monkeypatch.setattr(dts_mod, "_CPP_ONDA2_DISPONIVEL", False)
-        proc = DTSThermalProcessor(depth_step_m=0.5, use_cpp_backend=False,
-                                   mask_end_meters=5.0, spatial_median_window=1)
+        proc = DTSThermalProcessor(
+            depth_step_m=0.5, use_cpp_backend=False, mask_end_meters=5.0, spatial_median_window=1
+        )
         result = proc.process(self._campo_com_deriva())
         corrigido = result["temperature_corrected"]
-        assert np.isnan(corrigido[:, 30:]).all()      # últimos 5 m mascarados
-        assert np.isfinite(corrigido[:, :30]).all()   # restante íntegro
+        assert np.isnan(corrigido[:, 30:]).all()  # últimos 5 m mascarados
+        assert np.isfinite(corrigido[:, :30]).all()  # restante íntegro
         assert result["metadata"]["end_mask_m"] == pytest.approx(5.0)
         assert result["metadata"]["mask_backend"] == "numpy"
 
     def test_atenuacao_single_ended_numpy_fallback(self, monkeypatch):
         monkeypatch.setattr(dts_mod, "_CPP_ONDA2_DISPONIVEL", False)
-        proc = DTSThermalProcessor(depth_step_m=0.5, use_cpp_backend=False,
-                                   attenuation_correction=True,
-                                   reference_zone_m=(2.0, 8.0),
-                                   spatial_median_window=1)
+        proc = DTSThermalProcessor(
+            depth_step_m=0.5,
+            use_cpp_backend=False,
+            attenuation_correction=True,
+            reference_zone_m=(2.0, 8.0),
+            spatial_median_window=1,
+        )
         result = proc.process(self._campo_com_deriva())
         att = result["metadata"]["attenuation"]
         assert att["enabled"] is True
@@ -163,11 +167,14 @@ class TestDTSMascaraEAtenuacao:
 
     def test_mascara_e_atenuacao_backend_cpp(self):
         # Mesmos cenários com o alakoro_core disponível (caminho default)
-        proc = DTSThermalProcessor(depth_step_m=0.5, use_cpp_backend=False,
-                                   attenuation_correction=True,
-                                   reference_zone_m=(2.0, 8.0),
-                                   mask_end_meters=5.0,
-                                   spatial_median_window=1)
+        proc = DTSThermalProcessor(
+            depth_step_m=0.5,
+            use_cpp_backend=False,
+            attenuation_correction=True,
+            reference_zone_m=(2.0, 8.0),
+            mask_end_meters=5.0,
+            spatial_median_window=1,
+        )
         result = proc.process(self._campo_com_deriva())
         assert result["metadata"]["attenuation"]["backend"] == "cpp"
         assert result["metadata"]["attenuation"]["slope_per_m"] == pytest.approx(0.6, rel=1e-3)
@@ -176,9 +183,7 @@ class TestDTSMascaraEAtenuacao:
 
     def test_quality_flags_dts(self):
         n_t, n_z = 64, 12
-        campo = 20.0 + 0.03 * np.arange(n_z)[None, :] + 0.5 * np.random.default_rng(2).normal(
-            size=(n_t, n_z)
-        )
+        campo = 20.0 + 0.03 * np.arange(n_z)[None, :] + 0.5 * np.random.default_rng(2).normal(size=(n_t, n_z))
         campo[:, 7] = 25.0  # canal morto (constante)
         proc = DTSThermalProcessor(use_cpp_backend=False, spatial_median_window=1)
         result = proc.process(campo)
@@ -203,7 +208,7 @@ class TestExtracaoBandas:
     @staticmethod
     def _das_duas_bandas(fs=20.0, n_t=800):
         t = np.arange(n_t) / fs
-        data = np.sin(2.0 * np.pi * 0.3 * t)[:, None] * np.ones((1, 6))   # LF
+        data = np.sin(2.0 * np.pi * 0.3 * t)[:, None] * np.ones((1, 6))  # LF
         data += 0.5 * np.sin(2.0 * np.pi * 5.0 * t)[:, None] * np.ones((1, 6))  # HF
         return data
 

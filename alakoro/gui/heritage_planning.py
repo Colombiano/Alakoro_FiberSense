@@ -158,9 +158,7 @@ if HAS_GL:
 
         def definir_nuvem_pick(self, pontos: Optional[np.ndarray]) -> None:
             """Registra a nuvem (N, 3) [m] usada no picking; None desativa."""
-            self._pontos_pick = (
-                None if pontos is None else np.asarray(pontos, dtype=float)
-            )
+            self._pontos_pick = None if pontos is None else np.asarray(pontos, dtype=float)
 
         def mousePressEvent(self, ev) -> None:  # noqa: N802 (assinatura Qt)
             super().mousePressEvent(ev)
@@ -169,19 +167,19 @@ if HAS_GL:
             try:
                 pos = ev.position()
                 viewport = self.getViewport()
-                projecao = np.asarray(
-                    self.projectionMatrix(viewport, viewport).data(), dtype=float
-                ).reshape(4, 4).T  # QMatrix4x4.data() é column-major
-                visualizacao = np.asarray(
-                    self.viewMatrix().data(), dtype=float
-                ).reshape(4, 4).T
+                projecao = (
+                    np.asarray(self.projectionMatrix(viewport, viewport).data(), dtype=float).reshape(4, 4).T
+                )  # QMatrix4x4.data() é column-major
+                visualizacao = np.asarray(self.viewMatrix().data(), dtype=float).reshape(4, 4).T
                 origem, direcao = raio_a_partir_do_pixel(
-                    pos.x(), pos.y(), max(self.width(), 1), max(self.height(), 1),
-                    projecao, visualizacao,
+                    pos.x(),
+                    pos.y(),
+                    max(self.width(), 1),
+                    max(self.height(), 1),
+                    projecao,
+                    visualizacao,
                 )
-                indice = ponto_mais_proximo_do_raio(
-                    self._pontos_pick, origem, direcao
-                )
+                indice = ponto_mais_proximo_do_raio(self._pontos_pick, origem, direcao)
             except Exception:  # GL ainda não exposto/matrizes inválidas: ignora
                 return
             self.ponto_escolhido.emit((indice, self._pontos_pick[indice]))
@@ -209,18 +207,14 @@ class HeritagePlanningView(QWidget):
         self._imagem = pg.ImageItem()
         self._canvas.addItem(self._imagem)
         self._curva_rota = self._canvas.plot(
-            pen=pg.mkPen((255, 60, 60), width=3), symbol="o", symbolSize=4,
+            pen=pg.mkPen((255, 60, 60), width=3),
+            symbol="o",
+            symbolSize=4,
             symbolBrush=(255, 60, 60),
         )
-        self._marcador_origem = self._canvas.plot(
-            pen=None, symbol="s", symbolSize=12, symbolBrush=(60, 220, 60)
-        )
-        self._marcador_destino = self._canvas.plot(
-            pen=None, symbol="t", symbolSize=12, symbolBrush=(60, 120, 255)
-        )
-        proxy = pg.SignalProxy(
-            self._canvas.scene().sigMouseClicked, rateLimit=60, slot=self._ao_clicar
-        )
+        self._marcador_origem = self._canvas.plot(pen=None, symbol="s", symbolSize=12, symbolBrush=(60, 220, 60))
+        self._marcador_destino = self._canvas.plot(pen=None, symbol="t", symbolSize=12, symbolBrush=(60, 120, 255))
+        proxy = pg.SignalProxy(self._canvas.scene().sigMouseClicked, rateLimit=60, slot=self._ao_clicar)
         self._proxy_clique = proxy  # mantém referência viva
         self._legenda = QLabel("Criticidade: — | Rota: —")
         layout.addWidget(self._canvas, stretch=1)
@@ -253,9 +247,7 @@ class HeritagePlanningView(QWidget):
         self._passo_m = float(passo_m)
         self._imagem.setImage(grade, autoLevels=True)
         self._imagem.setRect(0, 0, grade.shape[1], grade.shape[0])
-        self._canvas.setRange(
-            xRange=(0, grade.shape[1]), yRange=(0, grade.shape[0]), padding=0.02
-        )
+        self._canvas.setRange(xRange=(0, grade.shape[1]), yRange=(0, grade.shape[0]), padding=0.02)
         self._atualizar_legenda()
 
     def definir_rota(
@@ -268,16 +260,12 @@ class HeritagePlanningView(QWidget):
         self._rota = list(rota)
         if self._rota:
             cols = [c + 0.5 for _, c in self._rota]
-            lins = [l + 0.5 for l, _ in self._rota]
+            lins = [lin + 0.5 for lin, _ in self._rota]
             self._curva_rota.setData(cols, lins)
         else:
             self._curva_rota.setData([], [])
-        self._marcador_origem.setData(
-            [origem[1] + 0.5] if origem else [], [origem[0] + 0.5] if origem else []
-        )
-        self._marcador_destino.setData(
-            [destino[1] + 0.5] if destino else [], [destino[0] + 0.5] if destino else []
-        )
+        self._marcador_origem.setData([origem[1] + 0.5] if origem else [], [origem[0] + 0.5] if origem else [])
+        self._marcador_destino.setData([destino[1] + 0.5] if destino else [], [destino[0] + 0.5] if destino else [])
         self._atualizar_legenda()
 
     def limpar(self) -> None:
@@ -297,9 +285,7 @@ class HeritagePlanningView(QWidget):
 
         if len(self._rota) < 2:
             return 0.0
-        pontos = np.array(
-            [(float(c) * self._passo_m, float(l) * self._passo_m) for (l, c) in self._rota]
-        )
+        pontos = np.array([(float(c) * self._passo_m, float(l) * self._passo_m) for (l, c) in self._rota])
         return float(comprimento_polilinha(pontos))
 
     def _atualizar_legenda(self) -> None:
@@ -313,9 +299,7 @@ class HeritagePlanningView(QWidget):
                 f"{self.comprimento_rota_m:.2f} m"
             )
         else:
-            self._legenda.setText(
-                f"Criticidade: max {float(np.nanmax(self._criticidade)):.2f} | Rota: —"
-            )
+            self._legenda.setText(f"Criticidade: max {float(np.nanmax(self._criticidade)):.2f} | Rota: —")
 
 
 # Paleta fixa do overlay de mapa de materiais (RGB) — Fase 3.
@@ -341,9 +325,7 @@ class _ItemOrtofotoTiled(pg.GraphicsObject):
 
     _MAX_TILES_MEM = 64
 
-    def __init__(
-        self, raiz_piramide: Path, meta: Dict[str, Any], parent=None
-    ):
+    def __init__(self, raiz_piramide: Path, meta: Dict[str, Any], parent=None):
         super().__init__(parent)
         self._raiz = Path(raiz_piramide)
         self._meta = meta
@@ -384,14 +366,19 @@ class _ItemOrtofotoTiled(pg.GraphicsObject):
                 dados = carrega_tile(self._raiz, nivel, linha, coluna)
                 altura, largura = dados.shape
                 img = QtGui.QImage(
-                    dados.data, largura, altura, largura,
+                    dados.data,
+                    largura,
+                    altura,
+                    largura,
                     QtGui.QImage.Format.Format_Grayscale8,
                 ).copy()
                 self._cache[chave] = img
-            fator = 2 ** nivel
+            fator = 2**nivel
             destino = QRectF(
-                coluna * 256 * fator, linha * 256 * fator,
-                img.width() * fator, img.height() * fator,
+                coluna * 256 * fator,
+                linha * 256 * fator,
+                img.width() * fator,
+                img.height() * fator,
             )
             p.drawImage(destino, img)
 
@@ -404,7 +391,7 @@ class _WorkerHeritage(QObject):
     """
 
     finalizado = Signal(object)  # resultado da tarefa
-    erro = Signal(str)           # mensagem já prefixada (PT)
+    erro = Signal(str)  # mensagem já prefixada (PT)
 
     def __init__(self, tarefa: Callable[[], Any], titulo_erro: str):
         super().__init__()
@@ -437,11 +424,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
     erros são relatados em `QMessageBox.warning` com mensagem em PT.
     """
 
-    deteccao_concluida = Signal(object)     # dict de `detecta_fissuras`
+    deteccao_concluida = Signal(object)  # dict de `detecta_fissuras`
     planejamento_concluido = Signal(object)  # dict de `planejar_instalacao`
     # Geração de ortofoto a partir de fotos (fotogrametria ODM/COLMAP):
     geracao_ortofoto_progresso = Signal(float, str)  # (fração 0..1, mensagem PT)
-    geracao_ortofoto_concluida = Signal(object)      # dict de `gera_ortofoto`
+    geracao_ortofoto_concluida = Signal(object)  # dict de `gera_ortofoto`
     # Análise modal (OSP): dict de `analise_modal_fachada`
     modal_concluido = Signal(object)
 
@@ -492,9 +479,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._montar_docks()
         self._montar_toolbar()
         self.geracao_ortofoto_progresso.connect(self._ao_progresso_geracao)
-        self.statusBar().showMessage(
-            "Abra uma ortofoto para iniciar / Open an orthophoto to start"
-        )
+        self.statusBar().showMessage("Abra uma ortofoto para iniciar / Open an orthophoto to start")
 
     # ── Montagem da UI ──────────────────────────────────────────────────────
 
@@ -530,9 +515,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._view._marcador_origem.setZValue(21)
         self._view._marcador_destino.setZValue(21)
         # Pontos ótimos do OSP modal (scatter azul em cima de tudo):
-        self._marcadores_modal_2d = pg.ScatterPlotItem(
-            pen=None, symbol="x", size=12, brush=pg.mkBrush(60, 120, 255)
-        )
+        self._marcadores_modal_2d = pg.ScatterPlotItem(pen=None, symbol="x", size=12, brush=pg.mkBrush(60, 120, 255))
         self._marcadores_modal_2d.setZValue(22)
         canvas.addItem(self._marcadores_modal_2d)
         # Fase 3 — preenchimento translúcido das regiões desenhadas,
@@ -547,15 +530,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._item_sugestao.setZValue(14)
         canvas.addItem(self._item_sugestao)
         # Linha de prévia do polígono em desenho (Fase 3a):
-        self._curva_desenho = self._view._canvas.plot(
-            pen=pg.mkPen((255, 170, 40), width=2, style=Qt.PenStyle.DashLine)
-        )
+        self._curva_desenho = self._view._canvas.plot(pen=pg.mkPen((255, 170, 40), width=2, style=Qt.PenStyle.DashLine))
         self._curva_desenho.setZValue(24)
 
         self._view.celula_clicada.connect(self._ao_clique_celula)
-        proxy = pg.SignalProxy(
-            canvas.scene().sigMouseClicked, rateLimit=60, slot=self._ao_clique_direito
-        )
+        proxy = pg.SignalProxy(canvas.scene().sigMouseClicked, rateLimit=60, slot=self._ao_clique_direito)
         self._proxy_clique_direito = proxy  # mantém referência viva
 
     def _montar_docks(self) -> None:
@@ -617,13 +596,18 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._dock_params)
 
         for spin in (
-            self._spin_p_fissura, self._spin_p_termal, self._spin_p_regiao,
+            self._spin_p_fissura,
+            self._spin_p_termal,
+            self._spin_p_regiao,
             self._spin_fator_diag,
         ):
             spin.valueChanged.connect(self._ao_mudar_pesos)
         for spin in (
-            self._spin_passo, self._spin_comprimento_max, self._spin_raio,
-            self._spin_peso_crit, self._spin_peso_perp,
+            self._spin_passo,
+            self._spin_comprimento_max,
+            self._spin_raio,
+            self._spin_peso_crit,
+            self._spin_peso_perp,
         ):
             spin.valueChanged.connect(self._ao_mudar_plano)
 
@@ -642,8 +626,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._check_termal = QCheckBox("🌡️ Anomalia térmica / Thermal anomaly")
         self._check_termal.setEnabled(False)
         for check in (
-            self._check_ortofoto, self._check_crit,
-            self._check_mascara, self._check_termal,
+            self._check_ortofoto,
+            self._check_crit,
+            self._check_mascara,
+            self._check_termal,
         ):
             check.toggled.connect(self._atualizar_overlays)
             forma_camadas.addWidget(check)
@@ -687,8 +673,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._spin_modal_n_sensores = self._criar_spin_int(8, 1, 500)
         self._spin_modal_n_modos = self._criar_spin_int(6, 1, 100)
         self._spin_modal_n_modos.setToolTip(
-            "Nº de modos alvo do autoproblema (<= nº de pontos) / Number of "
-            "target modes (<= number of points)"
+            "Nº de modos alvo do autoproblema (<= nº de pontos) / Number of " "target modes (<= number of points)"
         )
         self._spin_modal_gauge = self._criar_spin(10.0, 0.0, 1000.0, 2, " m")
         self._spin_modal_gauge.setToolTip(
@@ -702,9 +687,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             "(curvatura, DAS puro) / EffI observable: displacement "
             "(accelerometer) or ‖κx‖ (curvature, pure DAS)"
         )
-        self._check_modal_contorno = QCheckBox(
-            "usar contorno da nuvem / use cloud outline"
-        )
+        self._check_modal_contorno = QCheckBox("usar contorno da nuvem / use cloud outline")
         self._check_modal_contorno.setToolTip(
             "Domínio mascarado pela 'valida' da projeção da nuvem (furos e "
             "contorno real) / Masked domain from the cloud projection "
@@ -763,8 +746,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._botao_regiao_salvar = QPushButton("💾 Salvar máscara... / Save mask...")
         self._botao_regiao_carregar = QPushButton("📂 Carregar máscara... / Load mask...")
         for botao in (
-            self._botao_regiao_desenhar, self._botao_regiao_concluir,
-            self._botao_regiao_limpar, self._botao_regiao_salvar,
+            self._botao_regiao_desenhar,
+            self._botao_regiao_concluir,
+            self._botao_regiao_limpar,
+            self._botao_regiao_salvar,
             self._botao_regiao_carregar,
         ):
             form_reg.addRow(botao)
@@ -791,9 +776,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             "exige revisão antes de virar mapa / Rule-based texture suggestion "
             "(not a trained model); requires review before applying"
         )
-        self._botao_classificar_aceitar = QPushButton(
-            "✅ Aceitar sugestão / Accept suggestion"
-        )
+        self._botao_classificar_aceitar = QPushButton("✅ Aceitar sugestão / Accept suggestion")
         self._botao_classificar_aceitar.setEnabled(False)
         form_mat.addRow(self._botao_classificar)
         form_mat.addRow(self._botao_classificar_aceitar)
@@ -823,15 +806,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 self._view_3d = _Vista3D()
                 self._nuvem_gl = GLScatterPlotItem()
                 self._rota_gl = GLLinePlotItem()
-                self._origem_gl = GLScatterPlotItem(
-                    size=14, color=(0.24, 0.47, 1.0, 1.0), pxMode=True
-                )
-                self._destino_gl = GLScatterPlotItem(
-                    size=14, color=(1.0, 0.24, 0.24, 1.0), pxMode=True
-                )
-                self._pontos_modal_gl = GLScatterPlotItem(
-                    size=10, color=(0.24, 0.47, 1.0, 1.0), pxMode=True
-                )
+                self._origem_gl = GLScatterPlotItem(size=14, color=(0.24, 0.47, 1.0, 1.0), pxMode=True)
+                self._destino_gl = GLScatterPlotItem(size=14, color=(1.0, 0.24, 0.24, 1.0), pxMode=True)
+                self._pontos_modal_gl = GLScatterPlotItem(size=10, color=(0.24, 0.47, 1.0, 1.0), pxMode=True)
                 self._view_3d.addItem(self._nuvem_gl)
                 self._view_3d.addItem(self._rota_gl)
                 self._view_3d.addItem(self._origem_gl)
@@ -856,30 +833,20 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         acao_termal = toolbar.addAction("🌡️ Abrir térmica / Open thermal...")
         acao_termal.triggered.connect(lambda: self._abrir_termal_dialogo())
 
-        acao_gerar = toolbar.addAction(
-            "📷 Gerar ortofoto das fotos / Generate orthophoto from photos..."
-        )
+        acao_gerar = toolbar.addAction("📷 Gerar ortofoto das fotos / Generate orthophoto from photos...")
         acao_gerar.triggered.connect(lambda: self._abrir_dialogo_geracao_ortofoto())
 
         toolbar.addSeparator()
 
-        acao_nuvem = toolbar.addAction(
-            "🧊 Abrir nuvem de pontos / Open point cloud (PLY)..."
-        )
+        acao_nuvem = toolbar.addAction("🧊 Abrir nuvem de pontos / Open point cloud (PLY)...")
         acao_nuvem.triggered.connect(lambda: self._abrir_nuvem_dialogo())
-        self._acao_reerguer_3d = toolbar.addAction(
-            "⤴️ Reerguer para 3D / Lift route to 3D"
-        )
+        self._acao_reerguer_3d = toolbar.addAction("⤴️ Reerguer para 3D / Lift route to 3D")
         self._acao_reerguer_3d.setEnabled(False)
         self._acao_reerguer_3d.triggered.connect(self._reerguer_para_3d)
-        self._acao_exportar_3d = toolbar.addAction(
-            "🗺️ Exportar GeoJSON 3D / Export GeoJSON-Z..."
-        )
+        self._acao_exportar_3d = toolbar.addAction("🗺️ Exportar GeoJSON 3D / Export GeoJSON-Z...")
         self._acao_exportar_3d.setEnabled(False)
         self._acao_exportar_3d.triggered.connect(lambda: self._exportar_geojson_3d())
-        self._acao_lua_3d = toolbar.addAction(
-            "🌙 Gerar cenário MSE 3D (Lua) / Generate MSE 3D scenario (Lua)..."
-        )
+        self._acao_lua_3d = toolbar.addAction("🌙 Gerar cenário MSE 3D (Lua) / Generate MSE 3D scenario (Lua)...")
         self._acao_lua_3d.setEnabled(False)
         self._acao_lua_3d.triggered.connect(lambda: self._gerar_cenario_lua_3d())
 
@@ -896,9 +863,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
         acao_exportar = toolbar.addAction("🗺️ Exportar GeoJSON / Export GeoJSON...")
         acao_exportar.triggered.connect(lambda: self._exportar_geojson())
-        acao_geo = toolbar.addAction(
-            "🌐 Exportar georreferenciado (GDAL) / Export georeferenced (GDAL)..."
-        )
+        acao_geo = toolbar.addAction("🌐 Exportar georreferenciado (GDAL) / Export georeferenced (GDAL)...")
         acao_geo.triggered.connect(lambda: self._exportar_georreferenciado())
         acao_relatorio = toolbar.addAction("📄 Exportar relatório / Export report...")
         acao_relatorio.triggered.connect(lambda: self._exportar_relatorio())
@@ -908,9 +873,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         acao_limpar.triggered.connect(self._limpar_rota)
 
     @staticmethod
-    def _criar_spin(
-        valor: float, minimo: float, maximo: float, decimais: int, sufixo: str = ""
-    ) -> QDoubleSpinBox:
+    def _criar_spin(valor: float, minimo: float, maximo: float, decimais: int, sufixo: str = "") -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
         spin.setRange(minimo, maximo)
         spin.setDecimals(decimais)
@@ -919,9 +882,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             spin.setSuffix(sufixo)
         return spin
 
-    def _criar_spin_int(
-        self, valor: int, minimo: int, maximo: int
-    ) -> QSpinBox:
+    def _criar_spin_int(self, valor: int, minimo: int, maximo: int) -> QSpinBox:
         spin = QSpinBox()
         spin.setRange(minimo, maximo)
         spin.setValue(valor)
@@ -948,9 +909,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
     # ── Carregamento de dados ───────────────────────────────────────────────
 
-    def _carregar_ortofoto(
-        self, caminho: str, gsd_m_px: Optional[float] = None
-    ) -> Optional[Dict[str, Any]]:
+    def _carregar_ortofoto(self, caminho: str, gsd_m_px: Optional[float] = None) -> Optional[Dict[str, Any]]:
         """Carrega a ortofoto e prepara a visualização base.
 
         Tenta primeiro sem GSD explícito (GeoTIFF georreferenciado resolve via
@@ -962,16 +921,15 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         except ValueError:
             if gsd_m_px is not None:
                 QMessageBox.warning(
-                    self, "Erro / Error",
+                    self,
+                    "Erro / Error",
                     f"Falha ao carregar ortofoto: GSD inválido ({gsd_m_px})",
                 )
                 return None
             try:
                 info = carrega_ortofoto(caminho, gsd_m_px=self._spin_gsd.value())
             except (ValueError, OSError) as exc:
-                QMessageBox.warning(
-                    self, "Erro / Error", f"Falha ao carregar ortofoto: {exc}"
-                )
+                QMessageBox.warning(self, "Erro / Error", f"Falha ao carregar ortofoto: {exc}")
                 return None
         except OSError as exc:
             QMessageBox.warning(self, "Erro / Error", f"Falha ao carregar ortofoto: {exc}")
@@ -1008,9 +966,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._atualizar_item_ortofoto()
         linhas, colunas = self._cinza.shape
         self._view.limpar()
-        self._view._canvas.setRange(
-            xRange=(0, colunas), yRange=(0, linhas), padding=0.02
-        )
+        self._view._canvas.setRange(xRange=(0, colunas), yRange=(0, linhas), padding=0.02)
 
         self._check_mascara.setEnabled(False)
         self._check_termal.setEnabled(False)
@@ -1043,24 +999,17 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             self._item_ortofoto.setRect(0, 0, self._cinza.shape[1], self._cinza.shape[0])
             return
         try:
-            dados = np.round(
-                np.clip(np.nan_to_num(self._cinza, nan=0.0), 0.0, 1.0) * 255.0
-            ).astype(np.uint8)
-            cache = Path(
-                os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
-            ) / "alakoro" / "piramides"
+            dados = np.round(np.clip(np.nan_to_num(self._cinza, nan=0.0), 0.0, 1.0) * 255.0).astype(np.uint8)
+            cache = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "alakoro" / "piramides"
             meta = constroi_piramide(dados, cache, nome=f"cena_{dados.shape[0]}x{dados.shape[1]}")
-            self._item_tiled = _ItemOrtofotoTiled(
-                cache / f"cena_{dados.shape[0]}x{dados.shape[1]}", meta
-            )
+            self._item_tiled = _ItemOrtofotoTiled(cache / f"cena_{dados.shape[0]}x{dados.shape[1]}", meta)
             self._item_tiled.setZValue(-10)
             self._view._canvas.addItem(self._item_tiled)
             self._item_ortofoto.clear()
         except (TypeError, ValueError, OSError) as exc:
             self._item_ortofoto.setImage(self._cinza, levels=(0.0, 1.0))
             self.statusBar().showMessage(
-                f"Tiling indisponível ({exc}); usando imagem direta / "
-                f"direct image fallback"
+                f"Tiling indisponível ({exc}); usando imagem direta / " f"direct image fallback"
             )
 
     def _carregar_termal(
@@ -1078,9 +1027,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             temperatura = carrega_termal(caminho, escala_c_por_dn, offset_c)
             self._anomalia = mapa_anomalia_termal(temperatura)
         except (ValueError, OSError) as exc:
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao carregar térmica: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao carregar térmica: {exc}")
             return None
         self._anomalia_para_item()
         self._check_termal.setEnabled(True)
@@ -1131,9 +1078,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         )
         forma.addRow("Escala / Scale:", spin_escala)
         forma.addRow("Offset:", spin_offset)
-        botoes = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         botoes.accepted.connect(dialogo.accept)
         botoes.rejected.connect(dialogo.reject)
         forma.addRow(botoes)
@@ -1144,9 +1089,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
     def _abrir_dialogo_geracao_ortofoto(self) -> None:
         """Pede o diretório de fotos e as opções, e inicia a geração."""
-        diretorio = QFileDialog.getExistingDirectory(
-            self, "Diretório com as fotos / Photos directory", ""
-        )
+        diretorio = QFileDialog.getExistingDirectory(self, "Diretório com as fotos / Photos directory", "")
         if not diretorio:
             return
         opcoes = self._dialogo_opcoes_geracao(diretorio)
@@ -1200,9 +1143,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         )
         forma.addRow("Método / Method:", combo_metodo)
 
-        botoes = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         botoes.accepted.connect(dialogo.accept)
         botoes.rejected.connect(dialogo.reject)
         forma.addRow(botoes)
@@ -1217,9 +1158,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             "metodo": combo_metodo.currentText(),
         }
 
-    def _gerar_ortofoto_das_fotos(
-        self, dir_fotos: str, cfg_kwargs: Dict[str, Any]
-    ) -> Optional[QThread]:
+    def _gerar_ortofoto_das_fotos(self, dir_fotos: str, cfg_kwargs: Dict[str, Any]) -> Optional[QThread]:
         """Gera a ortofoto a partir de um diretório de fotos (worker em thread).
 
         Roda :func:`alakoro.heritage.fotogrametria.gera_ortofoto` (ou, com
@@ -1255,14 +1194,15 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         try:
             cfg = ConfigFotogrametria(dir_fotos=dir_fotos, dir_saida=saida, **kwargs)
         except (TypeError, ValueError) as exc:
-            QMessageBox.warning(
-                self, "Erro / Error", f"Opções de geração inválidas: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Opções de geração inválidas: {exc}")
             return None
 
         self._progresso_geracao = QProgressDialog(
             "Gerando ortofoto a partir das fotos / Generating orthophoto from photos...",
-            "", 0, 100, self,
+            "",
+            0,
+            100,
+            self,
         )
         self._progresso_geracao.setCancelButton(None)  # MVP: sem cancelamento
         self._progresso_geracao.setWindowModality(Qt.WindowModality.ApplicationModal)
@@ -1274,10 +1214,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             gsd = cfg.gsd_alvo_m_px if (cfg.gsd_alvo_m_px or 0.0) > 0 else 0.02
             tarefa = self._tarefa_ortofoto_da_malha(cfg, gsd)
         else:
+
             def tarefa() -> Dict[str, Any]:
-                return gera_ortofoto(
-                    cfg, metodo=metodo, progresso=self._emite_progresso_geracao
-                )
+                return gera_ortofoto(cfg, metodo=metodo, progresso=self._emite_progresso_geracao)
 
         thread = self._iniciar_worker(
             tarefa=tarefa,
@@ -1320,20 +1259,17 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
         def tarefa() -> Dict[str, Any]:
             n_fotos = len(valida_fotos(cfg.dir_fotos, cfg.sistema_referencia))
-            self._emite_progresso_geracao(
-                0.0, f"{n_fotos} fotos válidas — método MALHA (COLMAP+OpenMVS, sem Docker)"
-            )
+            self._emite_progresso_geracao(0.0, f"{n_fotos} fotos válidas — método MALHA (COLMAP+OpenMVS, sem Docker)")
             gerar_reconstrucao_colmap(cfg, executar=True)
             self._emite_progresso_geracao(
-                0.7, "Reconstrução densa concluída — projetando malha texturizada / "
-                "dense reconstruction done — projecting textured mesh"
+                0.7,
+                "Reconstrução densa concluída — projetando malha texturizada / "
+                "dense reconstruction done — projecting textured mesh",
             )
             resultado = gera_ortofoto_da_malha(
                 cfg,
                 resolucao_m_px=resolucao_m_px,
-                progresso=lambda fracao, mensagem: self._emite_progresso_geracao(
-                    0.7 + 0.3 * fracao, mensagem
-                ),
+                progresso=lambda fracao, mensagem: self._emite_progresso_geracao(0.7 + 0.3 * fracao, mensagem),
             )
             resultado["n_fotos"] = n_fotos
             return resultado
@@ -1346,7 +1282,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
     def _ao_progresso_geracao(self, fracao: float, mensagem: str) -> None:
         progresso = self._progresso_geracao  # referência local: blinda contra
-        if progresso is None:                # eventos pós-fechamento/destruição
+        if progresso is None:  # eventos pós-fechamento/destruição
             return
         fracao = max(0.0, min(1.0, float(fracao)))
         progresso.setValue(int(fracao * 100))
@@ -1366,7 +1302,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 self,
                 "GSD da ortofoto gerada / Generated orthophoto GSD",
                 "Resolução espacial [m/px]:",
-                0.01, 0.0001, 1000.0, 4,
+                0.01,
+                0.0001,
+                1000.0,
+                4,
             )
             if not ok or gsd <= 0:
                 self.statusBar().showMessage(
@@ -1375,12 +1314,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 )
                 self.geracao_ortofoto_concluida.emit(resultado)
                 return
-        info = self._carregar_ortofoto(
-            str(resultado["caminho_ortofoto"]), gsd_m_px=float(gsd)
-        )
+        info = self._carregar_ortofoto(str(resultado["caminho_ortofoto"]), gsd_m_px=float(gsd))
         if info is not None:
             QMessageBox.information(
-                self, "Ortofoto gerada / Orthophoto generated",
+                self,
+                "Ortofoto gerada / Orthophoto generated",
                 f"Método / Method: {resultado['metodo'].upper()}\n"
                 f"Fotos / Photos: {resultado['n_fotos']}\n"
                 f"GSD: {float(gsd):.4f} m/px",
@@ -1399,9 +1337,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         if caminho:
             self._abrir_nuvem(caminho)
 
-    def _abrir_nuvem(
-        self, caminho: str, resolucao_m_px: Optional[float] = None
-    ) -> bool:
+    def _abrir_nuvem(self, caminho: str, resolucao_m_px: Optional[float] = None) -> bool:
         """Carrega um PLY, projeta no plano da fachada e abre como "ortofoto".
 
         A imagem de profundidade normalizada [0,1] vira a ortofoto da janela
@@ -1431,7 +1367,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             fora = float(plano["explica_variancia"]["fora_do_plano"])
             if fora > cfg3d.max_variancia_fora_plano:
                 QMessageBox.warning(
-                    self, "Aviso / Warning",
+                    self,
+                    "Aviso / Warning",
                     f"Nuvem volumétrica demais para o MVP 3D (variância fora do "
                     f"plano {fora:.1%} > {cfg3d.max_variancia_fora_plano:.0%}). "
                     f"Recorte a fachada (torre/abside) na nuvem e tente novamente. / "
@@ -1441,9 +1378,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             uv, profundidade = projeta_para_plano(pontos, plano)
             imagem = imagem_de_profundidade(uv, profundidade, resolucao)
         except (OSError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao abrir nuvem de pontos: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao abrir nuvem de pontos: {exc}")
             return False
 
         self._nuvem = pontos
@@ -1494,15 +1429,16 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """
         if self._nuvem is None or self._imagem_nuvem is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma nuvem de pontos (PLY) antes de reerguer / "
-                "Open a point cloud (PLY) before lifting",
+                self,
+                "Aviso / Warning",
+                "Abra uma nuvem de pontos (PLY) antes de reerguer / " "Open a point cloud (PLY) before lifting",
             )
             return False
         rota_2d = (self._plano or {}).get("rota", [])
         if len(rota_2d) < 2:
             QMessageBox.warning(
-                self, "Aviso / Warning",
+                self,
+                "Aviso / Warning",
                 "Planeje uma rota 2D na projeção antes de reerguer para 3D / "
                 "Plan a 2D route on the projection before lifting to 3D",
             )
@@ -1512,9 +1448,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._rota_3d = pontos_3d
         diferencas = np.diff(pontos_3d, axis=0)
         comprimento = float(np.sum(np.linalg.norm(diferencas, axis=1)))
-        self._rotulo_rota.setText(
-            f"Rota 3D / 3D route: {comprimento:.2f} m • {len(pontos_3d)} vértices"
-        )
+        self._rotulo_rota.setText(f"Rota 3D / 3D route: {comprimento:.2f} m • {len(pontos_3d)} vértices")
         self._acao_exportar_3d.setEnabled(True)
         self._acao_lua_3d.setEnabled(True)
         self._atualizar_vista_3d()
@@ -1525,23 +1459,20 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Exporta a rota 3D como GeoJSON (LineString Z, metros)."""
         if self._rota_3d is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Reerguer a rota para 3D antes de exportar / Lift the route to 3D first"
+                self, "Aviso / Warning", "Reerguer a rota para 3D antes de exportar / Lift the route to 3D first"
             )
             return None
         if caminho is None:
             caminho, _ = QFileDialog.getSaveFileName(
-                self, "Exportar GeoJSON 3D / Export GeoJSON-Z",
-                "rota_fibra_3d.geojson", "GeoJSON (*.geojson *.json)",
+                self,
+                "Exportar GeoJSON 3D / Export GeoJSON-Z",
+                "rota_fibra_3d.geojson",
+                "GeoJSON (*.geojson *.json)",
             )
             if not caminho:
                 return None
-        dados = rota_para_geojson_3d(
-            self._rota_3d, sistema_referencia=self._crs or "local"
-        )
-        Path(caminho).write_text(
-            json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        dados = rota_para_geojson_3d(self._rota_3d, sistema_referencia=self._crs or "local")
+        Path(caminho).write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
         self.statusBar().showMessage(f"GeoJSON 3D exportado / Exported: {caminho}")
         return dados
 
@@ -1549,22 +1480,21 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Gera o cenário Lua MSE 3D (rota colada na superfície + fixação)."""
         if self._rota_3d is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Reerguer a rota para 3D antes de gerar o cenário / Lift the route first"
+                self, "Aviso / Warning", "Reerguer a rota para 3D antes de gerar o cenário / Lift the route first"
             )
             return None
         if caminho is None:
             caminho, _ = QFileDialog.getSaveFileName(
-                self, "Gerar cenário MSE 3D (Lua) / Generate MSE 3D scenario (Lua)",
-                "cenario_heritage_3d.lua", "Lua (*.lua)",
+                self,
+                "Gerar cenário MSE 3D (Lua) / Generate MSE 3D scenario (Lua)",
+                "cenario_heritage_3d.lua",
+                "Lua (*.lua)",
             )
             if not caminho:
                 return None
         try:
             transformacao = (self._imagem_nuvem or {}).get("transformacao") or {}
-            cfg3d = ConfigRota3D(
-                resolucao_m_px=float(transformacao.get("resolucao_m_px", 0.02))
-            )
+            cfg3d = ConfigRota3D(resolucao_m_px=float(transformacao.get("resolucao_m_px", 0.02)))
             codigo = geometria_3d_para_lua(
                 self._rota_3d,
                 config=cfg3d,
@@ -1578,12 +1508,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 pass  # lupa indisponível: salva sem validação
             Path(caminho).write_text(codigo, encoding="utf-8")
         except Exception as exc:  # noqa: BLE001 - relatado à GUI
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao gerar cenário Lua 3D: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao gerar cenário Lua 3D: {exc}")
             return None
         QMessageBox.information(
-            self, "Cenário MSE 3D / MSE 3D scenario",
+            self,
+            "Cenário MSE 3D / MSE 3D scenario",
             f"Cenário salvo / Scenario saved: {caminho}",
         )
         self.statusBar().showMessage(f"Cenário MSE 3D salvo / MSE 3D scenario saved: {caminho}")
@@ -1605,15 +1534,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 if len(pontos) > max_pontos:
                     indices = np.linspace(0, len(pontos) - 1, max_pontos).astype(int)
                     pontos = pontos[indices]
-                self._nuvem_gl.setData(
-                    pos=pontos, size=2, color=(0.7, 0.7, 0.75, 0.5), pxMode=True
-                )
+                self._nuvem_gl.setData(pos=pontos, size=2, color=(0.7, 0.7, 0.75, 0.5), pxMode=True)
                 self._view_3d.definir_nuvem_pick(pontos)
                 if not self._camera_3d_enquadrada:
                     centro = self._nuvem.mean(axis=0)
-                    extensao = float(
-                        np.linalg.norm(self._nuvem.max(0) - self._nuvem.min(0))
-                    )
+                    extensao = float(np.linalg.norm(self._nuvem.max(0) - self._nuvem.min(0)))
                     self._view_3d.setCameraPosition(
                         pos=pg.Vector(*centro.tolist()),
                         distance=max(2.0 * extensao, 1.0e-3),
@@ -1622,18 +1547,12 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                     )
                     self._camera_3d_enquadrada = True
             if self._rota_3d is not None:
-                self._rota_gl.setData(
-                    pos=self._rota_3d, color=(1.0, 0.25, 0.25, 1.0), width=3
-                )
+                self._rota_gl.setData(pos=self._rota_3d, color=(1.0, 0.25, 0.25, 1.0), width=3)
             self._origem_gl.setData(
-                pos=np.asarray(self._origem_3d).reshape(1, 3)
-                if self._origem_3d is not None
-                else np.empty((0, 3))
+                pos=np.asarray(self._origem_3d).reshape(1, 3) if self._origem_3d is not None else np.empty((0, 3))
             )
             self._destino_gl.setData(
-                pos=np.asarray(self._destino_3d).reshape(1, 3)
-                if self._destino_3d is not None
-                else np.empty((0, 3))
+                pos=np.asarray(self._destino_3d).reshape(1, 3) if self._destino_3d is not None else np.empty((0, 3))
             )
             if self._pontos_modal_gl is not None:
                 self._pontos_modal_gl.setData(pos=self._pontos_modal_3d())
@@ -1642,11 +1561,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
     def _pontos_modal_3d(self) -> np.ndarray:
         """Pontos ótimos do OSP modal "colados" na superfície 3D (vazio se s/nuvem)."""
-        if (
-            self._pontos_modal_uv is None
-            or self._nuvem is None
-            or self._uv_nuvem is None
-        ):
+        if self._pontos_modal_uv is None or self._nuvem is None or self._uv_nuvem is None:
             return np.empty((0, 3))
         try:
             return cola_na_superficie(self._pontos_modal_uv, self._nuvem, self._uv_nuvem)
@@ -1656,18 +1571,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
     # ── Overlays ────────────────────────────────────────────────────────────
 
     def _atualizar_overlays(self) -> None:
-        self._item_ortofoto.setVisible(
-            self._check_ortofoto.isChecked() and self._cinza is not None
-        )
-        self._view._imagem.setVisible(
-            self._check_crit.isChecked() and self._criticidade is not None
-        )
-        self._item_esqueleto.setVisible(
-            self._check_mascara.isChecked() and self._resultado_deteccao is not None
-        )
-        self._item_termal.setVisible(
-            self._check_termal.isChecked() and self._anomalia is not None
-        )
+        self._item_ortofoto.setVisible(self._check_ortofoto.isChecked() and self._cinza is not None)
+        self._view._imagem.setVisible(self._check_crit.isChecked() and self._criticidade is not None)
+        self._item_esqueleto.setVisible(self._check_mascara.isChecked() and self._resultado_deteccao is not None)
+        self._item_termal.setVisible(self._check_termal.isChecked() and self._anomalia is not None)
 
     def _atualizar_criticidade(self) -> None:
         """Recombina o mapa de criticidade com os pesos atuais do painel."""
@@ -1709,9 +1616,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """
         if self._imagem_nuvem is not None:
             transf = dict(self._imagem_nuvem["transformacao"])
-            transf["n_linhas"], transf["n_colunas"] = np.asarray(
-                self._imagem_nuvem["profundidade"]
-            ).shape
+            transf["n_linhas"], transf["n_colunas"] = np.asarray(self._imagem_nuvem["profundidade"]).shape
             return transf
         if self._cinza is not None and self._gsd is not None:
             linhas, colunas = self._cinza.shape
@@ -1785,9 +1690,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         largura, altura = self._extensoes_fachada_m()
         if not np.isfinite(largura) or largura <= 0 or not np.isfinite(altura) or altura <= 0:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Dimensões da fachada inválidas (u/v devem ser > 0) / "
-                "Invalid façade dimensions (u/v must be > 0)",
+                self,
+                "Aviso / Warning",
+                "Dimensões da fachada inválidas (u/v devem ser > 0) / " "Invalid façade dimensions (u/v must be > 0)",
             )
             return None
         kwargs = dict(
@@ -1804,28 +1709,24 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         if self._check_modal_contorno.isChecked():
             if self._imagem_nuvem is None:
                 QMessageBox.warning(
-                    self, "Aviso / Warning",
+                    self,
+                    "Aviso / Warning",
                     "Abra uma nuvem de pontos antes de usar o contorno / "
                     "Open a point cloud before using the outline",
                 )
                 return None
             valida = np.asarray(self._imagem_nuvem["valida"], dtype=bool)
-            kwargs["mascara_dominio"] = mascara_dominio_da_valida(
-                valida, 24, 18
-            )
+            kwargs["mascara_dominio"] = mascara_dominio_da_valida(valida, 24, 18)
         thread = self._iniciar_worker(
             tarefa=lambda: analise_modal_fachada(**kwargs),
             ao_finalizar=self._ao_modal_concluido,
-            titulo_progresso="Calculando pontos ótimos (modal/OSP) / "
-                             "Computing optimal points...",
+            titulo_progresso="Calculando pontos ótimos (modal/OSP) / " "Computing optimal points...",
             titulo_erro="Falha na análise modal",
             mostrar_progresso=True,
         )
         if thread is not None:
             self._botao_calcular_modal.setEnabled(False)
-            self._worker.erro.connect(
-                lambda *_args: self._botao_calcular_modal.setEnabled(True)
-            )
+            self._worker.erro.connect(lambda *_args: self._botao_calcular_modal.setEnabled(True))
         return thread
 
     def _ao_modal_concluido(self, resultado: Dict[str, Any]) -> None:
@@ -1837,14 +1738,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._botao_aplicar_modal.setEnabled(True)
         freq = np.asarray(resultado["frequencias_hz"], dtype=float)
         primeira = f"{float(freq[0]):.2f} Hz" if freq.size else "—"
-        self._rotulo_modal.setText(
-            f"Pontos / Points: {len(pontos)} | 1º modo / 1st mode: {primeira}"
-        )
+        self._rotulo_modal.setText(f"Pontos / Points: {len(pontos)} | 1º modo / 1st mode: {primeira}")
         self._atualizar_overlay_modal_2d()
         self._atualizar_vista_3d()
-        self.statusBar().showMessage(
-            f"OSP modal: {len(pontos)} pontos ótimos / optimal points calculados"
-        )
+        self.statusBar().showMessage(f"OSP modal: {len(pontos)} pontos ótimos / optimal points calculados")
         self.modal_concluido.emit(resultado)
 
     def _atualizar_overlay_modal_2d(self) -> None:
@@ -1868,14 +1765,15 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """
         if self._pontos_modal_uv is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Calcule os pontos ótimos antes de aplicar / "
-                "Compute the optimal points before applying",
+                self,
+                "Aviso / Warning",
+                "Calcule os pontos ótimos antes de aplicar / " "Compute the optimal points before applying",
             )
             return
         if self._resultado_deteccao is None or self._gsd is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
+                self,
+                "Aviso / Warning",
                 "Detecte as fissuras antes de aplicar regiões prioritárias / "
                 "Detect cracks before applying priority regions",
             )
@@ -1883,9 +1781,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         transf = self._transformacao_atual()
         if transf is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma ortofoto ou nuvem antes de aplicar / "
-                "Open an orthophoto or cloud before applying",
+                self,
+                "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de aplicar / " "Open an orthophoto or cloud before applying",
             )
             return
         densidade = np.asarray(self._resultado_deteccao["densidade"])
@@ -1899,15 +1797,15 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             )
         except (TypeError, ValueError) as exc:
             QMessageBox.warning(
-                self, "Erro / Error",
+                self,
+                "Erro / Error",
                 f"Falha ao rasterizar regiões prioritárias: {exc}",
             )
             return
         self._recalcula_regioes_prioritarias()
         self._atualizar_overlays()
         self.statusBar().showMessage(
-            f"Regiões do OSP aplicadas / OSP regions applied: "
-            f"{int(self._mascara_osp.sum())} células / cells"
+            f"Regiões do OSP aplicadas / OSP regions applied: " f"{int(self._mascara_osp.sum())} células / cells"
         )
 
     # ── Fase 3a — Regiões prioritárias desenhadas (polígono no canvas) ──────
@@ -1919,14 +1817,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         combinação é clip(soma, 0, 1) — sobreposição não acumula contribuição.
         Replaneja automaticamente se origem/destino estiverem definidos.
         """
-        fontes = [
-            m
-            for m in (self._mascara_regioes_desenhadas, self._mascara_osp)
-            if m is not None
-        ]
-        self._regioes_prioritarias = (
-            une_mascaras(fontes) if fontes else None
-        )
+        fontes = [m for m in (self._mascara_regioes_desenhadas, self._mascara_osp) if m is not None]
+        self._regioes_prioritarias = une_mascaras(fontes) if fontes else None
         self._atualizar_criticidade()
         if self._origem is not None:
             self._planejar(mostrar_progresso=False)
@@ -1935,17 +1827,16 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Entra no modo de desenho: cliques no canvas adicionam vértices."""
         if self._cinza is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma ortofoto ou nuvem antes de desenhar / "
-                "Open an orthophoto or cloud before drawing",
+                self,
+                "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de desenhar / " "Open an orthophoto or cloud before drawing",
             )
             return
         self._modo_edicao = "regiao"
         self._vertices_em_desenho = []
         self._botao_regiao_concluir.setEnabled(True)
         self.statusBar().showMessage(
-            "Clique no canvas para adicionar vértices da região / "
-            "Click the canvas to add region vertices"
+            "Clique no canvas para adicionar vértices da região / " "Click the canvas to add region vertices"
         )
 
     def _atualizar_preview_desenho(self) -> None:
@@ -1953,7 +1844,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         if not self._vertices_em_desenho:
             self._curva_desenho.setData([], [])
             return
-        lins = [l + 0.5 for l, _ in self._vertices_em_desenho]
+        lins = [lin + 0.5 for lin, _ in self._vertices_em_desenho]
         cols = [c + 0.5 for _, c in self._vertices_em_desenho]
         if len(self._vertices_em_desenho) > 2:
             lins = lins + [lins[0]]
@@ -1964,42 +1855,36 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Rasteriza o polígono, adiciona como região ponderada e recombina."""
         if len(self._vertices_em_desenho) < 3:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "A região precisa de pelo menos 3 vértices / "
-                "The region needs at least 3 vertices",
+                self,
+                "Aviso / Warning",
+                "A região precisa de pelo menos 3 vértices / " "The region needs at least 3 vertices",
             )
             return
         peso = float(self._combo_peso_regiao.currentText().replace(",", "."))
         try:
-            mascara = poligono_para_mascara(
-                self._vertices_em_desenho, *self._cinza.shape
-            )
+            mascara = poligono_para_mascara(self._vertices_em_desenho, *self._cinza.shape)
         except ValueError as exc:
             QMessageBox.warning(self, "Erro / Error", f"Polígono inválido: {exc}")
             return
         if not mascara.any():
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "O polígono não cobre nenhuma célula da cena / "
-                "The polygon covers no scene cell",
+                self,
+                "Aviso / Warning",
+                "O polígono não cobre nenhuma célula da cena / " "The polygon covers no scene cell",
             )
             return
         nova = mascara_com_peso(mascara, peso)
         self._mascara_regioes_desenhadas = (
-            nova
-            if self._mascara_regioes_desenhadas is None
-            else une_mascaras([self._mascara_regioes_desenhadas, nova])
+            nova if self._mascara_regioes_desenhadas is None else une_mascaras([self._mascara_regioes_desenhadas, nova])
         )
         fechada = self._vertices_em_desenho + [self._vertices_em_desenho[0]]
         item = self._view._canvas.plot(
             [c + 0.5 for _, c in fechada],
-            [l + 0.5 for l, _ in fechada],
+            [lin + 0.5 for lin, _ in fechada],
             pen=pg.mkPen((255, 170, 40), width=2),
         )
         item.setZValue(23)
-        self._regioes_desenhadas.append(
-            {"vertices": list(self._vertices_em_desenho), "peso": peso, "item": item}
-        )
+        self._regioes_desenhadas.append({"vertices": list(self._vertices_em_desenho), "peso": peso, "item": item})
         self._modo_edicao = None
         self._vertices_em_desenho = []
         self._curva_desenho.setData([], [])
@@ -2007,13 +1892,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._atualizar_overlay_regioes()
         pesos = ", ".join(f"{r['peso']:.1f}" for r in self._regioes_desenhadas)
         self._rotulo_regioes.setText(
-            f"Regiões / Regions: {len(self._regioes_desenhadas)} "
-            f"(pesos / weights: {pesos})"
+            f"Regiões / Regions: {len(self._regioes_desenhadas)} " f"(pesos / weights: {pesos})"
         )
         self._recalcula_regioes_prioritarias()
         self.statusBar().showMessage(
-            f"Região adicionada / Region added: peso / weight {peso:.1f}, "
-            f"{int(mascara.sum())} células / cells"
+            f"Região adicionada / Region added: peso / weight {peso:.1f}, " f"{int(mascara.sum())} células / cells"
         )
 
     def _atualizar_overlay_regioes(self) -> None:
@@ -2043,21 +1926,22 @@ class JanelaPlanejamentoHeritage(QMainWindow):
     def _salvar_mascara_regioes(self) -> None:
         """Persiste a máscara combinada de regiões (PNG uint8 ou GeoTIFF)."""
         mascara = (
-            self._regioes_prioritarias
-            if self._regioes_prioritarias is not None
-            else self._mascara_regioes_desenhadas
+            self._regioes_prioritarias if self._regioes_prioritarias is not None else self._mascara_regioes_desenhadas
         )
         if mascara is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
+                self,
+                "Aviso / Warning",
                 "Desenhe regiões ou aplique o OSP modal antes de salvar / "
                 "Draw regions or apply modal OSP before saving",
             )
             return
         filtro = "PNG (*.png);;GeoTIFF (*.tif)" if HAS_GDAL else "PNG (*.png)"
         caminho, selecionado = QFileDialog.getSaveFileName(
-            self, "Salvar máscara de regiões / Save regions mask",
-            "regioes_prioritarias.png", filtro,
+            self,
+            "Salvar máscara de regiões / Save regions mask",
+            "regioes_prioritarias.png",
+            filtro,
         )
         if not caminho:
             return
@@ -2067,7 +1951,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 if transf is None:
                     raise ValueError("cena sem transformacao (u/v [m])")
                 crs, ok = QInputDialog.getText(
-                    self, "CRS da máscara / Mask CRS",
+                    self,
+                    "CRS da máscara / Mask CRS",
                     "Sistema de referência / Reference system:",
                     text=self._crs or "EPSG:31983",
                 )
@@ -2077,9 +1962,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             else:
                 saida = grava_mascara_png(mascara, caminho)
         except (TypeError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao salvar máscara: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao salvar máscara: {exc}")
             return
         self.statusBar().showMessage(f"Máscara salva / Mask saved: {saida}")
 
@@ -2087,15 +1970,13 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Carrega uma máscara (PNG/GeoTIFF) como regiões ponderadas (peso 1,0)."""
         if self._cinza is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma ortofoto ou nuvem antes de carregar / "
-                "Open an orthophoto or cloud before loading",
+                self,
+                "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de carregar / " "Open an orthophoto or cloud before loading",
             )
             return
         filtro = "Máscaras / Masks (*.png *.tif *.tiff)" if HAS_GDAL else "PNG (*.png)"
-        caminho, _ = QFileDialog.getOpenFileName(
-            self, "Carregar máscara de regiões / Load regions mask", "", filtro
-        )
+        caminho, _ = QFileDialog.getOpenFileName(self, "Carregar máscara de regiões / Load regions mask", "", filtro)
         if not caminho:
             return
         try:
@@ -2106,9 +1987,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
 
                     mascara = (
                         np.asarray(
-                            _Img.fromarray(
-                                (np.clip(mascara, 0, 1) * 255).astype(np.uint8)
-                            ).resize(
+                            _Img.fromarray((np.clip(mascara, 0, 1) * 255).astype(np.uint8)).resize(
                                 (self._cinza.shape[1], self._cinza.shape[0]),
                                 _Img.NEAREST,
                             ),
@@ -2119,18 +1998,14 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             else:
                 mascara = carrega_mascara_png(caminho, *self._cinza.shape)
         except (TypeError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao carregar máscara: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao carregar máscara: {exc}")
             return
         self._mascara_regioes_desenhadas = (
             np.clip(mascara, 0.0, 1.0)
             if self._mascara_regioes_desenhadas is None
             else une_mascaras([self._mascara_regioes_desenhadas, mascara])
         )
-        self._regioes_desenhadas.append(
-            {"vertices": [], "peso": 1.0, "item": self._curva_desenho}
-        )
+        self._regioes_desenhadas.append({"vertices": [], "peso": 1.0, "item": self._curva_desenho})
         self._atualizar_overlay_regioes()
         self._recalcula_regioes_prioritarias()
         self.statusBar().showMessage(f"Máscara carregada / Mask loaded: {caminho}")
@@ -2145,9 +2020,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             return
         if self._cinza is None or self._gsd is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma ortofoto ou nuvem antes de pintar / "
-                "Open an orthophoto or cloud before painting",
+                self,
+                "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de pintar / " "Open an orthophoto or cloud before painting",
             )
             return
         self._modo_edicao = "material"
@@ -2160,16 +2035,12 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         material = self._combo_material.currentText()
         raio_px = max(1, int(round(self._spin_brush_raio.value() / self._gsd)))
         if self._mapa_material is None:
-            self._mapa_material = np.full(
-                self._cinza.shape, "", dtype=object
-            )
+            self._mapa_material = np.full(self._cinza.shape, "", dtype=object)
         linhas, colunas = np.ogrid[: self._cinza.shape[0], : self._cinza.shape[1]]
         circulo = (linhas - linha) ** 2 + (colunas - coluna) ** 2 <= raio_px**2
         self._mapa_material[circulo] = material
         self._atualizar_overlay_materiais()
-        self.statusBar().showMessage(
-            f"Material pintado / Painted: {material} em ({linha}, {coluna})"
-        )
+        self.statusBar().showMessage(f"Material pintado / Painted: {material} em ({linha}, {coluna})")
 
     def _atualizar_overlay_materiais(self) -> None:
         """Overlay RGBA do mapa de materiais (paleta fixa, alfa 110)."""
@@ -2199,17 +2070,16 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """
         if self._cinza is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma ortofoto antes de classificar / "
-                "Open an orthophoto before classifying",
+                self,
+                "Aviso / Warning",
+                "Abra uma ortofoto antes de classificar / " "Open an orthophoto before classifying",
             )
             return None
         imagem = np.asarray(self._cinza, dtype=float)
         return self._iniciar_worker(
             tarefa=lambda: classifica_fachada(imagem),
             ao_finalizar=self._ao_classificacao_concluida,
-            titulo_progresso="Classificando material (textura) / "
-                             "Classifying material (texture)...",
+            titulo_progresso="Classificando material (textura) / " "Classifying material (texture)...",
             titulo_erro="Falha na classificação de material",
             mostrar_progresso=True,
         )
@@ -2222,7 +2092,8 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         self._atualizar_overlay_sugestao(rotulo)
         self._botao_classificar_aceitar.setEnabled(rotulo != "indeterminado")
         QMessageBox.information(
-            self, "Classificação sugerida / Suggested classification",
+            self,
+            "Classificação sugerida / Suggested classification",
             f"Material sugerido / Suggested material: {rotulo}\n"
             f"Confiança / Confidence: {confianca:.0%}\n\n"
             "Heurística de textura (GLCM/LBP), NÃO modelo treinado — texturas "
@@ -2231,8 +2102,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             "model — review before accepting.",
         )
         self.statusBar().showMessage(
-            f"Classificação sugerida / Suggested: {rotulo} "
-            f"({confianca:.0%} de confiança / confidence)"
+            f"Classificação sugerida / Suggested: {rotulo} " f"({confianca:.0%} de confiança / confidence)"
         )
 
     def _atualizar_overlay_sugestao(self, rotulo: str) -> None:
@@ -2254,24 +2124,22 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         sugestao = self._sugestao_classificacao
         if sugestao is None or sugestao["rotulo"] == "indeterminado":
             QMessageBox.warning(
-                self, "Aviso / Warning",
+                self,
+                "Aviso / Warning",
                 "Sem sugestão promovível — classifique novamente ou pinte "
                 "manualmente / Nothing to accept — classify again or paint manually",
             )
             return
         if self._cinza is None:
             return
-        material = (
-            "tijolo" if sugestao["rotulo"] == "alvenaria" else "madeira_conifera"
-        )
+        material = "tijolo" if sugestao["rotulo"] == "alvenaria" else "madeira_conifera"
         self._mapa_material = np.full(self._cinza.shape, material, dtype=object)
         self._item_sugestao.clear()
         self._sugestao_classificacao = None
         self._botao_classificar_aceitar.setEnabled(False)
         self._atualizar_overlay_materiais()
         self.statusBar().showMessage(
-            f"Sugestão aceita / Suggestion applied: {material} "
-            "(revise o mapa / review the map)"
+            f"Sugestão aceita / Suggestion applied: {material} " "(revise o mapa / review the map)"
         )
 
     # ── Interação (origem/destino por clique) ───────────────────────────────
@@ -2289,8 +2157,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             return
         if self._criticidade is None:
             self.statusBar().showMessage(
-                "Detecte as fissuras antes de definir a rota / "
-                "Detect cracks before setting the route"
+                "Detecte as fissuras antes de definir a rota / " "Detect cracks before setting the route"
             )
             return
         self._definir_origem_destino(linha, coluna)
@@ -2305,8 +2172,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             self._view.definir_rota([], origem=self._origem, destino=None)
             self._rotulo_rota.setText("Rota / Route: —")
             self.statusBar().showMessage(
-                f"Origem / Origin: ({linha}, {coluna}) — "
-                f"clique no destino / click the destination"
+                f"Origem / Origin: ({linha}, {coluna}) — " f"clique no destino / click the destination"
             )
             return
         # Segundo clique: define destino e replaneja automaticamente.
@@ -2324,8 +2190,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """
         if self._criticidade is None:
             self.statusBar().showMessage(
-                "Detecte as fissuras antes de definir a rota / "
-                "Detect cracks before setting the route"
+                "Detecte as fissuras antes de definir a rota / " "Detect cracks before setting the route"
             )
             return
         if self._nuvem is None or self._uv_nuvem is None or self._imagem_nuvem is None:
@@ -2368,9 +2233,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Roda `detecta_fissuras` em thread de trabalho (não trava a UI)."""
         if self._cinza is None or self._gsd is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma ortofoto antes de detectar fissuras / "
-                "Open an orthophoto before detecting cracks",
+                self,
+                "Aviso / Warning",
+                "Abra uma ortofoto antes de detectar fissuras / " "Open an orthophoto before detecting cracks",
             )
             return None
         cinza = self._cinza
@@ -2405,8 +2270,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Roda `combina_criticidade` + `planejar_instalacao` em thread."""
         if self._criticidade is None or self._origem is None:
             self.statusBar().showMessage(
-                "Defina a origem (clique) após a detecção / "
-                "Set the origin (click) after detection"
+                "Defina a origem (clique) após a detecção / " "Set the origin (click) after detection"
             )
             return None
         criticidade = self._criticidade
@@ -2423,7 +2287,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         def tarefa() -> Tuple[ConfigPlanejamentoHeranca, Dict[str, Any]]:
             cfg = self._config_planejamento()
             res = planejar_instalacao(
-                criticidade, origem, destino, cfg,
+                criticidade,
+                origem,
+                destino,
+                cfg,
                 orientacao_fissuras=orientacao,
                 densidade_fissuras=resultado_deteccao.get("densidade"),
             )
@@ -2445,23 +2312,21 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             # até o destino nas restrições atuais) — trata como falha suave.
             self._plano = None
             QMessageBox.warning(
-                self, "Aviso / Warning",
+                self,
+                "Aviso / Warning",
                 "O roteador não encontrou um caminho válido até o destino / "
                 "The router found no valid path to the destination.\n"
                 "Ajuste os parâmetros do planejamento ou escolha outro "
                 "destino. / Adjust the planning parameters or pick another "
                 "destination.",
             )
-            self.statusBar().showMessage(
-                "Planejamento sem rota válida / Planning returned no valid route"
-            )
+            self.statusBar().showMessage("Planejamento sem rota válida / Planning returned no valid route")
             self.planejamento_concluido.emit(res)
             return
         self._plano = res
         self._view.definir_rota(rota, origem=self._origem, destino=self._destino)
         self._rotulo_rota.setText(
-            f"Rota / Route: {float(res['comprimento_m']):.2f} m • "
-            f"{int(res['n_passos'])} trechos / segments"
+            f"Rota / Route: {float(res['comprimento_m']):.2f} m • " f"{int(res['n_passos'])} trechos / segments"
         )
         modo = (
             "origem → destino / origin → destination"
@@ -2495,9 +2360,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
     ) -> Optional[QThread]:
         if self._ocupado:
             QMessageBox.warning(
-                self, "Ocupado / Busy",
-                "Aguarde o processamento atual terminar / "
-                "Wait for the current processing to finish",
+                self,
+                "Ocupado / Busy",
+                "Aguarde o processamento atual terminar / " "Wait for the current processing to finish",
             )
             return None
         self._ocupado = True
@@ -2556,8 +2421,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Exporta a rota planejada como GeoJSON (LineString em metros)."""
         if self._plano is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Planeje a rota antes de exportar / Plan the route before exporting"
+                self, "Aviso / Warning", "Planeje a rota antes de exportar / Plan the route before exporting"
             )
             return None
         if caminho is None:
@@ -2569,15 +2433,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             )
             if not caminho:
                 return None
-        dados = rota_para_geojson(
-            self._plano["pontos_m"], sistema_referencia=self._crs or "local"
-        )
-        dados["features"][0]["properties"]["comprimento_m"] = float(
-            self._plano["comprimento_m"]
-        )
-        Path(caminho).write_text(
-            json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        dados = rota_para_geojson(self._plano["pontos_m"], sistema_referencia=self._crs or "local")
+        dados["features"][0]["properties"]["comprimento_m"] = float(self._plano["comprimento_m"])
+        Path(caminho).write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
         self.statusBar().showMessage(f"GeoJSON exportado / Exported: {caminho}")
         return dados
 
@@ -2600,29 +2458,23 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             opcoes.append("Rota (GeoPackage)")
         if not opcoes:
             QMessageBox.warning(
-                self, "Aviso / Warning",
+                self,
+                "Aviso / Warning",
                 "Abra uma ortofoto e/ou planeje a rota antes de exportar / "
                 "Open an orthophoto and/or plan the route before exporting",
             )
             return
 
         dialogo = QDialog(self)
-        dialogo.setWindowTitle(
-            "🌐 Exportar georreferenciado / Export georeferenced (GDAL)"
-        )
+        dialogo.setWindowTitle("🌐 Exportar georreferenciado / Export georeferenced (GDAL)")
         forma = QFormLayout(dialogo)
         combo = QComboBox()
         combo.addItems(opcoes)
         forma.addRow("Conteúdo / Content:", combo)
         edicao_crs = QLineEdit(self._crs or "EPSG:31983")
-        edicao_crs.setToolTip(
-            "Sistema de referência de saída / Output CRS "
-            "(SIRGAS 2000 / UTM 23S = EPSG:31983)"
-        )
+        edicao_crs.setToolTip("Sistema de referência de saída / Output CRS " "(SIRGAS 2000 / UTM 23S = EPSG:31983)")
         forma.addRow("CRS (ex.: EPSG:31983):", edicao_crs)
-        botoes = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         botoes.accepted.connect(dialogo.accept)
         botoes.rejected.connect(dialogo.reject)
         forma.addRow(botoes)
@@ -2631,22 +2483,24 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         crs = edicao_crs.text().strip() or "EPSG:31983"
         if combo.currentText().startswith("Ortofoto"):
             caminho, _ = QFileDialog.getSaveFileName(
-                self, "Exportar GeoTIFF / Export GeoTIFF",
-                "ortofoto.tif", "GeoTIFF (*.tif *.tiff)",
+                self,
+                "Exportar GeoTIFF / Export GeoTIFF",
+                "ortofoto.tif",
+                "GeoTIFF (*.tif *.tiff)",
             )
             if caminho:
                 self._exportar_geotiff_atual(caminho, crs)
         else:
             caminho, _ = QFileDialog.getSaveFileName(
-                self, "Exportar GeoPackage / Export GeoPackage",
-                "rota_fibra.gpkg", "GeoPackage (*.gpkg)",
+                self,
+                "Exportar GeoPackage / Export GeoPackage",
+                "rota_fibra.gpkg",
+                "GeoPackage (*.gpkg)",
             )
             if caminho:
                 self._exportar_geopackage_rota(caminho, crs)
 
-    def _exportar_geotiff_atual(
-        self, caminho: Union[str, Path], crs: str
-    ) -> Optional[Path]:
+    def _exportar_geotiff_atual(self, caminho: Union[str, Path], crs: str) -> Optional[Path]:
         """Grava a ortofoto/nuvem da cena como GeoTIFF (transformacao atual).
 
         Parameters
@@ -2664,24 +2518,20 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         transf = self._transformacao_atual()
         if self._cinza is None or transf is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma ortofoto ou nuvem antes de exportar / "
-                "Open an orthophoto or cloud before exporting",
+                self,
+                "Aviso / Warning",
+                "Abra uma ortofoto ou nuvem antes de exportar / " "Open an orthophoto or cloud before exporting",
             )
             return None
         try:
             saida = grava_geotiff(self._cinza, transf, crs, caminho)
         except (TypeError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao exportar GeoTIFF: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao exportar GeoTIFF: {exc}")
             return None
         self.statusBar().showMessage(f"GeoTIFF exportado / Exported: {saida}")
         return saida
 
-    def _exportar_geopackage_rota(
-        self, caminho: Union[str, Path], crs: str
-    ) -> Optional[Path]:
+    def _exportar_geopackage_rota(self, caminho: Union[str, Path], crs: str) -> Optional[Path]:
         """Grava a rota planejada como GeoPackage vetorial (LineString).
 
         Parameters
@@ -2698,22 +2548,15 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """
         if self._plano is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Planeje a rota antes de exportar / Plan the route before exporting"
+                self, "Aviso / Warning", "Planeje a rota antes de exportar / Plan the route before exporting"
             )
             return None
-        dados = rota_para_geojson(
-            self._plano["pontos_m"], sistema_referencia=crs
-        )
-        dados["features"][0]["properties"]["comprimento_m"] = float(
-            self._plano["comprimento_m"]
-        )
+        dados = rota_para_geojson(self._plano["pontos_m"], sistema_referencia=crs)
+        dados["features"][0]["properties"]["comprimento_m"] = float(self._plano["comprimento_m"])
         try:
             saida = grava_geopackage(dados, crs, caminho)
         except (TypeError, ValueError, RuntimeError) as exc:
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao exportar GeoPackage: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao exportar GeoPackage: {exc}")
             return None
         self.statusBar().showMessage(f"GeoPackage exportado / Exported: {saida}")
         return saida
@@ -2724,20 +2567,25 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Diálogo de exportação do relatório (PDF ou SVG)."""
         if self._cinza is None or self._gsd is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Abra uma ortofoto antes de exportar o relatório / "
-                "Open an orthophoto before exporting the report",
+                self,
+                "Aviso / Warning",
+                "Abra uma ortofoto antes de exportar o relatório / " "Open an orthophoto before exporting the report",
             )
             return
         formato, ok = QInputDialog.getItem(
-            self, "Formato do relatório / Report format",
-            "Formato / Format:", ["PDF", "SVG"], 0, False,
+            self,
+            "Formato do relatório / Report format",
+            "Formato / Format:",
+            ["PDF", "SVG"],
+            0,
+            False,
         )
         if not ok:
             return
         extensao = formato.lower()
         caminho, _ = QFileDialog.getSaveFileName(
-            self, "Exportar relatório / Export report",
+            self,
+            "Exportar relatório / Export report",
             f"relatorio_heritage.{extensao}",
             f"{formato} (*.{extensao})",
         )
@@ -2749,50 +2597,35 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """Parâmetros atuais do painel para a legenda do relatório."""
         return {
             "passo_m / step": f"{self._spin_passo.value():.4g}",
-            "raio_min_curvatura_m / min bend radius":
-                f"{self._spin_raio.value():.4g}",
-            "peso_criticidade / criticality weight":
-                f"{self._spin_peso_crit.value():.4g}",
-            "peso_perpendicularidade / perp. weight":
-                f"{self._spin_peso_perp.value():.4g}",
+            "raio_min_curvatura_m / min bend radius": f"{self._spin_raio.value():.4g}",
+            "peso_criticidade / criticality weight": f"{self._spin_peso_crit.value():.4g}",
+            "peso_perpendicularidade / perp. weight": f"{self._spin_peso_perp.value():.4g}",
         }
 
     def _metricas_relatorio(self) -> Dict[str, str]:
         """Métricas atuais do planejamento para a legenda do relatório."""
-        criticidade_max = (
-            float(np.nanmax(self._criticidade)) if self._criticidade is not None else None
-        )
+        criticidade_max = float(np.nanmax(self._criticidade)) if self._criticidade is not None else None
         return metricas_para_legenda(
             comprimento_m=float((self._plano or {}).get("comprimento_m", 0.0)),
-            n_pontos_osp=(
-                len(self._pontos_modal_uv) if self._pontos_modal_uv is not None else None
-            ),
+            n_pontos_osp=(len(self._pontos_modal_uv) if self._pontos_modal_uv is not None else None),
             criticidade_max=criticidade_max,
-            n_regioes=(
-                len(self._regioes_desenhadas) if self._regioes_desenhadas else None
-            ),
+            n_regioes=(len(self._regioes_desenhadas) if self._regioes_desenhadas else None),
         )
 
-    def _gerar_relatorio(
-        self, formato: str, caminho: Union[str, Path]
-    ) -> Optional[Path]:
+    def _gerar_relatorio(self, formato: str, caminho: Union[str, Path]) -> Optional[Path]:
         """Gera o relatório (SVG puro ou PDF via QPdfWriter) e grava em disco."""
         rota = (self._plano or {}).get("pontos_m")
         parametros = self._parametros_relatorio()
         metricas = self._metricas_relatorio()
         try:
             if formato == "svg":
-                gera_svg_relatorio(
-                    self._cinza, rota, float(self._gsd), parametros, metricas, caminho
-                )
+                gera_svg_relatorio(self._cinza, rota, float(self._gsd), parametros, metricas, caminho)
             elif formato == "pdf":
                 self._render_pdf(caminho, rota, parametros, metricas)
             else:
                 raise ValueError(f"formato inválido: {formato!r} (use 'pdf' ou 'svg')")
         except (TypeError, ValueError, OSError) as exc:
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao exportar relatório: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao exportar relatório: {exc}")
             return None
         self.statusBar().showMessage(f"Relatório exportado / Report exported: {caminho}")
         return Path(caminho)
@@ -2810,9 +2643,7 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         a 150 dpi tem ~1240×1754 px); a rota é desenhada em coordenadas de
         pixel da página (escala = px da página / px da imagem reduzida).
         """
-        dados = np.round(
-            np.clip(np.nan_to_num(self._cinza, nan=0.0), 0.0, 1.0) * 255.0
-        ).astype(np.uint8)
+        dados = np.round(np.clip(np.nan_to_num(self._cinza, nan=0.0), 0.0, 1.0) * 255.0).astype(np.uint8)
         maior = max(dados.shape)
         if maior > 1600:
             fator = 1600.0 / maior
@@ -2840,7 +2671,10 @@ class JanelaPlanejamentoHeritage(QMainWindow):
             img_altura = int(dados.shape[0] * escala)
             altura, largura = dados.shape
             imagem = QtGui.QImage(
-                dados.data, largura, altura, largura,
+                dados.data,
+                largura,
+                altura,
+                largura,
                 QtGui.QImage.Format.Format_Grayscale8,
             ).copy()
             pintor.drawImage(QRectF(margem, margem, area_w, img_altura), imagem)
@@ -2883,9 +2717,9 @@ class JanelaPlanejamentoHeritage(QMainWindow):
         """
         if self._plano is None:
             QMessageBox.warning(
-                self, "Aviso / Warning",
-                "Planeje a rota antes de gerar o cenário / "
-                "Plan the route before generating the scenario"
+                self,
+                "Aviso / Warning",
+                "Planeje a rota antes de gerar o cenário / " "Plan the route before generating the scenario",
             )
             return None
         if caminho is None:
@@ -2915,12 +2749,11 @@ class JanelaPlanejamentoHeritage(QMainWindow):
                 pass  # lupa indisponível: salva sem validação
             Path(caminho).write_text(codigo, encoding="utf-8")
         except Exception as exc:  # noqa: BLE001 - relatado à GUI
-            QMessageBox.warning(
-                self, "Erro / Error", f"Falha ao gerar cenário Lua: {exc}"
-            )
+            QMessageBox.warning(self, "Erro / Error", f"Falha ao gerar cenário Lua: {exc}")
             return None
         QMessageBox.information(
-            self, "Cenário MSE / MSE scenario",
+            self,
+            "Cenário MSE / MSE scenario",
             f"Cenário salvo / Scenario saved: {caminho}\n"
             f"Comprimento da fibra / Fiber length: "
             f"{float(geometria.comprimento_fibra_m):.2f} m",

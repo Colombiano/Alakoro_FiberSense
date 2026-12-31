@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 import dascore as dc
-import numpy as np
 from dascore import Patch
 from dascore.core.spool import BaseSpool
 
@@ -36,9 +35,7 @@ def supported_formats() -> List[str]:
     return sorted(formats)
 
 
-def _patch_from_dascore(
-    patch: Patch, well_id: Optional[str] = None, modality: Optional[str] = None
-) -> AlakoroPatch:
+def _patch_from_dascore(patch: Patch, well_id: Optional[str] = None, modality: Optional[str] = None) -> AlakoroPatch:
     """Converte um Patch DASCore em AlakoroPatch preservando metadados."""
     modality = modality or (patch.attrs.data_category or "das")
     return AlakoroPatch(patch, well_id=well_id, modality=modality)
@@ -107,7 +104,7 @@ def _to_dascore_spool(obj: Any) -> BaseSpool:
 
 
 def write(
-    obj: Union[AlakoroPatch, AlakoroSpool, Patch, Spool],
+    obj: Union[AlakoroPatch, AlakoroSpool, Patch, BaseSpool],
     path: Union[str, Path],
     file_format: Optional[str] = None,
     **kwargs: Any,
@@ -165,16 +162,12 @@ def _infer_format_from_extension(suffix: str) -> Optional[str]:
     return _EXTENSION_MAP.get(suffix.lower())
 
 
-def patch_from_dascore(
-    patch: Patch, well_id: Optional[str] = None, modality: Optional[str] = None
-) -> AlakoroPatch:
+def patch_from_dascore(patch: Patch, well_id: Optional[str] = None, modality: Optional[str] = None) -> AlakoroPatch:
     """Função pública de conveniência para converter Patch → AlakoroPatch."""
     return _patch_from_dascore(patch, well_id=well_id, modality=modality)
 
 
-def spool_from_dascore(
-    spool: BaseSpool, well_id: Optional[str] = None, modality: Optional[str] = None
-) -> AlakoroSpool:
+def spool_from_dascore(spool: BaseSpool, well_id: Optional[str] = None, modality: Optional[str] = None) -> AlakoroSpool:
     """Função pública de conveniência para converter Spool → AlakoroSpool."""
     return _spool_from_dascore(spool, well_id=well_id, modality=modality)
 

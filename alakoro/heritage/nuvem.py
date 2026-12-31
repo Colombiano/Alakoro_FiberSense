@@ -51,14 +51,22 @@ _MINIMO_PONTOS_NUVEM = 100
 
 # Tipos de propriedade PLY → (código struct, nº de bytes) para little-endian.
 _TIPOS_PLY = {
-    "char": ("b", 1), "int8": ("b", 1),
-    "uchar": ("B", 1), "uint8": ("B", 1),
-    "short": ("h", 2), "int16": ("h", 2),
-    "ushort": ("H", 2), "uint16": ("H", 2),
-    "int": ("i", 4), "int32": ("i", 4),
-    "uint": ("I", 4), "uint32": ("I", 4),
-    "float": ("f", 4), "float32": ("f", 4),
-    "double": ("d", 8), "float64": ("d", 8),
+    "char": ("b", 1),
+    "int8": ("b", 1),
+    "uchar": ("B", 1),
+    "uint8": ("B", 1),
+    "short": ("h", 2),
+    "int16": ("h", 2),
+    "ushort": ("H", 2),
+    "uint16": ("H", 2),
+    "int": ("i", 4),
+    "int32": ("i", 4),
+    "uint": ("I", 4),
+    "uint32": ("I", 4),
+    "float": ("f", 4),
+    "float32": ("f", 4),
+    "double": ("d", 8),
+    "float64": ("d", 8),
 }
 
 _MENSAGEM_PLY_LIMITADO = (
@@ -112,19 +120,29 @@ def _parse_header(arquivo) -> Tuple[str, List[Dict[str, Any]], int]:
             if em_vertex:
                 n_vertices = int(tokens[2])
             else:
-                raise ValueError(_MENSAGEM_PLY_LIMITADO.format(
-                    motivo=f"elemento '{tokens[1]}' presente (somente 'vertex' é suportado)"))
+                raise ValueError(
+                    _MENSAGEM_PLY_LIMITADO.format(
+                        motivo=f"elemento '{tokens[1]}' presente (somente 'vertex' é suportado)"
+                    )
+                )
         elif tokens[0] == "property" and em_vertex:
             if tokens[1] == "list":
                 count_tipo, item_tipo, nome = tokens[2], tokens[3], tokens[4]
                 for rotulo, tipo in (("count", count_tipo), ("item", item_tipo)):
                     if tipo not in _TIPOS_PLY:
-                        raise ValueError(_MENSAGEM_PLY_LIMITADO.format(
-                            motivo=f"tipo '{tipo}' desconhecido na list '{nome}' ({rotulo})"))
-                propriedades.append({
-                    "nome": nome, "is_list": True,
-                    "count_tipo": count_tipo, "item_tipo": item_tipo,
-                })
+                        raise ValueError(
+                            _MENSAGEM_PLY_LIMITADO.format(
+                                motivo=f"tipo '{tipo}' desconhecido na list '{nome}' ({rotulo})"
+                            )
+                        )
+                propriedades.append(
+                    {
+                        "nome": nome,
+                        "is_list": True,
+                        "count_tipo": count_tipo,
+                        "item_tipo": item_tipo,
+                    }
+                )
             else:
                 tipo, nome = tokens[1], tokens[2]
                 if tipo not in _TIPOS_PLY:
@@ -142,11 +160,13 @@ def _parse_header(arquivo) -> Tuple[str, List[Dict[str, Any]], int]:
         por_nome.setdefault(prop["nome"], prop)
     for obrigatorio in ("x", "y", "z"):
         if obrigatorio not in por_nome:
-            raise ValueError(_MENSAGEM_PLY_LIMITADO.format(
-                motivo=f"propriedade '{obrigatorio}' ausente no elemento vertex"))
+            raise ValueError(
+                _MENSAGEM_PLY_LIMITADO.format(motivo=f"propriedade '{obrigatorio}' ausente no elemento vertex")
+            )
         if por_nome[obrigatorio]["is_list"]:
-            raise ValueError(_MENSAGEM_PLY_LIMITADO.format(
-                motivo=f"coordenada '{obrigatorio}' não pode ser do tipo 'list'"))
+            raise ValueError(
+                _MENSAGEM_PLY_LIMITADO.format(motivo=f"coordenada '{obrigatorio}' não pode ser do tipo 'list'")
+            )
     return formato, propriedades, n_vertices
 
 
@@ -203,18 +223,12 @@ def carrega_ply(caminho: Union[str, Path]) -> Dict[str, Any]:
                 for prop in propriedades:
                     if prop["is_list"]:
                         if cursor >= len(tokens):
-                            raise ValueError(
-                                f"PLY malformado: linha {i + 1} truncada na list "
-                                f"'{prop['nome']}'"
-                            )
+                            raise ValueError(f"PLY malformado: linha {i + 1} truncada na list " f"'{prop['nome']}'")
                         count = int(tokens[cursor])
                         cursor += 1 + count
                     else:
                         if cursor >= len(tokens):
-                            raise ValueError(
-                                f"PLY malformado: linha {i + 1} truncada em "
-                                f"'{prop['nome']}'"
-                            )
+                            raise ValueError(f"PLY malformado: linha {i + 1} truncada em " f"'{prop['nome']}'")
                         nome = _canon(prop["nome"])
                         if nome in colunas:
                             dados[i, colunas[nome]] = float(tokens[cursor])
@@ -227,12 +241,10 @@ def carrega_ply(caminho: Union[str, Path]) -> Dict[str, Any]:
                 buffer = arquivo.read(nbytes * n_vertices)
                 if len(buffer) < nbytes * n_vertices:
                     raise ValueError("PLY malformado: dados binários truncados")
-                brutos = np.array(
-                    struct.unpack("<" + codigos * n_vertices, buffer)
-                ).reshape(n_vertices, len(propriedades))
-                indice_header = {
-                    _canon(p["nome"]): k for k, p in enumerate(propriedades)
-                }
+                brutos = np.array(struct.unpack("<" + codigos * n_vertices, buffer)).reshape(
+                    n_vertices, len(propriedades)
+                )
+                indice_header = {_canon(p["nome"]): k for k, p in enumerate(propriedades)}
                 dados = brutos[:, [indice_header[n] for n in colunas]]
             else:
                 # Caminho com list properties: consumir registro a registro.
@@ -240,38 +252,39 @@ def carrega_ply(caminho: Union[str, Path]) -> Dict[str, Any]:
                 plano = []
                 for prop in propriedades:
                     if prop["is_list"]:
-                        plano.append((
-                            True, None, None,
-                            _TIPOS_PLY[prop["count_tipo"]],
-                            _TIPOS_PLY[prop["item_tipo"]],
-                        ))
+                        plano.append(
+                            (
+                                True,
+                                None,
+                                None,
+                                _TIPOS_PLY[prop["count_tipo"]],
+                                _TIPOS_PLY[prop["item_tipo"]],
+                            )
+                        )
                     else:
-                        plano.append((
-                            False, _canon(prop["nome"]),
-                            _TIPOS_PLY[prop["tipo"]], None, None,
-                        ))
+                        plano.append(
+                            (
+                                False,
+                                _canon(prop["nome"]),
+                                _TIPOS_PLY[prop["tipo"]],
+                                None,
+                                None,
+                            )
+                        )
                 for i in range(n_vertices):
                     for is_list, alvo, info, count_info, item_info in plano:
                         if is_list:
                             bloco = arquivo.read(count_info[1])
                             if len(bloco) < count_info[1]:
-                                raise ValueError(
-                                    "PLY malformado: dados binários truncados "
-                                    f"(vertex {i})"
-                                )
+                                raise ValueError("PLY malformado: dados binários truncados " f"(vertex {i})")
                             count = struct.unpack("<" + count_info[0], bloco)[0]
                             arquivo.seek(count * item_info[1], 1)  # pula os itens
                         else:
                             bloco = arquivo.read(info[1])
                             if len(bloco) < info[1]:
-                                raise ValueError(
-                                    "PLY malformado: dados binários truncados "
-                                    f"(vertex {i})"
-                                )
+                                raise ValueError("PLY malformado: dados binários truncados " f"(vertex {i})")
                             if alvo in colunas:
-                                dados[i, colunas[alvo]] = float(
-                                    struct.unpack("<" + info[0], bloco)[0]
-                                )
+                                dados[i, colunas[alvo]] = float(struct.unpack("<" + info[0], bloco)[0])
 
     if n_vertices < _MINIMO_PONTOS_NUVEM:
         raise ValueError(
@@ -288,8 +301,9 @@ def carrega_ply(caminho: Union[str, Path]) -> Dict[str, Any]:
     if "red" in colunas:
         faltantes = [n for n in ("green", "blue") if n not in colunas]
         if faltantes:
-            raise ValueError(_MENSAGEM_PLY_LIMITADO.format(
-                motivo=f"canal(es) de cor ausente(s): {', '.join(faltantes)}"))
+            raise ValueError(
+                _MENSAGEM_PLY_LIMITADO.format(motivo=f"canal(es) de cor ausente(s): {', '.join(faltantes)}")
+            )
         cores = dados[:, [colunas["red"], colunas["green"], colunas["blue"]]]
         if float(cores.max()) <= 1.0:  # cores float 0..1 → uint8
             cores = np.clip(cores * 255.0, 0, 255).astype(np.uint8)
@@ -351,10 +365,7 @@ def grava_ply(
         linhas_header += ["property float nx", "property float ny", "property float nz"]
     linhas_header.append("end_header")
 
-    cores_u8 = (
-        np.clip(np.asarray(cores, dtype=float), 0, 255).astype(np.uint8)
-        if tem_cores else None
-    )
+    cores_u8 = np.clip(np.asarray(cores, dtype=float), 0, 255).astype(np.uint8) if tem_cores else None
     if tem_cores and cores_u8.shape != (len(pontos), 3):
         raise ValueError("cores deve ter shape (N, 3)")
     if tem_normais and np.asarray(normais).shape != (len(pontos), 3):
@@ -439,9 +450,7 @@ def ajusta_plano(pontos: np.ndarray, minimo_pontos: int = _MINIMO_PONTOS_NUVEM) 
     if minimo_pontos < 3:
         raise ValueError("minimo_pontos deve ser >= 3 (PCA exige não colinearidade)")
     if pontos.ndim != 2 or pontos.shape[1] != 3 or len(pontos) < minimo_pontos:
-        raise ValueError(
-            f"nuvem densa esparsa demais ({len(pontos)} pontos < {minimo_pontos})"
-        )
+        raise ValueError(f"nuvem densa esparsa demais ({len(pontos)} pontos < {minimo_pontos})")
     if not np.all(np.isfinite(pontos)):
         raise ValueError("pontos contém valores não finitos (NaN/inf)")
     centroide = pontos.mean(axis=0)
@@ -475,9 +484,7 @@ def ajusta_plano(pontos: np.ndarray, minimo_pontos: int = _MINIMO_PONTOS_NUVEM) 
     }
 
 
-def projeta_para_plano(
-    pontos: np.ndarray, plano: Dict[str, Any]
-) -> Tuple[np.ndarray, np.ndarray]:
+def projeta_para_plano(pontos: np.ndarray, plano: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
     """Projeta pontos no plano: coordenadas (u, v) [m] + profundidade [m].
 
     A profundidade é a distância ao longo da normal (positiva do lado para o
@@ -485,10 +492,12 @@ def projeta_para_plano(
     """
     pontos = np.asarray(pontos, dtype=float)
     relativo = pontos - np.asarray(plano["centroide"], dtype=float)
-    uv = np.column_stack([
-        relativo @ np.asarray(plano["u"], dtype=float),
-        relativo @ np.asarray(plano["v"], dtype=float),
-    ])
+    uv = np.column_stack(
+        [
+            relativo @ np.asarray(plano["u"], dtype=float),
+            relativo @ np.asarray(plano["v"], dtype=float),
+        ]
+    )
     profundidade = relativo @ np.asarray(plano["normal"], dtype=float)
     return uv, profundidade
 
@@ -598,16 +607,20 @@ def imagem_de_profundidade(
     # Preenche células vazias pelo vizinho mais próximo (centros das válidas).
     if not valida.all():
         linhas_v, colunas_v = np.nonzero(valida)
-        centros_validos = np.column_stack([
-            umin + (colunas_v + 0.5) * resolucao_m_px,
-            vmin + (linhas_v + 0.5) * resolucao_m_px,
-        ])
+        centros_validos = np.column_stack(
+            [
+                umin + (colunas_v + 0.5) * resolucao_m_px,
+                vmin + (linhas_v + 0.5) * resolucao_m_px,
+            ]
+        )
         arvore = cKDTree(centros_validos)
         linhas_f, colunas_f = np.nonzero(~valida)
-        consulta = np.column_stack([
-            umin + (colunas_f + 0.5) * resolucao_m_px,
-            vmin + (linhas_f + 0.5) * resolucao_m_px,
-        ])
+        consulta = np.column_stack(
+            [
+                umin + (colunas_f + 0.5) * resolucao_m_px,
+                vmin + (linhas_f + 0.5) * resolucao_m_px,
+            ]
+        )
         _, vizinhos = arvore.query(consulta)
         origem = (linhas_v[vizinhos], colunas_v[vizinhos])
         profundidade_img[~valida] = profundidade_img[origem]
@@ -630,9 +643,7 @@ def imagem_de_profundidade(
     }
 
 
-def cola_na_superficie(
-    rota_uv: np.ndarray, pontos: np.ndarray, uv: np.ndarray
-) -> np.ndarray:
+def cola_na_superficie(rota_uv: np.ndarray, pontos: np.ndarray, uv: np.ndarray) -> np.ndarray:
     """Retro-projeta a rota 2D colando-a na superfície real da nuvem.
 
     Para cada vértice (u, v) [m] da rota, devolve o ponto 3D [m] mais próximo

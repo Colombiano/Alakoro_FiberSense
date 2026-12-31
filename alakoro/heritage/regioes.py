@@ -22,7 +22,7 @@ automática de dano.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Tuple, Union
+from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -82,10 +82,7 @@ def poligono_para_mascara(
         raise ValueError("n_linhas/n_colunas devem ser > 0 [pixels]")
     pontos = np.asarray(list(vertices), dtype=float)
     if pontos.ndim != 2 or pontos.shape[0] < 3 or pontos.shape[1] != 2:
-        raise ValueError(
-            f"polígono precisa de >= 3 vértices (linha, coluna); recebido: "
-            f"{pontos.shape}"
-        )
+        raise ValueError(f"polígono precisa de >= 3 vértices (linha, coluna); recebido: " f"{pontos.shape}")
     # Ray casting vetorizado: para cada linha y, conta interseções das arestas
     # com a semirreta à direita; ímpar → dentro. y = coluna da grade.
     y = np.arange(n_colunas, dtype=float) + 0.5
@@ -108,9 +105,7 @@ def poligono_para_mascara(
 def mascara_com_peso(mascara: np.ndarray, peso: float) -> np.ndarray:
     """Máscara ponderada: ``peso / 2`` onde True, 0 fora (pesos 0,5/1,0/2,0)."""
     if peso not in PESOS_REGIAO:
-        raise ValueError(
-            f"peso deve ser um de {PESOS_REGIAO} (recebido: {peso})"
-        )
+        raise ValueError(f"peso deve ser um de {PESOS_REGIAO} (recebido: {peso})")
     return np.where(np.asarray(mascara, dtype=bool), peso / 2.0, 0.0)
 
 
@@ -128,9 +123,7 @@ def une_mascaras(mascaras: Sequence[np.ndarray]) -> np.ndarray:
 # ─── Persistência ────────────────────────────────────────────────────────────
 
 
-def grava_mascara_png(
-    mascara: np.ndarray, caminho: Union[str, Path]
-) -> Path:
+def grava_mascara_png(mascara: np.ndarray, caminho: Union[str, Path]) -> Path:
     """Grava a máscara ponderada como PNG uint8 (convenção ``clip(peso/2)``·255).
 
     Parameters
@@ -185,8 +178,9 @@ def carrega_mascara_png(
 
             mascara = (
                 np.asarray(
-                    _Img.fromarray((np.clip(mascara, 0, 1) * 255).astype(np.uint8))
-                    .resize((int(n_colunas), int(n_linhas)), _Img.NEAREST),
+                    _Img.fromarray((np.clip(mascara, 0, 1) * 255).astype(np.uint8)).resize(
+                        (int(n_colunas), int(n_linhas)), _Img.NEAREST
+                    ),
                     dtype=float,
                 )
                 / 255.0
@@ -244,9 +238,7 @@ def grava_mascara_geotiff(
     caminho.parent.mkdir(parents=True, exist_ok=True)
     n_linhas, n_colunas = dados.shape
     driver = gdal.GetDriverByName("GTiff")
-    dataset = driver.Create(
-        str(caminho), n_colunas, n_linhas, bands=1, eType=gdal.GDT_Float32
-    )
+    dataset = driver.Create(str(caminho), n_colunas, n_linhas, bands=1, eType=gdal.GDT_Float32)
     if dataset is None:
         raise RuntimeError(f"GDAL não criou o dataset: {caminho}")
     dataset.SetGeoTransform((umin, res, 0.0, vmin + n_linhas * res, 0.0, -res))
@@ -273,8 +265,7 @@ def carrega_mascara_geotiff(
     """
     if not HAS_GDAL:
         raise RuntimeError(
-            "Leitura GeoTIFF indisponível: instale GDAL (apt install "
-            "libgdal-dev + pip install GDAL)."
+            "Leitura GeoTIFF indisponível: instale GDAL (apt install " "libgdal-dev + pip install GDAL)."
         )
     dataset = gdal.Open(str(caminho))
     if dataset is None:

@@ -48,8 +48,7 @@ def geom_mista():
 
 @pytest.fixture
 def cenario_misto(geom_mista):
-    acq = ConfigAquisicaoMSE(n_posicoes=120, passo_espacial_m=0.5,
-                             duracao_s=3600.0, fs_das_hz=500.0)
+    acq = ConfigAquisicaoMSE(n_posicoes=120, passo_espacial_m=0.5, duracao_s=3600.0, fs_das_hz=500.0)
     gerador = GeradorAssinaturasMSE(geom_mista, acq, seed=7)
     res = gerador.cenario_igreja_colonial_mista(
         posicao_fissura_alvenaria_m=12.0,
@@ -58,21 +57,22 @@ def cenario_misto(geom_mista):
     )
     motor = MotorInferenciaMSE(geometria=geom_mista, acq=acq)
     eventos = motor.inferir(
-        dts=res["dts"], dss=res["dss"], das=res["das"],
-        fs_das_hz=acq.fs_das_hz, fs_dss_hz=acq.fs_dss_hz,
+        dts=res["dts"],
+        dss=res["dss"],
+        das=res["das"],
+        fs_das_hz=acq.fs_das_hz,
+        fs_dss_hz=acq.fs_dss_hz,
         ur_pct=res["parameters"]["ur_pct"],
     )
     return gerador, res, eventos
 
 
 def test_construcao_legada_inalterada(qtbot):
-    acq = ConfigAquisicaoMSE(n_posicoes=60, passo_espacial_m=1.0,
-                             duracao_s=3600.0, fs_das_hz=500.0)
+    acq = ConfigAquisicaoMSE(n_posicoes=60, passo_espacial_m=1.0, duracao_s=3600.0, fs_das_hz=500.0)
     gerador = GeradorAssinaturasMSE(GeometriaEstrutura(comprimento_fibra_m=60.0), acq, seed=7)
     res = gerador.cenario_fissura_multimodal(30.0, n_eventos_das=3, duracao_janela_das_s=1.0)
 
-    janela = JanelaVisualizacaoMSE(res, posicoes_fissura_m=[30.0],
-                                   eixo_espacial_m=gerador.posicoes)
+    janela = JanelaVisualizacaoMSE(res, posicoes_fissura_m=[30.0], eixo_espacial_m=gerador.posicoes)
     qtbot.addWidget(janela)
     janela.show()
 
@@ -101,8 +101,7 @@ def test_construcao_legada_inalterada(qtbot):
 
 def test_cenario_misto_extrai_ambas_fissuras_e_legenda_materiais(qtbot, cenario_misto):
     gerador, res, _ = cenario_misto
-    janela = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes,
-                                   geometria=gerador.geometria)
+    janela = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes, geometria=gerador.geometria)
     qtbot.addWidget(janela)
 
     texto_legenda = janela.legenda.text()
@@ -155,16 +154,13 @@ def test_lista_eventos_popula_eventos_reais_do_motor(qtbot, cenario_misto):
     assert eventos_com_corr, "A fusão multimodal deve atribuir correlation_id"
 
     extras = [
-        EventoAcusticoFissura(posicao_m=45.0, energia=120.0, confidence=0.85,
-                              correlation_id="abcdef1234567890"),
-        DanoModalEvento(frequencia_hz=2.1, variacao_relativa_pct=-2.5,
-                        posicao_m=45.0, confidence=0.80),
+        EventoAcusticoFissura(posicao_m=45.0, energia=120.0, confidence=0.85, correlation_id="abcdef1234567890"),
+        DanoModalEvento(frequencia_hz=2.1, variacao_relativa_pct=-2.5, posicao_m=45.0, confidence=0.80),
         AnomaliaTermicaEvento(posicao_m=12.0, offset_k=3.0, confidence=0.75),
         DanoModalEvento(frequencia_hz=2.0, variacao_relativa_pct=-1.5, confidence=0.70),
     ]
     todos = list(eventos) + extras
-    janela = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes,
-                                   geometria=gerador.geometria, eventos=todos)
+    janela = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes, geometria=gerador.geometria, eventos=todos)
     qtbot.addWidget(janela)
 
     assert janela.lista_eventos.count() == len(todos)
@@ -191,8 +187,7 @@ def test_alternar_check_mecanico_troca_dados_dss(qtbot, cenario_misto):
     gerador, res, _ = cenario_misto
     mecanico_esperado = res["parameters"]["componentes_dss"]["mecanico_ue"]
 
-    janela = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes,
-                                   geometria=gerador.geometria)
+    janela = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes, geometria=gerador.geometria)
     qtbot.addWidget(janela)
     janela.show()
 
@@ -213,8 +208,9 @@ def test_alternar_check_mecanico_troca_dados_dss(qtbot, cenario_misto):
     np.testing.assert_allclose(janela.viewer_dss._data, res["dss"])
     assert janela.viewer_dss.plot_item.titleLabel.text == "Deformação (DSS)"
 
-    janela_mec = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes,
-                                       geometria=gerador.geometria, mostrar_mecanico=True)
+    janela_mec = JanelaVisualizacaoMSE(
+        res, eixo_espacial_m=gerador.posicoes, geometria=gerador.geometria, mostrar_mecanico=True
+    )
     qtbot.addWidget(janela_mec)
     assert janela_mec.check_mecanico.isChecked()
     np.testing.assert_allclose(janela_mec.viewer_dss._data, mecanico_esperado)
@@ -225,14 +221,15 @@ def test_check_mecanico_calcula_decomposicao_quando_so_ha_ur(qtbot, cenario_mist
     params = {k: v for k, v in res["parameters"].items() if k != "componentes_dss"}
     res_sem_comp = dict(res, parameters=params)
 
-    janela = JanelaVisualizacaoMSE(res_sem_comp, eixo_espacial_m=gerador.posicoes,
-                                   geometria=gerador.geometria)
+    janela = JanelaVisualizacaoMSE(res_sem_comp, eixo_espacial_m=gerador.posicoes, geometria=gerador.geometria)
     qtbot.addWidget(janela)
     assert janela.check_mecanico.isEnabled()
 
-    esperado = MotorInferenciaMSE(geometria=gerador.geometria).decompoe_dss(
-        res["dss"], dts=res["dts"], ur_pct=params["ur_pct"], fs_dss_hz=params["fs_dss_hz"]
-    ).mecanico_ue
+    esperado = (
+        MotorInferenciaMSE(geometria=gerador.geometria)
+        .decompoe_dss(res["dss"], dts=res["dts"], ur_pct=params["ur_pct"], fs_dss_hz=params["fs_dss_hz"])
+        .mecanico_ue
+    )
     janela.check_mecanico.setChecked(True)
     np.testing.assert_allclose(janela.viewer_dss._data, esperado)
 
@@ -276,17 +273,14 @@ def test_atualizar_resultado_atualiza_eventos_geometria_e_mecanico(qtbot, cenari
 
 def test_remover_marcas_limpa_eventos_e_materiais_sem_erro(qtbot, cenario_misto):
     gerador, res, eventos = cenario_misto
-    janela = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes,
-                                   geometria=gerador.geometria, eventos=eventos)
+    janela = JanelaVisualizacaoMSE(res, eixo_espacial_m=gerador.posicoes, geometria=gerador.geometria, eventos=eventos)
     qtbot.addWidget(janela)
 
     for viewer in janela.viewers().values():
         assert viewer._linhas_mse
         assert viewer._linhas_eventos_mse
         assert viewer._faixas_material_mse
-        itens = (list(viewer._linhas_mse)
-                 + list(viewer._linhas_eventos_mse)
-                 + list(viewer._faixas_material_mse))
+        itens = list(viewer._linhas_mse) + list(viewer._linhas_eventos_mse) + list(viewer._faixas_material_mse)
 
         JanelaVisualizacaoMSE._remover_marcas(viewer)
         assert viewer._linhas_mse == []

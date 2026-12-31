@@ -24,9 +24,9 @@ from sklearn.metrics import (
 from torch.utils.data import DataLoader
 
 
-def evaluate_classifier(model: nn.Module,
-                        loader: DataLoader,
-                        device: Optional[torch.device] = None) -> Dict[str, float]:
+def evaluate_classifier(
+    model: nn.Module, loader: DataLoader, device: Optional[torch.device] = None
+) -> Dict[str, float]:
     """
     Avalia um modelo classificador e retorna métricas.
     """
@@ -68,9 +68,7 @@ def evaluate_classifier(model: nn.Module,
     return metrics
 
 
-def evaluate_regressor(model: nn.Module,
-                       loader: DataLoader,
-                       device: Optional[torch.device] = None) -> Dict[str, float]:
+def evaluate_regressor(model: nn.Module, loader: DataLoader, device: Optional[torch.device] = None) -> Dict[str, float]:
     """
     Avalia um modelo regressor e retorna métricas.
     """

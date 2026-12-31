@@ -27,7 +27,7 @@ Only single-ended attenuation correction is provided; double-ended
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -245,14 +245,12 @@ class DTSThermalProcessor:
             dt_s = float(cfg["dt_s"])
         except KeyError as exc:
             raise ValueError(
-                "inversion_cfg deve informar alpha_m2_s [m²/s] e dt_s [s] para "
-                f"a inversão térmica; faltou {exc}"
+                "inversion_cfg deve informar alpha_m2_s [m²/s] e dt_s [s] para " f"a inversão térmica; faltou {exc}"
             ) from exc
         n_passos = int(cfg.get("n_passos", n_t))
         if n_passos < n_t:
             raise ValueError(
-                f"n_passos ({n_passos}) deve ser >= n_times ({n_t}) para "
-                "observar todos os tempos da aquisição"
+                f"n_passos ({n_passos}) deve ser >= n_times ({n_t}) para " "observar todos os tempos da aquisição"
             )
         # Índices uniformemente espaçados em [0, n_passos-1] (n_t pontos;
         # com n_passos >= n_t o arredondamento é estritamente crescente).
@@ -294,8 +292,8 @@ class DTSThermalProcessor:
                 continue
             signal = gaussian_filter1d(x, sigma=2.0)
             noise = x - signal
-            p_signal = float(np.mean(signal ** 2)) + 1e-12
-            p_noise = float(np.mean(noise ** 2)) + 1e-12
+            p_signal = float(np.mean(signal**2)) + 1e-12
+            p_noise = float(np.mean(noise**2)) + 1e-12
             snr[c] = 10.0 * np.log10(p_signal / p_noise)
         return snr
 
@@ -307,9 +305,7 @@ class DTSThermalProcessor:
 
     def _to_patch(self, data: np.ndarray) -> AlakoroPatch:
         """Cria AlakoroPatch DTS a partir de array NumPy 2D."""
-        patch = DASDAEAdapter.array_to_patch(
-            data, modality="DTS", dx_m=self.depth_step_m
-        )
+        patch = DASDAEAdapter.array_to_patch(data, modality="DTS", dx_m=self.depth_step_m)
         return AlakoroPatch(patch, modality="dts")
 
     def preprocess(self, temperature: np.ndarray) -> AlakoroPatch:
@@ -421,8 +417,9 @@ class DTSThermalProcessor:
         # 7. Estatísticas por canal
         mean_temp = np.mean(corrected, axis=0)
         std_temp = np.std(corrected, axis=0)
-        max_anomaly_score = np.max(np.abs(corrected - mean_temp[np.newaxis, :]) /
-                                   (std_temp[np.newaxis, :] + 1e-12), axis=0)
+        max_anomaly_score = np.max(
+            np.abs(corrected - mean_temp[np.newaxis, :]) / (std_temp[np.newaxis, :] + 1e-12), axis=0
+        )
 
         # 8. CL-07 — máscara dos últimos metros de fibra (aplicada na saída
         #    para não contaminar as estatísticas internas com NaN)

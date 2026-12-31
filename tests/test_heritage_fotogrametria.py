@@ -18,8 +18,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from alakoro.heritage import fotogrametria
-from alakoro.heritage.fotogrametria import (
+from alakoro.heritage import fotogrametria  # noqa: E402
+from alakoro.heritage.fotogrametria import (  # noqa: E402
     ConfigFotogrametria,
     comandos_colmap,
     comandos_odm,
@@ -27,13 +27,13 @@ from alakoro.heritage.fotogrametria import (
     gerar_ortofoto_odm,
     gerar_reconstrucao_colmap,
 )
-from alakoro.heritage.inferencia import (
+from alakoro.heritage.inferencia import (  # noqa: E402
     InferenciaFissurasONNX,
     exportar_unet_torch_para_onnx,
     mapa_orientacao_densidade,
     preprocessar_tiles,
 )
-from alakoro.heritage.planejamento import (
+from alakoro.heritage.planejamento import (  # noqa: E402
     ConfigPlanejamentoHeranca,
     planejar_instalacao,
     rota_para_geojson,
@@ -174,7 +174,9 @@ class TestIntegracaoOrtofotoParaRota:
             origem=(20, 2),
             destino=(20, 57),
             config=ConfigPlanejamentoHeranca(
-                passo_m=0.05, peso_criticidade=0.9, peso_perpendicularidade=0.5,
+                passo_m=0.05,
+                peso_criticidade=0.9,
+                peso_perpendicularidade=0.5,
                 comprimento_max_m=10.0,
             ),
             orientacao_fissuras=orientacao,
@@ -204,7 +206,9 @@ class TestWidgetQtHeritage:
         qtbot.addWidget(visao)
         visao.definir_criticidade(crit, passo_m=0.5)
         res = planejar_instalacao(
-            crit, origem=(15, 0), destino=(15, 29),
+            crit,
+            origem=(15, 0),
+            destino=(15, 29),
             config=ConfigPlanejamentoHeranca(passo_m=0.5, peso_criticidade=0.9),
         )
         visao.definir_rota(res["rota"], origem=(15, 0), destino=(15, 29))

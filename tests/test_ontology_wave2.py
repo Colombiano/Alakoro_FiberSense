@@ -41,6 +41,7 @@ def model():
 # CL-12 — Especialização ontológica dos eventos de poço
 # =============================================================================
 
+
 class TestEventClassMap:
     """Os 15 códigos canônicos têm classe dedicada na ontologia."""
 
@@ -48,12 +49,21 @@ class TestEventClassMap:
         from alakoro.ontology.inference_engine import _EVENT_CLASS_MAP
 
         expected = {
-            "joule_thomson", "slope_velocity", "warm_back", "valve_chatter",
-            "slugging_cycle", "leak_path", "glv_bellow_rupture",
-            "perforation_effectiveness", "frac_screenout",
-            "frac_proppant_distribution", "frac_height_growth",
-            "cement_bond_evaluation", "re_cementing_assessment",
-            "crossflow_zonal", "cement_channeling",
+            "joule_thomson",
+            "slope_velocity",
+            "warm_back",
+            "valve_chatter",
+            "slugging_cycle",
+            "leak_path",
+            "glv_bellow_rupture",
+            "perforation_effectiveness",
+            "frac_screenout",
+            "frac_proppant_distribution",
+            "frac_height_growth",
+            "cement_bond_evaluation",
+            "re_cementing_assessment",
+            "crossflow_zonal",
+            "cement_channeling",
         }
         assert expected <= set(_EVENT_CLASS_MAP)
 
@@ -79,8 +89,11 @@ class TestEventosEspecializados:
 
     def test_slope_velocity_event(self, model):
         event = SlopeVelocityEvent(
-            apparent_velocity_ms=1.5, flow_direction="down",
-            discrimination="hydraulic", confidence=0.8, depth_md=1000.0,
+            apparent_velocity_ms=1.5,
+            flow_direction="down",
+            discrimination="hydraulic",
+            confidence=0.8,
+            depth_md=1000.0,
         )
         assert event.event_type == "slope_velocity"
         assert isinstance(event, FlowEvent)  # herda campos cinemáticos (CL-04)
@@ -88,27 +101,28 @@ class TestEventosEspecializados:
         ttl = model.to_turtle()
         assert "SlopeVelocityEvent" in ttl
         assert "slope_velocity" in ttl
-        assert "1.5" in ttl            # hasApparentVelocityMs
-        assert "down" in ttl           # hasFlowDirection
-        assert "hydraulic" in ttl      # hasDiscrimination
+        assert "1.5" in ttl  # hasApparentVelocityMs
+        assert "down" in ttl  # hasFlowDirection
+        assert "hydraulic" in ttl  # hasDiscrimination
 
     def test_gas_lift_valve_event(self, model):
         event = GasLiftValveEvent(
             valve_depths_m=[950.0, 1400.0, 1850.0],
-            rupture_valve_idx=1, chatter_band_hz=7.5,
-            confidence=0.9, depth_md=1400.0,
+            rupture_valve_idx=1,
+            chatter_band_hz=7.5,
+            confidence=0.9,
+            depth_md=1400.0,
         )
         assert event.event_type == "gas_lift_valve"
         model.add(event)
         ttl = model.to_turtle()
         assert "GasLiftValveEvent" in ttl
-        assert "950.0" in ttl and "1850.0" in ttl   # hasValveDepthsM
-        assert "1" in ttl                            # hasRuptureValveIdx
-        assert "7.5" in ttl                          # hasChatterBandHz
+        assert "950.0" in ttl and "1850.0" in ttl  # hasValveDepthsM
+        assert "1" in ttl  # hasRuptureValveIdx
+        assert "7.5" in ttl  # hasChatterBandHz
 
     def test_glv_bellow_rupture_event(self, model):
-        event = GLVBellowRuptureEvent(rupture_valve_idx=2, confidence=0.97,
-                                      severity="Critical", depth_md=1850.0)
+        event = GLVBellowRuptureEvent(rupture_valve_idx=2, confidence=0.97, severity="Critical", depth_md=1850.0)
         assert event.event_type == "glv_bellow_rupture"
         model.add(event)
         ttl = model.to_turtle()
@@ -117,8 +131,7 @@ class TestEventosEspecializados:
         assert "2" in ttl  # hasRuptureValveIdx
 
     def test_valve_chatter_event(self, model):
-        event = ValveChatterEvent(chatter_band_hz=12.0, confidence=0.7,
-                                  depth_md=1400.0)
+        event = ValveChatterEvent(chatter_band_hz=12.0, confidence=0.7, depth_md=1400.0)
         assert event.event_type == "valve_chatter"
         model.add(event)
         ttl = model.to_turtle()
@@ -143,8 +156,7 @@ class TestEventosEspecializados:
         assert "frac_proppant_distribution" in ttl
 
     def test_frac_height_growth_event(self, model):
-        event = FracHeightGrowthEvent(frac_height_m=87.0, confidence=0.75,
-                                      depth_md=1521.0)
+        event = FracHeightGrowthEvent(frac_height_m=87.0, confidence=0.75, depth_md=1521.0)
         assert event.event_type == "frac_height_growth"
         model.add(event)
         ttl = model.to_turtle()
@@ -178,8 +190,10 @@ class TestEventosEspecializados:
 
     def test_crossflow_zonal_event(self, model):
         event = CrossflowZonalEvent(
-            affected_depth_range_m=[1100.0, 1450.0], channel_count=6,
-            confidence=0.9, depth_md=1275.0,
+            affected_depth_range_m=[1100.0, 1450.0],
+            channel_count=6,
+            confidence=0.9,
+            depth_md=1275.0,
         )
         assert event.event_type == "crossflow_zonal"
         model.add(event)
@@ -187,12 +201,14 @@ class TestEventosEspecializados:
         assert "CrossflowZonalEvent" in ttl
         assert "crossflow_zonal" in ttl
         assert "1100.0" in ttl and "1450.0" in ttl  # hasAffectedDepthRangeM
-        assert "6" in ttl                            # hasChannelCount
+        assert "6" in ttl  # hasChannelCount
 
     def test_cement_channeling_event(self, model):
         event = CementChannelingEvent(
-            affected_depth_range_m=[900.0, 1150.0], channel_count=4,
-            confidence=0.8, depth_md=1025.0,
+            affected_depth_range_m=[900.0, 1150.0],
+            channel_count=4,
+            confidence=0.8,
+            depth_md=1025.0,
         )
         assert event.event_type == "cement_channeling"
         model.add(event)
@@ -200,13 +216,11 @@ class TestEventosEspecializados:
         assert "CementChannelingEvent" in ttl
         assert "cement_channeling" in ttl
         assert "900.0" in ttl and "1150.0" in ttl  # hasAffectedDepthRangeM
-        assert "4" in ttl                           # hasChannelCount
+        assert "4" in ttl  # hasChannelCount
 
     def test_jsonld_contem_classes_novas(self, model):
-        model.add(SlopeVelocityEvent(apparent_velocity_ms=2.0,
-                                     flow_direction="down"))
-        model.add(CementChannelingEvent(affected_depth_range_m=[10.0, 20.0],
-                                        channel_count=3))
+        model.add(SlopeVelocityEvent(apparent_velocity_ms=2.0, flow_direction="down"))
+        model.add(CementChannelingEvent(affected_depth_range_m=[10.0, 20.0], channel_count=3))
         jld = model.to_jsonld()
         assert "SlopeVelocityEvent" in jld
         assert "CementChannelingEvent" in jld
@@ -224,6 +238,7 @@ class TestFlowEventEstendida:
 
     def test_sem_campos_nao_emite_triplas(self, model):
         from alakoro.ontology.core import ALAKORO
+
         event = FlowEvent(flow_rate_ms=0.8)
         model.add(event)
         # As propriedades são declaradas no schema; a ausência é por-instância:
@@ -234,9 +249,7 @@ class TestFlowEventEstendida:
         assert (event.uri, ALAKORO.hasFlowRateMs, None) in model.graph
 
     def test_com_campos_emite_triplas(self, model):
-        event = FlowEvent(apparent_velocity_ms=-1.25,
-                          flow_direction="up",
-                          discrimination="thermal")
+        event = FlowEvent(apparent_velocity_ms=-1.25, flow_direction="up", discrimination="thermal")
         model.add(event)
         ttl = model.to_turtle()
         assert "hasApparentVelocityMs" in ttl
@@ -250,6 +263,7 @@ class TestFlowEventEstendida:
 # =============================================================================
 # SP:B-05 — Metadados Brillouin em Measurement (lado ontologia)
 # =============================================================================
+
 
 class TestMeasurementBrillouin:
     def test_campos_brillouin_em_turtle(self, model):
@@ -282,21 +296,20 @@ class TestMeasurementBrillouin:
 # IE:D-05 — WellboreReferenceMeasurements (lado ontologia)
 # =============================================================================
 
+
 class TestWellboreReferenceMeasurements:
     def test_add_gauge_com_e_sem_pressao(self):
         ref = WellboreReferenceMeasurements(name="Ref-Gauges")
         g1 = ref.add_gauge(1500.0, 85.5, pressure_bar=320.0)
         g2 = ref.add_gauge(2400.0, 97.0)
         assert len(ref.gauges) == 2
-        assert g1 == {"depth_md": 1500.0, "temperature_c": 85.5,
-                      "pressure_bar": 320.0}
+        assert g1 == {"depth_md": 1500.0, "temperature_c": 85.5, "pressure_bar": 320.0}
         assert g2 == {"depth_md": 2400.0, "temperature_c": 97.0}
         assert "pressure_bar" not in g2
 
     def test_triplas_gauges_em_turtle(self, model):
         well = Well(name="Well-Ref")
-        wellbore = Wellbore(name="WB-Ref", measured_depth_top=0.0,
-                            measured_depth_bottom=3000.0)
+        wellbore = Wellbore(name="WB-Ref", measured_depth_top=0.0, measured_depth_bottom=3000.0)
         well.add_wellbore(wellbore)
         ref = WellboreReferenceMeasurements(name="Ref-Gauges", wellbore=wellbore)
         ref.add_gauge(1500.0, 85.5, pressure_bar=320.0)
@@ -304,23 +317,31 @@ class TestWellboreReferenceMeasurements:
         model.add(ref)
         ttl = model.to_turtle()
         assert "WellboreReferenceMeasurements" in ttl
-        assert "1500.0" in ttl and "2400.0" in ttl   # hasGaugeDepthMD
-        assert "85.5" in ttl and "97.0" in ttl       # hasGaugeTemperatureC
-        assert "320.0" in ttl                        # hasGaugePressureBar
+        assert "1500.0" in ttl and "2400.0" in ttl  # hasGaugeDepthMD
+        assert "85.5" in ttl and "97.0" in ttl  # hasGaugeTemperatureC
+        assert "320.0" in ttl  # hasGaugePressureBar
 
 
 # =============================================================================
 # Registro no schema (_define_schema)
 # =============================================================================
 
+
 class TestRegistroSchema:
     def test_classes_eventos_registradas_no_schema(self, model):
         for cls in (
-            SlopeVelocityEvent, GasLiftValveEvent, GLVBellowRuptureEvent,
-            ValveChatterEvent, FracScreenoutEvent, FracProppantDistributionEvent,
-            FracHeightGrowthEvent, PerforationEffectivenessEvent,
-            CementBondEvaluationEvent, ReCementingAssessmentEvent,
-            CrossflowZonalEvent, CementChannelingEvent,
+            SlopeVelocityEvent,
+            GasLiftValveEvent,
+            GLVBellowRuptureEvent,
+            ValveChatterEvent,
+            FracScreenoutEvent,
+            FracProppantDistributionEvent,
+            FracHeightGrowthEvent,
+            PerforationEffectivenessEvent,
+            CementBondEvaluationEvent,
+            ReCementingAssessmentEvent,
+            CrossflowZonalEvent,
+            CementChannelingEvent,
         ):
             event = cls(name=f"inst-{cls.__name__}")
             model.add(event)

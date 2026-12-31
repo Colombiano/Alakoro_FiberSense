@@ -62,8 +62,7 @@ def _tabela_para_dict(obj: Any) -> Any:
     return {str(chave): _tabela_para_dict(obj[chave]) for chave in chaves}
 
 
-def carrega_calibracao_lua(caminho: Optional[str] = None,
-                           lua: Optional[str] = None) -> Dict[str, Any]:
+def carrega_calibracao_lua(caminho: Optional[str] = None, lua: Optional[str] = None) -> Dict[str, Any]:
     """Carrega uma calibração de poço a partir de um script Lua.
 
     Parameters

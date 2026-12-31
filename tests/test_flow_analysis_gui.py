@@ -18,7 +18,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 
-from alakoro.gui.flow_analysis import JanelaAnaliseFluxo
+from alakoro.gui.flow_analysis import JanelaAnaliseFluxo  # noqa: E402
 
 FS_HZ = 200.0
 N_T, N_Z = 400, 16
@@ -41,10 +41,8 @@ def _dados_sinteticos():
 
 def _resultados():
     return [
-        {"tipo": "slope_velocity", "profundidade_m": 1450.0,
-         "velocidade_ms": 20.0, "discriminacao": "hydraulic"},
-        {"tipo": "joule_thomson", "profundidade_m": 1200.0,
-         "velocidade_ms": None, "discriminacao": "thermal"},
+        {"tipo": "slope_velocity", "profundidade_m": 1450.0, "velocidade_ms": 20.0, "discriminacao": "hydraulic"},
+        {"tipo": "joule_thomson", "profundidade_m": 1200.0, "velocidade_ms": None, "discriminacao": "thermal"},
         {"type": "warm_back", "depth_m": 1500.0, "discrimination": "inconclusive"},
     ]
 

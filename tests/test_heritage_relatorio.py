@@ -30,7 +30,9 @@ class TestSvg:
     def test_estrutura_e_conteudo(self, cena):
         imagem, rota = cena
         svg = gera_svg_relatorio(
-            imagem, rota, gsd_m_px=0.01,
+            imagem,
+            rota,
+            gsd_m_px=0.01,
             parametros={"passo_m": "0.01"},
             metricas=metricas_para_legenda(comprimento_m=1.0),
         )
@@ -43,22 +45,16 @@ class TestSvg:
 
     def test_imagem_embutida_decodeia_para_o_raster(self, cena):
         imagem, rota = cena
-        svg = gera_svg_relatorio(
-            imagem, rota, 0.01, {}, metricas_para_legenda(comprimento_m=1.0)
-        )
+        svg = gera_svg_relatorio(imagem, rota, 0.01, {}, metricas_para_legenda(comprimento_m=1.0))
         payload = svg.split("base64,")[1].split("'")[0]
-        decodificada = np.asarray(
-            Image.open(io.BytesIO(base64.b64decode(payload)))
-        )
+        decodificada = np.asarray(Image.open(io.BytesIO(base64.b64decode(payload))))
         esperado = np.round(np.clip(imagem, 0, 1) * 255).astype(np.uint8)
         assert decodificada.shape == (80, 120, 3)
         assert np.max(np.abs(decodificada[..., 0].astype(int) - esperado)) <= 1
 
     def test_coordenadas_da_rota_convertem_metros_para_pixels(self, cena):
         imagem, rota = cena
-        svg = gera_svg_relatorio(
-            imagem, rota, 0.01, {}, metricas_para_legenda(comprimento_m=1.0)
-        )
+        svg = gera_svg_relatorio(imagem, rota, 0.01, {}, metricas_para_legenda(comprimento_m=1.0))
         pontos = svg.split("<polyline points='")[1].split("'")[0].split()
         # primeiro vértice (0, 0) m → px (0, H); último (0.6, 0.4) → (60, 80-40)
         x0, y0 = pontos[0].split(",")
@@ -69,8 +65,10 @@ class TestSvg:
     def test_escape_xml_na_legenda(self, cena):
         imagem, rota = cena
         svg = gera_svg_relatorio(
-            imagem, None, 0.01,
-            {"observação & <nota>": "\"aspas\""},
+            imagem,
+            None,
+            0.01,
+            {"observação & <nota>": '"aspas"'},
             metricas_para_legenda(comprimento_m=1.0),
         )
         assert "<nota>" not in svg
@@ -81,41 +79,34 @@ class TestSvg:
     def test_grava_arquivo_quando_caminho_informado(self, cena, tmp_path):
         imagem, rota = cena
         saida = tmp_path / "relatorio.svg"
-        svg = gera_svg_relatorio(
-            imagem, rota, 0.01, {}, metricas_para_legenda(comprimento_m=1.0), saida
-        )
+        svg = gera_svg_relatorio(imagem, rota, 0.01, {}, metricas_para_legenda(comprimento_m=1.0), saida)
         assert saida.is_file()
         assert saida.read_text(encoding="utf-8") == svg
 
     def test_sem_rota_omite_polyline(self, cena):
         imagem, _ = cena
-        svg = gera_svg_relatorio(
-            imagem, None, 0.01, {}, metricas_para_legenda(comprimento_m=2.5)
-        )
+        svg = gera_svg_relatorio(imagem, None, 0.01, {}, metricas_para_legenda(comprimento_m=2.5))
         assert "polyline" not in svg
         assert "2.50 m" in svg
 
     def test_nan_na_imagem_vira_zero_sem_erro(self):
         imagem = np.full((30, 40), 0.5)
         imagem[5, 5] = np.nan
-        svg = gera_svg_relatorio(
-            imagem, None, 0.02, {}, metricas_para_legenda(comprimento_m=1.0)
-        )
+        svg = gera_svg_relatorio(imagem, None, 0.02, {}, metricas_para_legenda(comprimento_m=1.0))
         assert svg.startswith("<svg")
 
     def test_validacoes(self, cena):
         imagem, rota = cena
         with pytest.raises(ValueError, match="raster 2D"):
-            gera_svg_relatorio(
-                np.zeros((0, 4)), rota, 0.01, {}, {}
-            )
+            gera_svg_relatorio(np.zeros((0, 4)), rota, 0.01, {}, {})
         with pytest.raises(ValueError, match="gsd"):
+            gera_svg_relatorio(imagem, rota, 0.0, {}, metricas_para_legenda(comprimento_m=1.0))
+        with pytest.raises(ValueError, match=r"\(N>=2, 2\)"):
             gera_svg_relatorio(
-                imagem, rota, 0.0, {}, metricas_para_legenda(comprimento_m=1.0)
-            )
-        with pytest.raises(ValueError, match="\(N>=2, 2\)"):
-            gera_svg_relatorio(
-                imagem, np.array([[0.0, 0.1]]), 0.01, {},
+                imagem,
+                np.array([[0.0, 0.1]]),
+                0.01,
+                {},
                 metricas_para_legenda(comprimento_m=1.0),
             )
 
@@ -128,8 +119,6 @@ class TestMetricas:
         assert "Criticidade" not in m  # None omite o campo
 
     def test_todos_os_campos(self):
-        m = metricas_para_legenda(
-            comprimento_m=1.0, n_pontos_osp=4, criticidade_max=0.73, n_regioes=2
-        )
+        m = metricas_para_legenda(comprimento_m=1.0, n_pontos_osp=4, criticidade_max=0.73, n_regioes=2)
         assert m["Criticidade máxima / Max criticality"] == "0.73"
         assert m["Regiões prioritárias / Priority regions"] == "2"

@@ -145,8 +145,7 @@ class TestEstruturasMadeira:
         assert (uri, ALAKORO.hasOrientacaoFibra, Literal("tangencial")) in grafo
         assert (uri, ALAKORO.hasUmidadeRelativaPct, Literal(14.5, datatype=XSD.float)) in grafo
         assert (uri, ALAKORO.hasCoefHigroscopicoUeRh, Literal(180.0, datatype=XSD.float)) in grafo
-        assert (uri, ALAKORO.hasDataUltimaInspecao,
-                Literal("2026-04-12T14:30:00", datatype=XSD.dateTime)) in grafo
+        assert (uri, ALAKORO.hasDataUltimaInspecao, Literal("2026-04-12T14:30:00", datatype=XSD.dateTime)) in grafo
         assert (ALAKORO["Igreja-Colonial-01"], ALAKORO.hasElemento, uri) in grafo
         assert (uri, ALAKORO.isElementoOf, ALAKORO["Igreja-Colonial-01"]) in grafo
 

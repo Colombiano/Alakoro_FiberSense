@@ -157,23 +157,15 @@ class TestFiltroEspacialGauge:
             apply_gauge_filter=True,
             gauge_filter_kind=kind,
         )
-        sig_off = SignatureGenerator(well_largo, acq_off, seed=42).generate_warm_back(
-            injection_depths=[1500.0]
-        )
-        sig_on = SignatureGenerator(well_largo, acq_on, seed=42).generate_warm_back(
-            injection_depths=[1500.0]
-        )
+        sig_off = SignatureGenerator(well_largo, acq_off, seed=42).generate_warm_back(injection_depths=[1500.0])
+        sig_on = SignatureGenerator(well_largo, acq_on, seed=42).generate_warm_back(injection_depths=[1500.0])
 
         pico_off = float(np.max(np.abs(sig_off["das"])))
         pico_on = float(np.max(np.abs(sig_on["das"])))
         assert pico_on > 0.85 * pico_off
 
-        limpo_off = _gerar_sem_ruido_das(well_largo, acq_off).generate_warm_back(
-            injection_depths=[1500.0]
-        )["das"]
-        limpo_on = _gerar_sem_ruido_das(well_largo, acq_on).generate_warm_back(
-            injection_depths=[1500.0]
-        )["das"]
+        limpo_off = _gerar_sem_ruido_das(well_largo, acq_off).generate_warm_back(injection_depths=[1500.0])["das"]
+        limpo_on = _gerar_sem_ruido_das(well_largo, acq_on).generate_warm_back(injection_depths=[1500.0])["das"]
         assert np.max(np.abs(limpo_on)) > 0.99 * np.max(np.abs(limpo_off))
 
     @pytest.mark.parametrize("kind", ["boxcar", "gaussian"])
@@ -190,7 +182,7 @@ class TestFiltroEspacialGauge:
             channel_depths=[100.0], channel_widths=[4.0]
         )["das"]
 
-        potencia_sinal = float(np.mean(das_limpo_filtrado ** 2))
+        potencia_sinal = float(np.mean(das_limpo_filtrado**2))
         variancia_esperada = potencia_sinal / (10.0 ** (SignatureGenerator.SNR_DAS / 10.0))
 
         # Canais 0..49 estão longe do canal de cimento (100 m): DAS limpo é zero.
@@ -250,9 +242,9 @@ class TestRetrocompatibilidadeLegada:
             valve_depth=100.0, chatter_frequency_hz=0.3
         )["das"]
         rng = np.random.default_rng(42)
-        pot_dts = float(np.mean(dts_limpo ** 2))
+        pot_dts = float(np.mean(dts_limpo**2))
         _ = rng.normal(0.0, np.sqrt(pot_dts / (10.0 ** (SignatureGenerator.SNR_DTS / 10.0))), dts_limpo.shape)
-        pot_das = float(np.mean(das_limpo ** 2))
+        pot_das = float(np.mean(das_limpo**2))
         ruido_das = rng.normal(
             0.0,
             np.sqrt(pot_das / (10.0 ** (SignatureGenerator.SNR_DAS / 10.0))),
@@ -344,9 +336,7 @@ class TestValidadorGaugeResolution:
             gauge_filter_kind=kind,
         )
         well_largo = WellGeometry(depth_top=1000.0, depth_bottom=2000.0, n_channels=1001)
-        sig_largo = SignatureGenerator(well_largo, acq, seed=42).generate_warm_back(
-            injection_depths=[1500.0]
-        )
+        sig_largo = SignatureGenerator(well_largo, acq, seed=42).generate_warm_back(injection_depths=[1500.0])
         res_largo = SignatureValidator(well_largo, acq).validate_signature(sig_largo)
         assert res_largo["failed"] == 0, [t["message"] for t in res_largo["tests"] if not t["passed"]]
         assert res_largo["passed"] == res_largo["total"] == 8
@@ -354,9 +344,7 @@ class TestValidadorGaugeResolution:
         assert len(checks_largo) == 2
         assert all(t["passed"] for t in checks_largo)
 
-        sig = SignatureGenerator(well, acq, seed=42).generate_valve_chatter(
-            valve_depth=100.0, chatter_frequency_hz=0.3
-        )
+        sig = SignatureGenerator(well, acq, seed=42).generate_valve_chatter(valve_depth=100.0, chatter_frequency_hz=0.3)
         res = SignatureValidator(well, acq).validate_signature(sig)
         checks_gauge = [t for t in res["tests"] if "gauge/" in t["message"]]
         assert len(checks_gauge) == 2
@@ -400,9 +388,7 @@ class TestValidadorGaugeResolution:
 
     def test_gauge_sub_amostral_aprova_com_nota(self, well):
         acq = AcquisitionConfig(gauge_length_m=0.5, apply_gauge_filter=True)
-        sig = SignatureGenerator(well, acq, seed=42).generate_valve_chatter(
-            valve_depth=100.0, chatter_frequency_hz=0.3
-        )
+        sig = SignatureGenerator(well, acq, seed=42).generate_valve_chatter(valve_depth=100.0, chatter_frequency_hz=0.3)
         checks = SignatureValidator(well, acq)._check_gauge_resolution(sig)
         assert len(checks) == 2
         assert all(c["passed"] for c in checks)
@@ -411,9 +397,7 @@ class TestValidadorGaugeResolution:
     @pytest.mark.parametrize("gauge_invalido", [0.0, -3.0, np.nan, np.inf])
     def test_parametros_invalidos_no_validador_reprovam_check_1(self, well, gauge_invalido):
         acq = AcquisitionConfig(gauge_length_m=10.0)
-        sig = SignatureGenerator(well, acq, seed=42).generate_valve_chatter(
-            valve_depth=100.0, chatter_frequency_hz=0.3
-        )
+        sig = SignatureGenerator(well, acq, seed=42).generate_valve_chatter(valve_depth=100.0, chatter_frequency_hz=0.3)
         sig["parameters"]["gauge_length_m"] = gauge_invalido
         res = SignatureValidator(well, acq).validate_signature(sig, check_gauge_resolution=True)
         falhas = [t for t in res["tests"] if "gauge/parâmetros" in t["message"] and not t["passed"]]
@@ -463,8 +447,6 @@ class TestValidacaoParametrosGauge:
 
     def test_filtro_desativado_ignora_gauge_length_invalido(self, well):
         acq = AcquisitionConfig(gauge_length_m=-1.0, apply_gauge_filter=False)
-        sig = SignatureGenerator(well, acq, seed=42).generate_valve_chatter(
-            valve_depth=100.0, chatter_frequency_hz=0.3
-        )
+        sig = SignatureGenerator(well, acq, seed=42).generate_valve_chatter(valve_depth=100.0, chatter_frequency_hz=0.3)
         assert np.all(np.isfinite(sig["das"]))
         assert "gauge_filter_applied" not in sig["parameters"]

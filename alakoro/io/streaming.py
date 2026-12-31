@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-import dascore as dc
 import numpy as np
 
 from .alakoro_spool import AlakoroSpool
@@ -24,10 +23,9 @@ class DirectoryWatcher:
     Monitora um diretório por novos arquivos e dispara callbacks.
     """
 
-    def __init__(self, path: str | Path,
-                 callback: Callable[[Path], None],
-                 interval_s: float = 5.0,
-                 pattern: str = "*.h5"):
+    def __init__(
+        self, path: str | Path, callback: Callable[[Path], None], interval_s: float = 5.0, pattern: str = "*.h5"
+    ):
         self.path = Path(path)
         self.callback = callback
         self.interval_s = interval_s
@@ -83,17 +81,17 @@ class StreamingSpool:
 
     def watch(self, interval_s: float = 5.0, pattern: str = "*.h5"):
         """Inicia watcher em segundo plano (não bloqueante)."""
+
         def on_new(path: Path):
             new_spool = AlakoroSpool.from_directory(path.parent, modality=self.modality)
             self.spool = self.spool.update(list(new_spool))
 
-        self._watcher = DirectoryWatcher(
-            self.base_path, on_new, interval_s=interval_s, pattern=pattern
-        )
+        self._watcher = DirectoryWatcher(self.base_path, on_new, interval_s=interval_s, pattern=pattern)
         return self._watcher
 
 
 # ─── Integrações Kafka/MQTT ───
+
 
 class KafkaStreamDriver:
     """
@@ -128,8 +126,7 @@ class KafkaStreamDriver:
             from kafka import KafkaConsumer, KafkaProducer
         except ImportError as exc:
             raise ImportError(
-                "Kafka streaming requires kafka-python. "
-                "Install it with: pip install kafka-python"
+                "Kafka streaming requires kafka-python. " "Install it with: pip install kafka-python"
             ) from exc
         return KafkaConsumer, KafkaProducer
 

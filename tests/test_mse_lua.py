@@ -97,11 +97,13 @@ class TestAplicaCenario:
             aplica_cenario(gerador, cenario)
 
     def test_aplica_difusao_termica(self):
-        cenario = carrega_cenario_lua(lua="""
+        cenario = carrega_cenario_lua(
+            lua="""
             return {
               gerador = { tipo = "difusao_termica_parede", alpha = 5e-7, amplitude_superficial_k = 25.0 },
             }
-        """)
+        """
+        )
         gerador = GeradorAssinaturasMSE(
             constroi_geometria({"comprimento_fibra_m": 50.0}),
             constroi_aquisicao({"n_posicoes": 100, "duracao_s": 3600.0}),

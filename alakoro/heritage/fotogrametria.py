@@ -48,8 +48,7 @@ _MENSAGEM_DOCKER = (
     "ortofoto em outro software e informe a imagem + GSD diretamente."
 )
 _MENSAGEM_COLMAP = (
-    "COLMAP não encontrado no PATH. Instale-o com: "
-    "https://colmap.github.io/install.html (ou apt install colmap)."
+    "COLMAP não encontrado no PATH. Instale-o com: " "https://colmap.github.io/install.html (ou apt install colmap)."
 )
 _MENSAGEM_OPENMVS = (
     "OpenMVS não encontrado no PATH. Instale-o com: "
@@ -136,9 +135,7 @@ def detecta_cuda_no_binario(executavel: str) -> bool:
     """
     caminho = shutil.which(executavel) or executavel
     try:
-        proc = subprocess.run(
-            ["ldd", caminho], capture_output=True, text=True, timeout=30
-        )
+        proc = subprocess.run(["ldd", caminho], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return False
     saida = proc.stdout or ""
@@ -182,9 +179,13 @@ def comandos_odm(cfg: ConfigFotogrametria) -> List[List[str]]:
     Saída esperada em ``<dir_saida>/odm_orthophoto/odm_orthophoto.tif``.
     """
     cmd: List[str] = [
-        "docker", "run", "--rm",
-        "-v", f"{cfg.dir_fotos.resolve()}:/datasets/fotos:ro",
-        "-v", f"{cfg.dir_saida.resolve()}:/datasets/saida",
+        "docker",
+        "run",
+        "--rm",
+        "-v",
+        f"{cfg.dir_fotos.resolve()}:/datasets/fotos:ro",
+        "-v",
+        f"{cfg.dir_saida.resolve()}:/datasets/saida",
     ]
     if cfg.usar_gpu:
         cmd += ["--gpus", "all"]
@@ -238,57 +239,93 @@ def comandos_colmap(cfg: ConfigFotogrametria) -> List[List[str]]:
     binario, cuda = escolhe_binario_colmap(cfg)
     gpu = "1" if (cfg.usar_gpu and cuda) else "0"
     cmds = [
-        [binario, "feature_extractor",
-         "--database_path", str(esparsa / "database.db"),
-         "--image_path", str(fotos),
-         "--SiftExtraction.use_gpu", gpu],
-        [binario, "exhaustive_matcher",
-         "--database_path", str(esparsa / "database.db"),
-         "--SiftMatching.use_gpu", gpu],
-        [binario, "mapper",
-         "--database_path", str(esparsa / "database.db"),
-         "--image_path", str(fotos),
-         "--output_path", str(esparsa / "sparse"),
-         # Quirk validado em execução real (2026-12-29): com múltiplos
-         # modelos, o mapper grava sparse/0..N e o PRIMEIRO pode ser
-         # degenerado (poucas imagens, 0 pontos) — o undistort consome
-         # sparse/0 e o InterfaceCOLMAP segue adiante com nuvem vazia
-         # (bad_alloc). Modelo único: reinicializações descartam o modelo
-         # ruim e o último (bem-sucedido) permanece em sparse/0.
-         "--Mapper.multiple_models", "0"],
-        [binario, "image_undistorter",
-         "--image_path", str(fotos),
-         "--input_path", str(esparsa / "sparse" / "0"),
-         "--output_path", str(densa),
-         "--output_type", "COLMAP", "--max_image_size", "2000"],
-        ["InterfaceCOLMAP",
-         "--working-folder", str(densa),
-         "--input-file", str(densa),
-         "--output-file", str(densa / "scene.mvs"),
-         "--image-folder", str(densa / "images")],
+        [
+            binario,
+            "feature_extractor",
+            "--database_path",
+            str(esparsa / "database.db"),
+            "--image_path",
+            str(fotos),
+            "--SiftExtraction.use_gpu",
+            gpu,
+        ],
+        [binario, "exhaustive_matcher", "--database_path", str(esparsa / "database.db"), "--SiftMatching.use_gpu", gpu],
+        [
+            binario,
+            "mapper",
+            "--database_path",
+            str(esparsa / "database.db"),
+            "--image_path",
+            str(fotos),
+            "--output_path",
+            str(esparsa / "sparse"),
+            # Quirk validado em execução real (2026-12-29): com múltiplos
+            # modelos, o mapper grava sparse/0..N e o PRIMEIRO pode ser
+            # degenerado (poucas imagens, 0 pontos) — o undistort consome
+            # sparse/0 e o InterfaceCOLMAP segue adiante com nuvem vazia
+            # (bad_alloc). Modelo único: reinicializações descartam o modelo
+            # ruim e o último (bem-sucedido) permanece em sparse/0.
+            "--Mapper.multiple_models",
+            "0",
+        ],
+        [
+            binario,
+            "image_undistorter",
+            "--image_path",
+            str(fotos),
+            "--input_path",
+            str(esparsa / "sparse" / "0"),
+            "--output_path",
+            str(densa),
+            "--output_type",
+            "COLMAP",
+            "--max_image_size",
+            "2000",
+        ],
+        [
+            "InterfaceCOLMAP",
+            "--working-folder",
+            str(densa),
+            "--input-file",
+            str(densa),
+            "--output-file",
+            str(densa / "scene.mvs"),
+            "--image-folder",
+            str(densa / "images"),
+        ],
         ["DensifyPointCloud", "--working-folder", str(densa), str(densa / "scene.mvs")],
         # Quirks v2.4.0: sem --archive-type o projeto .mvs não é gravado, e o
         # -p é obrigatório com --archive-type (o default deixa de se aplicar).
-        ["ReconstructMesh", "--working-folder", str(densa),
-         str(densa / "scene_dense.mvs"),
-         "-p", str(densa / "scene_dense.ply"),
-         "--archive-type", "2"],
+        [
+            "ReconstructMesh",
+            "--working-folder",
+            str(densa),
+            str(densa / "scene_dense.mvs"),
+            "-p",
+            str(densa / "scene_dense.ply"),
+            "--archive-type",
+            "2",
+        ],
     ]
     if cfg.texturizar:
         # Seam leveling (global/local) colapsa em cenas planares → textura
         # preta; desligado por padrão no pipeline (validação A/B real).
         cmds.append(
-            ["TextureMesh", "--working-folder", str(densa),
-             str(densa / "scene_dense_mesh.mvs"),
-             "--global-seam-leveling", "0",
-             "--local-seam-leveling", "0"]
+            [
+                "TextureMesh",
+                "--working-folder",
+                str(densa),
+                str(densa / "scene_dense_mesh.mvs"),
+                "--global-seam-leveling",
+                "0",
+                "--local-seam-leveling",
+                "0",
+            ]
         )
     return cmds
 
 
-def valida_fotos(
-    dir_fotos: str | Path, sistema_referencia: Optional[str] = None
-) -> List[Path]:
+def valida_fotos(dir_fotos: str | Path, sistema_referencia: Optional[str] = None) -> List[Path]:
     """Valida o diretório de fotos para a fotogrametria.
 
     Verifica a existência do diretório e a presença de pelo menos 3 imagens
@@ -317,10 +354,7 @@ def valida_fotos(
     pasta = Path(dir_fotos)
     if not pasta.is_dir():
         raise ValueError(f"diretório de fotos não encontrado: {pasta}")
-    fotos = sorted(
-        p for p in pasta.iterdir()
-        if p.is_file() and p.suffix.lower() in _EXTENSOES_FOTOS
-    )
+    fotos = sorted(p for p in pasta.iterdir() if p.is_file() and p.suffix.lower() in _EXTENSOES_FOTOS)
     if len(fotos) < _MINIMO_FOTOS:
         dica_gcp = ""
         if sistema_referencia:
@@ -653,9 +687,7 @@ def gerar_reconstrucao_colmap(cfg: ConfigFotogrametria, executar: bool = True) -
                 f"reconstrução densa concluída, mas a nuvem não foi encontrada em "
                 f"{nuvem} — verifique o log do DensifyPointCloud acima."
             )
-        if cfg.texturizar and not (
-            cfg.dir_saida / "mvs" / "scene_dense_mesh_texture.ply"
-        ).is_file():
+        if cfg.texturizar and not (cfg.dir_saida / "mvs" / "scene_dense_mesh_texture.ply").is_file():
             # Nosso comando do ReconstructMesh força o save do projeto via
             # --archive-type 2; este aviso cobre builds/versões diferentes do
             # OpenMVS em que o save falhe — a nuvem densa já está entregue.

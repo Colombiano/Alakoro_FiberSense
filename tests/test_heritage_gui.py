@@ -13,12 +13,12 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import json
-from pathlib import Path
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
 
-import numpy as np
-import pytest
-from PIL import Image
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+from PIL import Image  # noqa: E402
 
 try:
     from PySide6.QtWidgets import QMessageBox
@@ -194,9 +194,7 @@ def test_gerar_cenario_lua(janela, ortofoto_caminho, tmp_path, qtbot, monkeypatc
     assert len(cenario["geometria"]["trechos"]) >= 1
 
 
-def test_termica_habilita_overlay_e_criticidade(
-    janela, ortofoto_caminho, termal_caminho, qtbot
-):
+def test_termica_habilita_overlay_e_criticidade(janela, ortofoto_caminho, termal_caminho, qtbot):
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     _detectar(janela, qtbot)
     assert not janela._check_termal.isEnabled()
@@ -284,22 +282,14 @@ def _fakes_malha(monkeypatch, tmp_path, resolucoes, cfgs):
             "gsd_m_px": float(resolucao_m_px),
             "crs": None,
             "metodo": "colmap-malha",
-            "transformacao": {
-                "umin": 0.0, "vmin": 0.0, "resolucao_m_px": float(resolucao_m_px)
-            },
+            "transformacao": {"umin": 0.0, "vmin": 0.0, "resolucao_m_px": float(resolucao_m_px)},
         }
 
-    monkeypatch.setattr(
-        "alakoro.gui.heritage_planning.gerar_reconstrucao_colmap", _fake_reconstrucao
-    )
-    monkeypatch.setattr(
-        "alakoro.gui.heritage_planning.gera_ortofoto_da_malha", _fake_malha
-    )
+    monkeypatch.setattr("alakoro.gui.heritage_planning.gerar_reconstrucao_colmap", _fake_reconstrucao)
+    monkeypatch.setattr("alakoro.gui.heritage_planning.gera_ortofoto_da_malha", _fake_malha)
 
 
-def test_gerar_ortofoto_malha_carrega_na_janela(
-    janela, fotos_dir, tmp_path, qtbot, monkeypatch
-):
+def test_gerar_ortofoto_malha_carrega_na_janela(janela, fotos_dir, tmp_path, qtbot, monkeypatch):
     """Método malha: reconstrução texturizada → PNG projetado entra no canvas."""
     resolucoes, cfgs = [], []
     _fakes_malha(monkeypatch, tmp_path, resolucoes, cfgs)
@@ -307,9 +297,7 @@ def test_gerar_ortofoto_malha_carrega_na_janela(
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: avisos.append(a))
 
     fracoes = []
-    janela.geracao_ortofoto_progresso.connect(
-        lambda fracao, msg: fracoes.append(fracao)
-    )
+    janela.geracao_ortofoto_progresso.connect(lambda fracao, msg: fracoes.append(fracao))
     with qtbot.waitSignal(janela.geracao_ortofoto_concluida, timeout=15000):
         thread = janela._gerar_ortofoto_das_fotos(
             str(fotos_dir),
@@ -331,36 +319,29 @@ def test_gerar_ortofoto_malha_carrega_na_janela(
     assert avisos  # QMessageBox.information com método/fotos/GSD
 
 
-def test_gerar_ortofoto_malha_gsd_zero_usa_default(
-    janela, fotos_dir, tmp_path, qtbot, monkeypatch
-):
+def test_gerar_ortofoto_malha_gsd_zero_usa_default(janela, fotos_dir, tmp_path, qtbot, monkeypatch):
     """GSD 0 (automático) no método malha → resolução default 0,02 m/px."""
     resolucoes, cfgs = [], []
     _fakes_malha(monkeypatch, tmp_path, resolucoes, cfgs)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
 
     with qtbot.waitSignal(janela.geracao_ortofoto_concluida, timeout=15000):
-        janela._gerar_ortofoto_das_fotos(
-            str(fotos_dir), {"metodo": "malha", "dir_saida": str(tmp_path / "saida")}
-        )
+        janela._gerar_ortofoto_das_fotos(str(fotos_dir), {"metodo": "malha", "dir_saida": str(tmp_path / "saida")})
     assert resolucoes == [pytest.approx(0.02)]
     assert janela._gsd == pytest.approx(0.02)
 
 
-def test_gerar_ortofoto_malha_erro_mostra_warning_pt(
-    janela, fotos_dir, tmp_path, qtbot, monkeypatch
-):
+def test_gerar_ortofoto_malha_erro_mostra_warning_pt(janela, fotos_dir, tmp_path, qtbot, monkeypatch):
     """Executáveis externos ausentes (mockados) → aviso PT orientando instalação."""
     from alakoro.heritage import fotogrametria
 
     monkeypatch.setattr(
-        fotogrametria, "dependencias_disponiveis",
+        fotogrametria,
+        "dependencias_disponiveis",
         lambda: {"docker": False, "colmap": False, "openmvs": False},
     )
     avisos = []
-    monkeypatch.setattr(
-        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
 
     janela._gerar_ortofoto_das_fotos(
         str(fotos_dir),
@@ -374,9 +355,7 @@ def test_gerar_ortofoto_malha_erro_mostra_warning_pt(
 # ─── Painel Modal/OSP (Fase 1b) ──────────────────────────────────────────────
 
 
-_PONTOS_MODAIS_FAKE = np.array(
-    [[0.4, 0.3], [0.8, 0.6], [1.2, 0.9], [0.6, 1.0]]
-)
+_PONTOS_MODAIS_FAKE = np.array([[0.4, 0.3], [0.8, 0.6], [1.2, 0.9], [0.6, 1.0]])
 
 
 def _fake_analise_modal(pontos=None):
@@ -403,9 +382,7 @@ def test_modal_calcula_e_exibe_pontos(janela, ortofoto_caminho, qtbot, monkeypat
     """'Calcular' roda a análise em worker e exibe pontos no overlay 2D."""
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     fake = _fake_analise_modal()
-    monkeypatch.setattr(
-        "alakoro.gui.heritage_planning.analise_modal_fachada", fake
-    )
+    monkeypatch.setattr("alakoro.gui.heritage_planning.analise_modal_fachada", fake)
 
     with qtbot.waitSignal(janela.modal_concluido, timeout=15000):
         assert janela._ao_clicar_calcular_modal() is not None
@@ -426,9 +403,7 @@ def test_modal_calcula_e_exibe_pontos(janela, ortofoto_caminho, qtbot, monkeypat
     assert "12.60" in janela._rotulo_modal.text()
 
 
-def test_modal_aplicar_recombina_criticidade_e_replaneja(
-    janela, ortofoto_caminho, qtbot, monkeypatch
-):
+def test_modal_aplicar_recombina_criticidade_e_replaneja(janela, ortofoto_caminho, qtbot, monkeypatch):
     """'Aplicar' vira máscara de regiões, recombina a criticidade e replaneja."""
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     _detectar(janela, qtbot)
@@ -471,9 +446,7 @@ def test_modal_dimensoes_com_e_sem_cena(janela, ortofoto_caminho):
     assert altura == pytest.approx(120 * GSD)
 
 
-def test_modal_contorno_da_nuvem_e_criterio_curvatura(
-    janela, ortofoto_caminho, qtbot, monkeypatch
-):
+def test_modal_contorno_da_nuvem_e_criterio_curvatura(janela, ortofoto_caminho, qtbot, monkeypatch):
     """Checkbox 'contorno da nuvem' passa a máscara de domínio; critério vai na chamada."""
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     # nuvem simulada: máscara 'valida' com uma abertura
@@ -485,9 +458,7 @@ def test_modal_contorno_da_nuvem_e_criterio_curvatura(
         "transformacao": {"umin": 0.0, "vmin": 0.0, "resolucao_m_px": GSD},
     }
     fake = _fake_analise_modal()
-    monkeypatch.setattr(
-        "alakoro.gui.heritage_planning.analise_modal_fachada", fake
-    )
+    monkeypatch.setattr("alakoro.gui.heritage_planning.analise_modal_fachada", fake)
     janela._check_modal_contorno.setChecked(True)
     janela._combo_modal_criterio.setCurrentText("curvatura")
 
@@ -503,16 +474,12 @@ def test_modal_contorno_da_nuvem_e_criterio_curvatura(
     # sem nuvem e com o check marcado → aviso e nada roda
     janela._imagem_nuvem = None
     avisos = []
-    monkeypatch.setattr(
-        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
     assert janela._ao_clicar_calcular_modal() is None
     assert any("nuvem" in a for a in avisos)
 
 
-def test_modal_erro_analise_mostra_warning_pt(
-    janela, ortofoto_caminho, qtbot, monkeypatch
-):
+def test_modal_erro_analise_mostra_warning_pt(janela, ortofoto_caminho, qtbot, monkeypatch):
     """Falha da análise modal → QMessageBox.warning PT e botão reabilitado."""
 
     def _falha(**kwargs):
@@ -520,9 +487,7 @@ def test_modal_erro_analise_mostra_warning_pt(
 
     monkeypatch.setattr("alakoro.gui.heritage_planning.analise_modal_fachada", _falha)
     avisos = []
-    monkeypatch.setattr(
-        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
 
     janela._ao_clicar_calcular_modal()
@@ -535,9 +500,7 @@ def test_modal_erro_analise_mostra_warning_pt(
 def test_modal_aplicar_sem_pontos_nem_deteccao_avisa(janela, ortofoto_caminho, monkeypatch):
     """'Aplicar' sem pontos calculados (e sem detecção) → avisos PT orientados."""
     avisos = []
-    monkeypatch.setattr(
-        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     janela._ao_aplicar_regioes_modal()  # sem pontos
     assert any("Calcule os pontos ótimos" in a for a in avisos)
@@ -583,17 +546,13 @@ def test_exportar_geopackage_da_rota(janela, ortofoto_caminho, tmp_path, qtbot):
     assert "GeoPackage" in janela.statusBar().currentMessage()
 
 
-def test_exportar_georreferenciado_sem_gdal_avisa_pt(
-    janela, ortofoto_caminho, monkeypatch
-):
+def test_exportar_georreferenciado_sem_gdal_avisa_pt(janela, ortofoto_caminho, monkeypatch):
     """GDAL ausente (mock) → diálogo de exportação avisa PT orientando instalar."""
     import alakoro.gui.heritage_planning as gui_hp
 
     monkeypatch.setattr(gui_hp, "HAS_GDAL", False)
     avisos = []
-    monkeypatch.setattr(
-        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     janela._exportar_georreferenciado()
     assert avisos and "GDAL" in avisos[0]
@@ -615,9 +574,7 @@ def _desenhar_regiao(janela):
     janela._concluir_desenho_regiao()
 
 
-def test_regiao_desenhada_recombina_criticidade_e_replaneja(
-    janela, ortofoto_caminho, qtbot
-):
+def test_regiao_desenhada_recombina_criticidade_e_replaneja(janela, ortofoto_caminho, qtbot):
     """Polígono desenhado vira máscara ponderada, recombina e replaneja."""
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     _detectar(janela, qtbot)
@@ -640,11 +597,8 @@ def test_regiao_desenhada_recombina_criticidade_e_replaneja(
     assert "Regiões / Regions: 1" in janela._rotulo_regioes.text()
 
 
-def test_regioes_osp_e_desenhadas_coexistem(
-    janela, ortofoto_caminho, qtbot, monkeypatch
-):
+def test_regioes_osp_e_desenhadas_coexistem(janela, ortofoto_caminho, qtbot, monkeypatch):
     """Máscara final = OSP modal + regiões desenhadas (clip da soma)."""
-    from alakoro.heritage.modal import mascara_regioes_prioritarias
 
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
     _detectar(janela, qtbot)
@@ -668,9 +622,7 @@ def test_regioes_osp_e_desenhadas_coexistem(
     assert combinada.max() <= 1.0
 
 
-def test_salvar_e_carregar_mascara_png(
-    janela, ortofoto_caminho, tmp_path, monkeypatch
-):
+def test_salvar_e_carregar_mascara_png(janela, ortofoto_caminho, tmp_path, monkeypatch):
     """Persistência: salvar a máscara (PNG), limpar e carregar de volta."""
     from PySide6.QtWidgets import QFileDialog
 
@@ -680,7 +632,8 @@ def test_salvar_e_carregar_mascara_png(
 
     png = tmp_path / "regioes.png"
     monkeypatch.setattr(
-        QFileDialog, "getSaveFileName",
+        QFileDialog,
+        "getSaveFileName",
         staticmethod(lambda *a, **k: (str(png), "PNG (*.png)")),
     )
     janela._salvar_mascara_regioes()
@@ -690,24 +643,22 @@ def test_salvar_e_carregar_mascara_png(
     assert janela._mascara_regioes_desenhadas is None
 
     monkeypatch.setattr(
-        QFileDialog, "getOpenFileName",
+        QFileDialog,
+        "getOpenFileName",
         staticmethod(lambda *a, **k: (str(png), "PNG (*.png)")),
     )
     janela._carregar_mascara_regioes()
     assert janela._mascara_regioes_desenhadas is not None
-    assert np.max(np.abs(janela._mascara_regioes_desenhadas - mascara_antes)) <= (
-        1.0 / 255.0 + 1e-12
-    )
+    assert np.max(np.abs(janela._mascara_regioes_desenhadas - mascara_antes)) <= (1.0 / 255.0 + 1e-12)
 
 
-def test_pintar_material_entra_na_geometria_mse(
-    janela, ortofoto_caminho, tmp_path, qtbot, monkeypatch
-):
+def test_pintar_material_entra_na_geometria_mse(janela, ortofoto_caminho, tmp_path, qtbot, monkeypatch):
     """Paint brush pinta a rota; o cenário Lua recebe o mapa de materiais."""
     import alakoro.gui.heritage_planning as gui_hp
     from alakoro.heritage.mse_integracao import rota_para_geometria as real
 
     capturado = {}
+
     def _espia(*args, **kwargs):
         capturado.update(kwargs)
         return real(*args, **kwargs)
@@ -736,14 +687,10 @@ def test_pintar_material_entra_na_geometria_mse(
     assert "madeira_tropical" in capturado["mapa_material"]
 
 
-def test_classificacao_ml_sugere_com_revisao_e_aceita(
-    janela, ortofoto_caminho, qtbot, monkeypatch
-):
+def test_classificacao_ml_sugere_com_revisao_e_aceita(janela, ortofoto_caminho, qtbot, monkeypatch):
     """ML nunca promove sozinho: sugere com confiança; 'Aceitar' é o que aplica."""
     avisos, infos = [], []
-    monkeypatch.setattr(
-        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: infos.append(a))
     janela._carregar_ortofoto(str(ortofoto_caminho), gsd_m_px=GSD)
 
@@ -810,9 +757,7 @@ def test_exportar_relatorio_svg(janela, ortofoto_caminho, tmp_path, qtbot):
     assert "passo_m / step" in conteudo
 
 
-def test_exportar_relatorio_pdf_nao_vazio(
-    janela, ortofoto_caminho, tmp_path, qtbot
-):
+def test_exportar_relatorio_pdf_nao_vazio(janela, ortofoto_caminho, tmp_path, qtbot):
     """Relatório PDF: header %PDF e conteúdo não trivial."""
     _prepara_rota(janela, ortofoto_caminho, qtbot)
     saida = janela._gerar_relatorio("pdf", str(tmp_path / "relatorio.pdf"))
@@ -831,9 +776,7 @@ def test_ortofoto_grande_usa_tiling(janela, tmp_path, monkeypatch, qtbot):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
     grande = tmp_path / "grande.png"
-    _Img.fromarray(
-        np.random.default_rng(4).integers(0, 256, (LIMITE_DIRETO + 200, 3000), dtype=np.uint8)
-    ).save(grande)
+    _Img.fromarray(np.random.default_rng(4).integers(0, 256, (LIMITE_DIRETO + 200, 3000), dtype=np.uint8)).save(grande)
     info = janela._carregar_ortofoto(str(grande), gsd_m_px=0.01)
     assert info is not None
     assert janela._item_tiled is not None, "imagem grande deveria usar tiling"
@@ -852,8 +795,6 @@ def test_ortofoto_grande_usa_tiling(janela, tmp_path, monkeypatch, qtbot):
 def test_exportar_relatorio_sem_ortofoto_avisa(janela, monkeypatch):
     """Exportar relatório sem cena → aviso PT."""
     avisos = []
-    monkeypatch.setattr(
-        QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-    )
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
     janela._exportar_relatorio()
     assert avisos and "ortofoto" in avisos[0]

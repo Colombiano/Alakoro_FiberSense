@@ -38,9 +38,7 @@ M_VERDADE = np.array([1.0, 0.4, 0.7])
 
 
 def _G():
-    return monta_operador_g(
-        Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, OBS
-    )
+    return monta_operador_g(Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, OBS)
 
 
 def _d():
@@ -49,8 +47,13 @@ def _d():
 
 def _kwargs_inversao():
     return dict(
-        z0_m=Z0_M, n_z=N_Z, dz_m=DZ_M, alpha_m2_s=ALPHA, dt_s=DT_S,
-        n_passos=N_PASSOS, intervalos=list(zip(CENTROS, MEIAS)),
+        z0_m=Z0_M,
+        n_z=N_Z,
+        dz_m=DZ_M,
+        alpha_m2_s=ALPHA,
+        dt_s=DT_S,
+        n_passos=N_PASSOS,
+        intervalos=list(zip(CENTROS, MEIAS)),
         indices_observacao=OBS,
     )
 
@@ -58,8 +61,16 @@ def _kwargs_inversao():
 class TestModeloDireto:
     def test_shape_e_energia_nao_negativa(self):
         T = modelo_direto_1d(
-            Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS,
-            M_VERDADE, OBS,
+            Z0_M,
+            N_Z,
+            DZ_M,
+            ALPHA,
+            DT_S,
+            N_PASSOS,
+            CENTROS,
+            MEIAS,
+            M_VERDADE,
+            OBS,
         )
         assert T.shape == (len(OBS), N_Z)
         assert np.all(np.isfinite(T))
@@ -70,16 +81,22 @@ class TestModeloDireto:
         # Sem força (s=0) e CI nula, o perfil permanece 0 em todos os passos:
         # não há fluxo através das fronteiras (Neumann homogêneo).
         T = modelo_direto_1d(
-            Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS,
-            np.zeros(3), OBS,
+            Z0_M,
+            N_Z,
+            DZ_M,
+            ALPHA,
+            DT_S,
+            N_PASSOS,
+            CENTROS,
+            MEIAS,
+            np.zeros(3),
+            OBS,
         )
         assert T.shape == (len(OBS), N_Z)
         assert np.all(T == 0.0)
 
     def test_pico_temperatura_perto_da_fonte(self):
-        T = modelo_direto_1d(
-            Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, [45.0], [1.0], [1.0], [119]
-        )
+        T = modelo_direto_1d(Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, [45.0], [1.0], [1.0], [119])
         profundidades = Z0_M + np.arange(N_Z) * DZ_M
         idx_fonte = int(np.argmin(np.abs(profundidades - 45.0)))
         idx_pico = int(np.argmax(T[-1]))
@@ -97,9 +114,7 @@ class TestMontaOperadorEAplica:
         # linearidade: G·(m1 + m2) = G·m1 + G·m2
         assert np.allclose(aplica_operador_g(G, m1 + m2), d1 + d2)
         # a coluna j é a resposta à fonte unitária j (igual ao forward model)
-        T_unit = modelo_direto_1d(
-            Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, m1, OBS
-        )
+        T_unit = modelo_direto_1d(Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, m1, OBS)
         assert np.allclose(d1, T_unit.reshape(-1))
 
     def test_aplica_valida_shapes(self):
@@ -128,8 +143,15 @@ class TestInversaoSemRuido:
         d = _d()
         resultado = invert_thermal_flow_profile(d, **_kwargs_inversao())
         for chave in (
-            "forcas", "lambda_otimo", "indice_lambda_otimo", "lambdas", "rho",
-            "eta", "curvaturas", "G", "metadados",
+            "forcas",
+            "lambda_otimo",
+            "indice_lambda_otimo",
+            "lambdas",
+            "rho",
+            "eta",
+            "curvaturas",
+            "G",
+            "metadados",
         ):
             assert chave in resultado
         assert 0 <= resultado["indice_lambda_otimo"] < resultado["lambdas"].size
@@ -159,9 +181,7 @@ class TestInversaoComRuido:
         resultado = invert_thermal_flow_profile(d_ruido, **kwargs)
         assert np.isfinite(resultado["lambda_otimo"])
         assert 1e-4 <= resultado["lambda_otimo"] <= 1e2
-        assert resultado["lambdas"][resultado["indice_lambda_otimo"]] == pytest.approx(
-            resultado["lambda_otimo"]
-        )
+        assert resultado["lambdas"][resultado["indice_lambda_otimo"]] == pytest.approx(resultado["lambda_otimo"])
 
     def test_rho_nao_decresce_eta_nao_cresce(self):
         # Convenção clássica da curva L (Hansen 1992): ρ = ‖Gmλ−d‖₂ piora
@@ -181,9 +201,7 @@ class TestInversaoComRuido:
         assert saida["curvaturas"][0] == 0.0
         assert saida["curvaturas"][-1] == 0.0
         assert 0 < saida["indice_otimo"] < 39
-        assert saida["curvaturas"][saida["indice_otimo"]] == pytest.approx(
-            np.max(saida["curvaturas"])
-        )
+        assert saida["curvaturas"][saida["indice_otimo"]] == pytest.approx(np.max(saida["curvaturas"]))
 
     def test_curva_l_com_ruido_lambda_otimo_finito_e_na_faixa(self):
         d = _d()
@@ -196,9 +214,7 @@ class TestInversaoComRuido:
         indice = saida["indice_otimo"]
         assert np.isfinite(saida["lambdas"][indice])
         assert 1e-4 <= saida["lambdas"][indice] <= 1e2
-        assert saida["curvaturas"][indice] == pytest.approx(
-            np.max(saida["curvaturas"])
-        )
+        assert saida["curvaturas"][indice] == pytest.approx(np.max(saida["curvaturas"]))
 
 
 class TestParidadeCppNumpy:
@@ -212,21 +228,15 @@ class TestParidadeCppNumpy:
 
     def test_forward_model_fallback_numpy(self, monkeypatch):
         monkeypatch.setattr(dts_inversion, "_CPP_INVERSAO_DISPONIVEL", False)
-        T_cpp = modelo_direto_1d(
-            Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, M_VERDADE, OBS
-        )
+        T_cpp = modelo_direto_1d(Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, M_VERDADE, OBS)
         monkeypatch.setattr(dts_inversion, "_CPP_INVERSAO_DISPONIVEL", True)
-        T_np = modelo_direto_1d(
-            Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, M_VERDADE, OBS
-        )
+        T_np = modelo_direto_1d(Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, M_VERDADE, OBS)
         assert np.allclose(T_np, T_cpp, atol=1e-10)
 
     def test_monta_g_fallback_numpy(self, monkeypatch):
         G_cpp = _G()
         monkeypatch.setattr(dts_inversion, "_CPP_INVERSAO_DISPONIVEL", False)
-        G_np = monta_operador_g(
-            Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, OBS
-        )
+        G_np = monta_operador_g(Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS, OBS)
         assert np.allclose(G_np, G_cpp, atol=1e-10)
 
     def test_curva_l_fallback_numpy(self, monkeypatch):
@@ -264,22 +274,46 @@ class TestValidacoes:
     def test_dz_nao_positivo(self):
         with pytest.raises(ValueError, match="dz_m"):
             modelo_direto_1d(
-                Z0_M, N_Z, 0.0, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS,
-                M_VERDADE, OBS,
+                Z0_M,
+                N_Z,
+                0.0,
+                ALPHA,
+                DT_S,
+                N_PASSOS,
+                CENTROS,
+                MEIAS,
+                M_VERDADE,
+                OBS,
             )
 
     def test_alpha_nao_positivo(self):
         with pytest.raises(ValueError, match="alpha_m2_s"):
             modelo_direto_1d(
-                Z0_M, N_Z, DZ_M, -1e-6, DT_S, N_PASSOS, CENTROS, MEIAS,
-                M_VERDADE, OBS,
+                Z0_M,
+                N_Z,
+                DZ_M,
+                -1e-6,
+                DT_S,
+                N_PASSOS,
+                CENTROS,
+                MEIAS,
+                M_VERDADE,
+                OBS,
             )
 
     def test_observacao_fora_do_range(self):
         with pytest.raises(ValueError, match="indices_observacao"):
             modelo_direto_1d(
-                Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS,
-                M_VERDADE, [30, 60, 90, 120],
+                Z0_M,
+                N_Z,
+                DZ_M,
+                ALPHA,
+                DT_S,
+                N_PASSOS,
+                CENTROS,
+                MEIAS,
+                M_VERDADE,
+                [30, 60, 90, 120],
             )
 
     def test_intervalos_vazios(self):
@@ -293,8 +327,16 @@ class TestValidacoes:
         forcas_nan = np.array([1.0, np.nan, 0.7])
         with pytest.raises(ValueError, match="forcas"):
             modelo_direto_1d(
-                Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, MEIAS,
-                forcas_nan, OBS,
+                Z0_M,
+                N_Z,
+                DZ_M,
+                ALPHA,
+                DT_S,
+                N_PASSOS,
+                CENTROS,
+                MEIAS,
+                forcas_nan,
+                OBS,
             )
 
     def test_lambdas_nao_crescentes(self):
@@ -315,8 +357,16 @@ class TestValidacoes:
     def test_fontes_shapes_diferentes(self):
         with pytest.raises(ValueError, match="mesmo tamanho"):
             modelo_direto_1d(
-                Z0_M, N_Z, DZ_M, ALPHA, DT_S, N_PASSOS, CENTROS, [1.0, 1.0],
-                M_VERDADE, OBS,
+                Z0_M,
+                N_Z,
+                DZ_M,
+                ALPHA,
+                DT_S,
+                N_PASSOS,
+                CENTROS,
+                [1.0, 1.0],
+                M_VERDADE,
+                OBS,
             )
 
     def test_parametros_obrigatorios_ausentes(self):
@@ -329,7 +379,7 @@ class TestValidacoes:
 
 class TestCarregaConfigLua:
     def test_carrega_exemplo(self):
-        lupa = pytest.importorskip("lupa")
+        lupa = pytest.importorskip("lupa")  # noqa: F841
         cfg = carrega_config_inversao(str(CAMINHO_LUA))
         assert cfg["z0_m"] == pytest.approx(10.0)
         assert cfg["n_z"] == 101
@@ -350,9 +400,7 @@ class TestCarregaConfigLua:
         cfg = carrega_config_inversao(str(CAMINHO_LUA))
         d = _d()
         resultado = invert_thermal_flow_profile(d, cfg=cfg)
-        erro = np.linalg.norm(resultado["forcas"] - M_VERDADE) / np.linalg.norm(
-            M_VERDADE
-        )
+        erro = np.linalg.norm(resultado["forcas"] - M_VERDADE) / np.linalg.norm(M_VERDADE)
         assert erro < 0.01
 
     def test_caminho_inexistente_erro_pt(self):
@@ -367,8 +415,16 @@ def _dados_sinteticos_integracao():
     fontes = [(30.0, 1.0), (45.0, 1.0), (60.0, 1.0)]
     forcas = np.array([1.0, 0.5, 0.2])
     T = modelo_direto_1d(
-        0.0, n_z, 0.5, 1e-6, 60.0, n_t, [f[0] for f in fontes],
-        [f[1] for f in fontes], forcas, [0, 1, 2, 3],
+        0.0,
+        n_z,
+        0.5,
+        1e-6,
+        60.0,
+        n_t,
+        [f[0] for f in fontes],
+        [f[1] for f in fontes],
+        forcas,
+        [0, 1, 2, 3],
     )
     depth = np.arange(n_z, dtype=np.float64) * 0.5
     baseline = 20.0 + 0.03 * depth[np.newaxis, :]
@@ -405,7 +461,8 @@ class TestIntegracaoDTSThermalProcessor:
     def test_inverter_sem_intervalos_levanta_erro_pt(self):
         dados = _dados_sinteticos_integracao()
         proc = DTSThermalProcessor(
-            depth_step_m=0.5, inverter=True,
+            depth_step_m=0.5,
+            inverter=True,
             inversion_cfg={"alpha_m2_s": 1e-6, "dt_s": 60.0},
         )
         with pytest.raises(ValueError, match="intervalos"):

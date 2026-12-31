@@ -19,6 +19,7 @@ def _has_protobuf_core() -> bool:
     """Verifica se a extensao C++ foi compilada com suporte a Protobuf."""
     try:
         import alakoro_core  # noqa: F401
+
         cls = getattr(alakoro_core, "DASData_d", None)
         if cls is None or not hasattr(cls, "to_protobuf_bytes"):
             return False
@@ -45,10 +46,7 @@ def serialize_protobuf(
         Bytes Protobuf serializados.
     """
     if not _has_protobuf_core():
-        raise ImportError(
-            "Serializacao Protobuf requer extensao C++ compilada com "
-            "-DALAKORO_WITH_PROTOBUF=ON."
-        )
+        raise ImportError("Serializacao Protobuf requer extensao C++ compilada com " "-DALAKORO_WITH_PROTOBUF=ON.")
 
     if isinstance(data, AlakoroPatch):
         return data.to_protobuf_bytes()
@@ -78,10 +76,7 @@ def deserialize_protobuf(
         AlakoroPatch reconstruido.
     """
     if not _has_protobuf_core():
-        raise ImportError(
-            "Serializacao Protobuf requer extensao C++ compilada com "
-            "-DALAKORO_WITH_PROTOBUF=ON."
-        )
+        raise ImportError("Serializacao Protobuf requer extensao C++ compilada com " "-DALAKORO_WITH_PROTOBUF=ON.")
 
     return AlakoroPatch.from_protobuf_bytes(data, modality=modality, well_id=well_id)
 

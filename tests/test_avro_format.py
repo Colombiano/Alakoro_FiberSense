@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 
 from alakoro.io.alakoro_spool import AlakoroPatch
-from alakoro.io.avro_format import deserialize_avro, serialize_avro
+from alakoro.io.avro_format import deserialize_avro
 
 try:
-    import fastavro
+    import fastavro  # noqa: F401 - sonda de disponibilidade do extra
 
     HAS_FASTAVRO = True
 except ImportError:

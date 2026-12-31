@@ -76,8 +76,7 @@ class ProfileView(QWidget):
 
         layout.addWidget(self.plot_widget)
 
-    def set_data(self, data: np.ndarray, times: list[int] | None = None,
-                 depth: np.ndarray | None = None):
+    def set_data(self, data: np.ndarray, times: list[int] | None = None, depth: np.ndarray | None = None):
         """
         Plota perfis em tempos selecionados.
 
@@ -143,7 +142,8 @@ class ProfileView(QWidget):
             mean = subset.mean(axis=0)
             std = subset.std(axis=0)
             self.plot_widget.plot(
-                x, mean,
+                x,
+                mean,
                 pen=pg.mkPen("w", width=2),
                 name="Mean",
             )
@@ -160,7 +160,8 @@ class ProfileView(QWidget):
             if 0 <= t < self._data.shape[0]:
                 pen = pg.mkPen(color=colors[i % len(colors)], width=2)
                 self.plot_widget.plot(
-                    x, self._data[t, :],
+                    x,
+                    self._data[t, :],
                     pen=pen,
                     name=f"t={t}",
                 )

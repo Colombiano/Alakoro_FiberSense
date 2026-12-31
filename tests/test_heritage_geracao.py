@@ -17,12 +17,11 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
-import pytest
-from PIL import Image
+import pytest  # noqa: E402
+from PIL import Image  # noqa: E402
 
-from alakoro.heritage import fotogrametria
-from alakoro.heritage.fotogrametria import (
+from alakoro.heritage import fotogrametria  # noqa: E402
+from alakoro.heritage.fotogrametria import (  # noqa: E402
     ConfigFotogrametria,
     escolhe_metodo,
     gera_ortofoto,
@@ -41,6 +40,7 @@ except ImportError:
 
 # ─── Fixtures ────────────────────────────────────────────────────────────────
 
+
 @pytest.fixture
 def fotos_dir(tmp_path) -> Path:
     """Diretório com o mínimo fotogramétrico: 3 fotos de extensões mistas."""
@@ -57,6 +57,7 @@ def cfg(fotos_dir, tmp_path) -> ConfigFotogrametria:
 
 
 # ─── valida_fotos ────────────────────────────────────────────────────────────
+
 
 class TestValidaFotos:
     def test_diretorio_inexistente_rejeitado(self, tmp_path):
@@ -93,6 +94,7 @@ class TestValidaFotos:
 
 # ─── escolhe_metodo ──────────────────────────────────────────────────────────
 
+
 class TestEscolheMetodo:
     @pytest.mark.parametrize(
         "deps,esperado",
@@ -109,7 +111,8 @@ class TestEscolheMetodo:
 
     def test_preferencia_odm_sem_docker_erro_instalacao(self, monkeypatch):
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": False, "colmap": True, "openmvs": True},
         )
         with pytest.raises(RuntimeError, match="Docker|opendronemap"):
@@ -117,7 +120,8 @@ class TestEscolheMetodo:
 
     def test_preferencia_colmap_sem_colmap_erro_instalacao(self, monkeypatch):
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": False, "colmap": False, "openmvs": True},
         )
         with pytest.raises(RuntimeError, match="COLMAP"):
@@ -125,7 +129,8 @@ class TestEscolheMetodo:
 
     def test_preferencia_colmap_sem_openmvs_erro_instalacao(self, monkeypatch):
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": False, "colmap": True, "openmvs": False},
         )
         with pytest.raises(RuntimeError, match="OpenMVS"):
@@ -137,6 +142,7 @@ class TestEscolheMetodo:
 
 
 # ─── gera_ortofoto (subprocess mockado) ──────────────────────────────────────
+
 
 def _fake_run_odm(tmp_path, chamadas, gravar=True):
     """Simula o docker do ODM gravando a ortofoto esperada."""
@@ -155,13 +161,12 @@ def _fake_run_odm(tmp_path, chamadas, gravar=True):
 class TestGeraOrtofoto:
     def test_odm_sucesso_progresso_crescente_e_retorno(self, cfg, monkeypatch):
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": True, "colmap": False, "openmvs": False},
         )
         chamadas = []
-        monkeypatch.setattr(
-            fotogrametria.subprocess, "run", _fake_run_odm(cfg.dir_saida.parent, chamadas)
-        )
+        monkeypatch.setattr(fotogrametria.subprocess, "run", _fake_run_odm(cfg.dir_saida.parent, chamadas))
         fracoes: list[float] = []
         mensagens: list[str] = []
 
@@ -183,11 +188,13 @@ class TestGeraOrtofoto:
 
     def test_odm_sem_arquivo_de_saida_erro_orientado(self, cfg, monkeypatch):
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": True, "colmap": False, "openmvs": False},
         )
         monkeypatch.setattr(
-            fotogrametria.subprocess, "run",
+            fotogrametria.subprocess,
+            "run",
             _fake_run_odm(cfg.dir_saida.parent, [], gravar=False),
         )
         with pytest.raises(RuntimeError, match="odm_orthophoto"):
@@ -195,7 +202,8 @@ class TestGeraOrtofoto:
 
     def test_falha_de_etapa_relata_comando_e_log(self, cfg, monkeypatch):
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": True, "colmap": False, "openmvs": False},
         )
 
@@ -211,13 +219,14 @@ class TestGeraOrtofoto:
         with pytest.raises(RuntimeError) as excinfo:
             gera_ortofoto(cfg, metodo="odm")
         mensagem = str(excinfo.value)
-        assert "docker" in mensagem                      # comando que falhou
-        assert "137" in mensagem                         # código de retorno
+        assert "docker" in mensagem  # comando que falhou
+        assert "137" in mensagem  # código de retorno
         assert "boom: memória insuficiente" in mensagem  # trecho do stderr
 
     def test_colmap_conclui_densa_sem_ortofoto(self, cfg, monkeypatch):
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": False, "colmap": True, "openmvs": True},
         )
         chamadas = []
@@ -246,11 +255,13 @@ class TestGeraOrtofoto:
         cfg = ConfigFotogrametria(dir_fotos=diretorio, dir_saida=tmp_path / "saida")
         chamadas = []
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": True, "colmap": True, "openmvs": True},
         )
         monkeypatch.setattr(
-            fotogrametria.subprocess, "run",
+            fotogrametria.subprocess,
+            "run",
             lambda *a, **k: chamadas.append(a),
         )
         with pytest.raises(ValueError, match="pelo menos 3"):
@@ -259,6 +270,7 @@ class TestGeraOrtofoto:
 
 
 # ─── Integração GUI ──────────────────────────────────────────────────────────
+
 
 @pytest.mark.skipif(not _QT_DISPONIVEL, reason="PySide6/pyqtgraph não instalados")
 class TestGeracaoOrtofotoGUI:
@@ -293,9 +305,7 @@ class TestGeracaoOrtofotoGUI:
 
         return _fake
 
-    def test_gerar_ortofoto_carrega_na_janela(
-        self, janela, fotos_dir, tmp_path, qtbot, monkeypatch
-    ):
+    def test_gerar_ortofoto_carrega_na_janela(self, janela, fotos_dir, tmp_path, qtbot, monkeypatch):
         monkeypatch.setattr(
             "alakoro.gui.heritage_planning.gera_ortofoto",
             self._fake_gera_ortofoto(tmp_path, gsd=0.02),
@@ -304,9 +314,7 @@ class TestGeracaoOrtofotoGUI:
         monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: avisos.append(a))
 
         fracoes = []
-        janela.geracao_ortofoto_progresso.connect(
-            lambda fracao, msg: fracoes.append(fracao)
-        )
+        janela.geracao_ortofoto_progresso.connect(lambda fracao, msg: fracoes.append(fracao))
         with qtbot.waitSignal(janela.geracao_ortofoto_concluida, timeout=15000):
             thread = janela._gerar_ortofoto_das_fotos(
                 str(fotos_dir), {"metodo": "odm", "dir_saida": str(tmp_path / "saida")}
@@ -319,47 +327,33 @@ class TestGeracaoOrtofotoGUI:
         assert fracoes and fracoes[-1] == 1.0
         assert avisos  # QMessageBox.information com método/fotos/GSD
 
-    def test_gerar_ortofoto_pede_gsd_quando_nao_derivado(
-        self, janela, fotos_dir, tmp_path, qtbot, monkeypatch
-    ):
+    def test_gerar_ortofoto_pede_gsd_quando_nao_derivado(self, janela, fotos_dir, tmp_path, qtbot, monkeypatch):
         monkeypatch.setattr(
             "alakoro.gui.heritage_planning.gera_ortofoto",
             self._fake_gera_ortofoto(tmp_path, gsd=None),
         )
         monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
-        monkeypatch.setattr(
-            QInputDialog, "getDouble", staticmethod(lambda *a, **k: (0.01, True))
-        )
+        monkeypatch.setattr(QInputDialog, "getDouble", staticmethod(lambda *a, **k: (0.01, True)))
 
         with qtbot.waitSignal(janela.geracao_ortofoto_concluida, timeout=15000):
-            janela._gerar_ortofoto_das_fotos(
-                str(fotos_dir), {"metodo": "odm", "dir_saida": str(tmp_path / "saida")}
-            )
+            janela._gerar_ortofoto_das_fotos(str(fotos_dir), {"metodo": "odm", "dir_saida": str(tmp_path / "saida")})
         assert janela._cinza is not None
         assert janela._gsd == pytest.approx(0.01)
 
-    def test_gerar_ortofoto_cancelamento_do_gsd_nao_carrega(
-        self, janela, fotos_dir, tmp_path, qtbot, monkeypatch
-    ):
+    def test_gerar_ortofoto_cancelamento_do_gsd_nao_carrega(self, janela, fotos_dir, tmp_path, qtbot, monkeypatch):
         monkeypatch.setattr(
             "alakoro.gui.heritage_planning.gera_ortofoto",
             self._fake_gera_ortofoto(tmp_path, gsd=None),
         )
         monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
-        monkeypatch.setattr(
-            QInputDialog, "getDouble", staticmethod(lambda *a, **k: (0.0, False))
-        )
+        monkeypatch.setattr(QInputDialog, "getDouble", staticmethod(lambda *a, **k: (0.0, False)))
 
         with qtbot.waitSignal(janela.geracao_ortofoto_concluida, timeout=15000):
-            janela._gerar_ortofoto_das_fotos(
-                str(fotos_dir), {"metodo": "odm", "dir_saida": str(tmp_path / "saida")}
-            )
+            janela._gerar_ortofoto_das_fotos(str(fotos_dir), {"metodo": "odm", "dir_saida": str(tmp_path / "saida")})
         assert janela._cinza is None
         assert "GSD" in janela.statusBar().currentMessage()
 
-    def test_gerar_ortofoto_erro_mostra_warning_pt(
-        self, janela, fotos_dir, tmp_path, qtbot, monkeypatch
-    ):
+    def test_gerar_ortofoto_erro_mostra_warning_pt(self, janela, fotos_dir, tmp_path, qtbot, monkeypatch):
         def _falha(cfg, metodo="auto", progresso=None):
             raise RuntimeError(
                 "falha ao executar 'docker run ...' (código de retorno 137). "
@@ -368,26 +362,16 @@ class TestGeracaoOrtofotoGUI:
 
         monkeypatch.setattr("alakoro.gui.heritage_planning.gera_ortofoto", _falha)
         avisos = []
-        monkeypatch.setattr(
-            QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-        )
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
 
-        janela._gerar_ortofoto_das_fotos(
-            str(fotos_dir), {"metodo": "odm", "dir_saida": str(tmp_path / "saida")}
-        )
+        janela._gerar_ortofoto_das_fotos(str(fotos_dir), {"metodo": "odm", "dir_saida": str(tmp_path / "saida")})
         qtbot.waitUntil(lambda: len(avisos) > 0, timeout=15000)
         assert "Falha na geração da ortofoto" in avisos[0]
         assert "docker" in avisos[0]
 
-    def test_opcoes_invalidas_nao_iniciam_worker(
-        self, janela, fotos_dir, monkeypatch
-    ):
+    def test_opcoes_invalidas_nao_iniciam_worker(self, janela, fotos_dir, monkeypatch):
         avisos = []
-        monkeypatch.setattr(
-            QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-        )
-        thread = janela._gerar_ortofoto_das_fotos(
-            str(fotos_dir), {"qualidade": "ultra"}
-        )
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
+        thread = janela._gerar_ortofoto_das_fotos(str(fotos_dir), {"qualidade": "ultra"})
         assert thread is None
         assert avisos and "Opções de geração inválidas" in avisos[0]

@@ -8,11 +8,11 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
-import pytest
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
 
 try:
-    from PySide6.QtWidgets import QLabel
+    from PySide6.QtWidgets import QLabel  # noqa: F401 - sonda de disponibilidade do PySide6
 
     from alakoro.gui.viewers.heatmap_view import HeatmapView
     from alakoro.mse.viewer import JanelaVisualizacaoMSE
@@ -33,8 +33,7 @@ from alakoro.mse import (  # noqa: E402
 @pytest.fixture
 def cenario_curto():
     """Cenário multimodal curto (rápido para teste GUI)."""
-    acq = ConfigAquisicaoMSE(n_posicoes=60, passo_espacial_m=1.0,
-                             duracao_s=3600.0, fs_das_hz=500.0)
+    acq = ConfigAquisicaoMSE(n_posicoes=60, passo_espacial_m=1.0, duracao_s=3600.0, fs_das_hz=500.0)
     gerador = GeradorAssinaturasMSE(GeometriaEstrutura(comprimento_fibra_m=60.0), acq, seed=7)
     res = gerador.cenario_fissura_multimodal(30.0, n_eventos_das=3, duracao_janela_das_s=1.0)
     return gerador, res
@@ -42,8 +41,7 @@ def cenario_curto():
 
 def test_janela_exibe_tres_viewers(qtbot, cenario_curto):
     gerador, res = cenario_curto
-    janela = JanelaVisualizacaoMSE(res, posicoes_fissura_m=[30.0],
-                                   eixo_espacial_m=gerador.posicoes)
+    janela = JanelaVisualizacaoMSE(res, posicoes_fissura_m=[30.0], eixo_espacial_m=gerador.posicoes)
     qtbot.addWidget(janela)
     janela.show()
     assert janela.isVisible()
@@ -62,8 +60,7 @@ def test_janela_exibe_tres_viewers(qtbot, cenario_curto):
 
 def test_janela_marca_fissuras_e_legenda(qtbot, cenario_curto):
     gerador, res = cenario_curto
-    janela = JanelaVisualizacaoMSE(res, posicoes_fissura_m=[30.0],
-                                   eixo_espacial_m=gerador.posicoes)
+    janela = JanelaVisualizacaoMSE(res, posicoes_fissura_m=[30.0], eixo_espacial_m=gerador.posicoes)
     qtbot.addWidget(janela)
     # linha tracejada em cada viewer + legenda com a posição
     for viewer in janela.viewers().values():

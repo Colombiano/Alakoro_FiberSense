@@ -44,7 +44,9 @@ class TestCatalogoEMateriais:
         assert resolver_material(None).nome == "tijolo"
 
         tropical = resolver_material("madeira_tropical")
-        assert difusividade_por_orientacao(tropical, "longitudinal") > difusividade_por_orientacao(tropical, "transversal")
+        assert difusividade_por_orientacao(tropical, "longitudinal") > difusividade_por_orientacao(
+            tropical, "transversal"
+        )
         assert cte_por_orientacao(tropical, "transversal") > 10.0 * cte_por_orientacao(tropical, "longitudinal")
         assert beta_higro_ue_rh(tropical, "transversal") == pytest.approx(464.0)
         assert beta_higro_ue_rh(tropical, "longitudinal") == pytest.approx(8.0)
@@ -52,7 +54,12 @@ class TestCatalogoEMateriais:
 
     def test_catalogo_tem_alvenaria_e_madeiras(self):
         assert set(CATALOGO_MATERIAIS) == {
-            "tijolo", "pedra", "argamassa", "concreto", "madeira_conifera", "madeira_tropical",
+            "tijolo",
+            "pedra",
+            "argamassa",
+            "concreto",
+            "madeira_conifera",
+            "madeira_tropical",
         }
 
     def test_material_desconhecido_rejeitado(self):
@@ -109,7 +116,11 @@ class TestSimuladorMisto:
         gerador = GeradorAssinaturasMSE(GeometriaEstrutura(comprimento_fibra_m=40.0), acq, seed=3)
         bruto = gerador.emissao_acustica_fissura(20.0, n_eventos=4, duracao_janela_s=5.0)
         filtrado = gerador.emissao_acustica_fissura(
-            20.0, n_eventos=4, duracao_janela_s=5.0, resposta_das_realista=True, comprimento_gauge_das_m=4.0,
+            20.0,
+            n_eventos=4,
+            duracao_janela_s=5.0,
+            resposta_das_realista=True,
+            comprimento_gauge_das_m=4.0,
         )
         # Mesma seed/sequência de RNG: degrau estático permanece positivo e dinâmica é suavizada.
         assert np.mean(filtrado["das"][-200:, 40]) > 0.0
@@ -138,8 +149,11 @@ class TestCenarioIgrejaColonialMista:
         motor = MotorInferenciaMSE(geometria=geom, acq=acq)
         motor.JANELA_ESPACIAL_AE_M = 2.0
         eventos = motor.inferir(
-            dts=res["dts"], dss=res["dss"], das=res["das"],
-            fs_das_hz=acq.fs_das_hz, ur_pct=res["parameters"]["ur_pct"],
+            dts=res["dts"],
+            dss=res["dss"],
+            das=res["das"],
+            fs_das_hz=acq.fs_das_hz,
+            ur_pct=res["parameters"]["ur_pct"],
         )
         fissuras = [e for e in eventos if isinstance(e, PropagacaoFissuraEvento)]
         posicoes = sorted(e.posicao_fissura_m for e in fissuras)
@@ -165,7 +179,9 @@ class TestLuaIgrejaColonialMista:
         assert motor.JANELA_MODAL_M == (0.0, 15.0)
 
         eventos = motor.inferir(
-            dts=res["dts"], dss=res["dss"], das=res["das"],
+            dts=res["dts"],
+            dss=res["dss"],
+            das=res["das"],
             ur_pct=res["parameters"]["ur_pct"],
         )
         fissuras = [e for e in eventos if isinstance(e, PropagacaoFissuraEvento)]

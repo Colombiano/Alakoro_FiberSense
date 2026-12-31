@@ -16,14 +16,13 @@ from __future__ import annotations
 
 import os
 import struct
-from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-import numpy as np
-import pytest
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
 
-from alakoro.heritage.nuvem import (
+from alakoro.heritage.nuvem import (  # noqa: E402
     ajusta_plano,
     carrega_ply,
     cola_na_superficie,
@@ -33,7 +32,7 @@ from alakoro.heritage.nuvem import (
     retro_projeta,
     voxeliza,
 )
-from alakoro.heritage.rota3d import (
+from alakoro.heritage.rota3d import (  # noqa: E402
     ConfigRota3D,
     geometria_3d_para_lua,
     planeja_fibra_3d,
@@ -61,6 +60,7 @@ except ImportError:
 
 # ─── Nuvem sintética: fachada 10×6 m, ondulação + torno cilíndrico ──────────
 
+
 def _nuvem_fachada(
     largura_m: float = 10.0,
     altura_m: float = 6.0,
@@ -84,6 +84,7 @@ def _nuvem_fachada(
 
 
 # ─── PLY: roundtrip, binário e recusas PT ────────────────────────────────────
+
 
 class TestPly:
     def test_ascii_roundtrip_preserva_xyz_cores_normais(self, tmp_path):
@@ -127,8 +128,7 @@ class TestPly:
         caminho = tmp_path / "be.ply"
         caminho.write_bytes(
             b"ply\nformat binary_big_endian 1.0\nelement vertex 120\n"
-            b"property float x\nproperty float y\nproperty float z\nend_header\n"
-            + b"\x00" * 120 * 12
+            b"property float x\nproperty float y\nproperty float z\nend_header\n" + b"\x00" * 120 * 12
         )
         with pytest.raises(ValueError, match="binary_big_endian"):
             carrega_ply(caminho)
@@ -139,7 +139,8 @@ class TestPly:
             "ply\nformat ascii 1.0\nelement vertex 120\n"
             "property float x\nproperty float y\nproperty float z\n"
             "element face 10\nproperty list uchar int vertex_indices\nend_header\n"
-            + "\n".join("0 0 0" for _ in range(120)) + "\n",
+            + "\n".join("0 0 0" for _ in range(120))
+            + "\n",
             encoding="ascii",
         )
         with pytest.raises(ValueError, match="face|elemento"):
@@ -170,19 +171,29 @@ class TestPly:
         normais = rng.normal(size=(n, 3))
         conf = rng.uniform(0.0, 1.0, size=n)
         views = [rng.integers(0, 5, size=k).tolist() for k in rng.integers(0, 4, size=n)]
-        linhas = ["ply", "format ascii 1.0", f"element vertex {n}",
-                  "property float x", "property float y", "property float z",
-                  "property uchar red", "property uchar green", "property uchar blue",
-                  "property float confidence",
-                  "property list uchar int view_indices",
-                  "property float nx", "property float ny", "property float nz",
-                  "end_header"]
+        linhas = [
+            "ply",
+            "format ascii 1.0",
+            f"element vertex {n}",
+            "property float x",
+            "property float y",
+            "property float z",
+            "property uchar red",
+            "property uchar green",
+            "property uchar blue",
+            "property float confidence",
+            "property list uchar int view_indices",
+            "property float nx",
+            "property float ny",
+            "property float nz",
+            "end_header",
+        ]
         for i in range(n):
             linhas.append(
-                f"{pontos[i,0]} {pontos[i,1]} {pontos[i,2]} "
-                f"{cores[i,0]} {cores[i,1]} {cores[i,2]} {conf[i]:.4f} "
+                f"{pontos[i, 0]} {pontos[i, 1]} {pontos[i, 2]} "
+                f"{cores[i, 0]} {cores[i, 1]} {cores[i, 2]} {conf[i]:.4f} "
                 f"{len(views[i])} " + " ".join(str(int(v)) for v in views[i]) + " "
-                f"{normais[i,0]:.5f} {normais[i,1]:.5f} {normais[i,2]:.5f}"
+                f"{normais[i, 0]:.5f} {normais[i, 1]:.5f} {normais[i, 2]:.5f}"
             )
         caminho = tmp_path / "extras_ascii.ply"
         caminho.write_text("\n".join(linhas) + "\n", encoding="ascii")
@@ -219,10 +230,8 @@ class TestPly:
             corpo += struct.pack("<fff", *pontos[i])
             corpo += struct.pack("<BBB", *cores[i])
             corpo += struct.pack("<fff", *normais[i])
-            corpo += struct.pack("<B", len(views[i])) + struct.pack(
-                "<" + "I" * len(views[i]), *views[i])
-            corpo += struct.pack("<B", len(pesos[i])) + struct.pack(
-                "<" + "f" * len(pesos[i]), *pesos[i])
+            corpo += struct.pack("<B", len(views[i])) + struct.pack("<" + "I" * len(views[i]), *views[i])
+            corpo += struct.pack("<B", len(pesos[i])) + struct.pack("<" + "f" * len(pesos[i]), *pesos[i])
         caminho = tmp_path / "extras_bin.ply"
         caminho.write_bytes(header + corpo)
 
@@ -238,9 +247,15 @@ class TestPly:
         xi = rng.integers(-50, 50, size=n)
         yd = rng.uniform(-2.0, 2.0, size=n)
         zf = rng.uniform(0.0, 1.0, size=n).astype(np.float32)
-        linhas = ["ply", "format ascii 1.0", f"element vertex {n}",
-                  "property int x", "property double y", "property float z",
-                  "end_header"]
+        linhas = [
+            "ply",
+            "format ascii 1.0",
+            f"element vertex {n}",
+            "property int x",
+            "property double y",
+            "property float z",
+            "end_header",
+        ]
         linhas += [f"{xi[i]} {yd[i]:.10f} {zf[i]}" for i in range(n)]
         caminho = tmp_path / "tipos_mistos.ply"
         caminho.write_text("\n".join(linhas) + "\n", encoding="ascii")
@@ -264,6 +279,7 @@ class TestPly:
 
 
 # ─── Plano PCA, projeção e imagem de profundidade ────────────────────────────
+
 
 class TestGeometria3D:
     def test_ajusta_plano_acha_normal_z_e_variancia(self):
@@ -322,6 +338,7 @@ class TestGeometria3D:
 
 # ─── Pipeline ponta-a-ponta 3D ───────────────────────────────────────────────
 
+
 @pytest.fixture(scope="module")
 def nuvem_fachada_ply(tmp_path_factory):
     caminho = tmp_path_factory.mktemp("nuvem3d") / "fachada.ply"
@@ -365,9 +382,7 @@ class TestPipeline3D:
         assert geo["type"] == "FeatureCollection"
         coords = geo["features"][0]["geometry"]["coordinates"]
         assert len(coords) >= 2 and all(len(c) == 3 for c in coords)
-        assert np.allclose(
-            np.array(coords), resultado_3d["pontos_3d"], atol=1e-9
-        )
+        assert np.allclose(np.array(coords), resultado_3d["pontos_3d"], atol=1e-9)
 
     def test_progresso_crescente_0_a_1(self, resultado_3d):
         fracoes = [f for f, _ in resultado_3d["_progresso"]]
@@ -418,6 +433,7 @@ class TestPipeline3D:
 
 # ─── GUI: nuvem → ortofoto projetada → reerguer 3D ───────────────────────────
 
+
 @pytest.mark.skipif(not _QT_DISPONIVEL, reason="PySide6/pyqtgraph não instalados")
 class TestGUI3D:
     @pytest.fixture
@@ -439,9 +455,7 @@ class TestGUI3D:
         assert janela._nuvem is not None and janela._plano_nuvem is not None
         assert janela._acao_reerguer_3d is not None
 
-    def test_reerguer_rota_para_3d(
-        self, janela, ply_pequeno, qtbot, monkeypatch
-    ):
+    def test_reerguer_rota_para_3d(self, janela, ply_pequeno, qtbot, monkeypatch):
         monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
         assert janela._abrir_nuvem(str(ply_pequeno), resolucao_m_px=0.05) is True
         # Criticidade = proxy geométrico da própria projeção (mesma semântica do 3D).
@@ -459,18 +473,14 @@ class TestGUI3D:
 
     def test_reerguer_sem_rota_2d_avisa(self, janela, ply_pequeno, qtbot, monkeypatch):
         avisos = []
-        monkeypatch.setattr(
-            QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-        )
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
         assert janela._abrir_nuvem(str(ply_pequeno), resolucao_m_px=0.05) is True
         assert janela._reerguer_para_3d() is False
         assert avisos and "rota 2D" in avisos[0]
 
     def test_nuvem_volumetrica_avisa_e_nao_abre(self, janela, tmp_path, monkeypatch):
         avisos = []
-        monkeypatch.setattr(
-            QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a))
-        )
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: avisos.append(str(a[2] if len(a) > 2 else a)))
         rng = np.random.default_rng(5)
         caminho = tmp_path / "esfera.ply"
         grava_ply(caminho, rng.normal(size=(4000, 3)))
@@ -507,17 +517,13 @@ class TestPickingRaio3D:
         # Câmera na origem olhando -z (visualização identidade): o pixel
         # central da viewport deve gerar um raio paralelo ao eixo -z, com a
         # origem no plano near (near=0.1 m à frente da câmera).
-        origem, direcao = raio_a_partir_do_pixel(
-            400, 300, 800, 600, _perspectiva(), np.eye(4)
-        )
+        origem, direcao = raio_a_partir_do_pixel(400, 300, 800, 600, _perspectiva(), np.eye(4))
         assert np.allclose(origem, [0.0, 0.0, -0.1], atol=1e-9)
         assert np.allclose(direcao, [0.0, 0.0, -1.0], atol=1e-9)
         assert np.isclose(np.linalg.norm(direcao), 1.0)
 
     def test_pixel_no_canto_tem_direcao_inclinada(self):
-        _, direcao = raio_a_partir_do_pixel(
-            0, 0, 800, 600, _perspectiva(), np.eye(4)
-        )
+        _, direcao = raio_a_partir_do_pixel(0, 0, 800, 600, _perspectiva(), np.eye(4))
         assert direcao[0] < -0.3, "canto esquerdo deve inclinar para -x"
         assert direcao[1] > 0.3, "canto superior deve inclinar para +y"
         assert direcao[2] < 0.0, "raio sempre aponta para a cena (-z)"
@@ -533,9 +539,7 @@ class TestPickingRaio3D:
                 [0.0, 0.0, 0.0, 1.0],
             ]
         )
-        origem, direcao = raio_a_partir_do_pixel(
-            400, 300, 800, 600, _perspectiva(), visualizacao
-        )
+        origem, direcao = raio_a_partir_do_pixel(400, 300, 800, 600, _perspectiva(), visualizacao)
         assert np.allclose(origem, [0.0, 0.0, 4.9], atol=1e-6)  # 5 - near(0.1)
         assert np.allclose(direcao, [0.0, 0.0, -1.0], atol=1e-6)
 
@@ -580,12 +584,11 @@ class TestPickingRaio3D:
         with pytest.raises(ValueError, match="N>0, 3"):
             ponto_mais_proximo_do_raio(np.zeros((0, 3)), np.zeros(3), np.zeros(3))
         with pytest.raises(ValueError, match="não finitos"):
-            ponto_mais_proximo_do_raio(
-                np.full((4, 3), np.nan), np.zeros(3), np.array([0.0, 0.0, -1.0])
-            )
+            ponto_mais_proximo_do_raio(np.full((4, 3), np.nan), np.zeros(3), np.array([0.0, 0.0, -1.0]))
 
 
 # ─── GUI: picking 3D alimenta o ciclo origem→destino ─────────────────────────
+
 
 @pytest.mark.skipif(not _QT_DISPONIVEL, reason="PySide6/pyqtgraph não instalados")
 class TestGUI3DPicking:
@@ -614,9 +617,7 @@ class TestGUI3DPicking:
         coluna = int(np.clip((uv[0] - float(transf["umin"])) / res, 0, forma[1] - 1))
         return linha, coluna
 
-    def test_pick_3d_define_origem_e_destino(
-        self, janela_com_nuvem, qtbot
-    ):
+    def test_pick_3d_define_origem_e_destino(self, janela_com_nuvem, qtbot):
         janela = janela_com_nuvem
         alvo_o, alvo_d = 200, 4000
         janela._ao_ponto_3d_escolhido((0, janela._nuvem[alvo_o]))

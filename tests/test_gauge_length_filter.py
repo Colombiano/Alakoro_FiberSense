@@ -49,7 +49,11 @@ class TestTikhonovCpp:
         limpo = _sinal_teste()
         borrado = _boxcar_espelhado(limpo, m_canais)[None, :].repeat(4, axis=0)
         deconv = gauge_length_deconvolve_tikhonov_d(
-            borrado, m_canais * 0.5, 0.5, regularization=0.3, diff_order=1,
+            borrado,
+            m_canais * 0.5,
+            0.5,
+            regularization=0.3,
+            diff_order=1,
         )
         interior = (slice(None), slice(30, -30))
         rms_borrado = np.sqrt(np.mean((borrado[interior] - limpo[None, :][interior]) ** 2))
@@ -90,6 +94,7 @@ class TestTikhonovCpp:
         assert np.all(np.isfinite(out))
 
         from alakoro_core import DTSData
+
         dts = DTSData(n_times=3, n_channels=64)
         np.array(dts, copy=False)[:, :] = limpo
         out_dts = gauge_length_compensation_d_dts(dts, 4.0, 0.5, 0.3).reshape(3, 64)
@@ -98,8 +103,14 @@ class TestTikhonovCpp:
 
     @pytest.mark.parametrize(
         "gauge, dz, lam, ordem",
-        [(-1.0, 0.5, 0.3, 1), (5.0, 0.0, 0.3, 1), (5.0, -0.5, 0.3, 1),
-         (5.0, 0.5, -0.1, 1), (5.0, 0.5, np.nan, 1), (5.0, 0.5, 0.3, 3)],
+        [
+            (-1.0, 0.5, 0.3, 1),
+            (5.0, 0.0, 0.3, 1),
+            (5.0, -0.5, 0.3, 1),
+            (5.0, 0.5, -0.1, 1),
+            (5.0, 0.5, np.nan, 1),
+            (5.0, 0.5, 0.3, 3),
+        ],
     )
     def test_validacao_de_argumentos_cpp(self, gauge, dz, lam, ordem):
         with pytest.raises(ValueError):
@@ -110,7 +121,7 @@ class TestTikhonovCpp:
         das = DASData(n_times=1, n_channels=32)
         np.array(das, copy=False)[:, :] = sinal
         out = gauge_length_compensation_d(das, 3.0, 1.0, 0.2, method="unsharp").reshape(32)
-        media = np.array([np.mean(sinal[0, max(0, c - 1):min(32, c + 2)]) for c in range(32)])
+        media = np.array([np.mean(sinal[0, max(0, c - 1) : min(32, c + 2)]) for c in range(32)])  # noqa: E203
         np.testing.assert_allclose(out, sinal[0] + 0.2 * (sinal[0] - media))
 
     def test_fallback_para_metadata_no_binding_cpp(self):
@@ -143,8 +154,7 @@ class TestWrapperPythonELua:
         )
         patch = Patch(
             data=dados,
-            coords={"time": (np.arange(n_t) * 0.5 * 1e9).astype("timedelta64[ns]"),
-                    "distance": np.arange(n_z) * 0.5},
+            coords={"time": (np.arange(n_t) * 0.5 * 1e9).astype("timedelta64[ns]"), "distance": np.arange(n_z) * 0.5},
             dims=("time", "distance"),
             attrs=attrs,
         )
@@ -168,8 +178,12 @@ class TestWrapperPythonELua:
         from dascore.core.attrs import PatchAttrs
 
         p_sem = AlakoroPatch(
-            Patch(data=patch.data, coords=patch.coords, dims=patch.dims,
-                  attrs=PatchAttrs(data_category="das", time_step=np.timedelta64(1, "s"), distance_step=0.5)),
+            Patch(
+                data=patch.data,
+                coords=patch.coords,
+                dims=patch.dims,
+                attrs=PatchAttrs(data_category="das", time_step=np.timedelta64(1, "s"), distance_step=0.5),
+            ),
             modality="das",
         )
         with pytest.raises(ValueError, match="gauge_length_m"):
@@ -206,7 +220,9 @@ class TestIntegracaoSimuladorDeconvolucao:
         chatter = dict(valve_depth=50.0, start_time_s=60.0, multipointing_cycle_min=5.0)
         sem = SignatureGenerator(well, AcquisitionConfig(**base), seed=11).generate_valve_chatter(**chatter)
         com = SignatureGenerator(
-            well, AcquisitionConfig(**base, apply_gauge_filter=True), seed=11,
+            well,
+            AcquisitionConfig(**base, apply_gauge_filter=True),
+            seed=11,
         ).generate_valve_chatter(**chatter)
 
         pico_sem = float(np.max(np.abs(sem["das"])))
@@ -214,8 +230,11 @@ class TestIntegracaoSimuladorDeconvolucao:
         assert pico_com < pico_sem
 
         deconv = gauge_length_deconvolve_tikhonov_d(
-            com["das"], gauge_length_m=5.0, channel_spacing_m=well.dx_m,
-            regularization=0.3, diff_order=1,
+            com["das"],
+            gauge_length_m=5.0,
+            channel_spacing_m=well.dx_m,
+            regularization=0.3,
+            diff_order=1,
         )
         # A deconvolução recupera parte da amplitude perdida pelo filtro de gauge.
         assert float(np.max(np.abs(deconv))) > pico_com

@@ -45,9 +45,7 @@ def _mask_trailing_numpy(data: np.ndarray, step_m: float, mask_m: float) -> np.n
     return out
 
 
-def _decouple_numpy(strain: np.ndarray,
-                    temp: np.ndarray,
-                    constrain_cs: bool) -> Dict:
+def _decouple_numpy(strain: np.ndarray, temp: np.ndarray, constrain_cs: bool) -> Dict:
     """
     Fallback NumPy do desacoplamento: regressão Theil-Sen global de
     strain ~ C·ΔT (ΔT = T - T[0, :], contrato do núcleo C++), com
@@ -78,14 +76,16 @@ def _decouple_numpy(strain: np.ndarray,
     }
 
 
-def decouple_for_pipeline(strain: np.ndarray,
-                          temp: np.ndarray,
-                          *,
-                          win_t: int = 24,
-                          win_z: int = 12,
-                          constrain_cs: bool = True,
-                          mask_end_meters: Optional[float] = None,
-                          step_m: float = 1.0) -> Dict:
+def decouple_for_pipeline(
+    strain: np.ndarray,
+    temp: np.ndarray,
+    *,
+    win_t: int = 24,
+    win_z: int = 12,
+    constrain_cs: bool = True,
+    mask_end_meters: Optional[float] = None,
+    step_m: float = 1.0,
+) -> Dict:
     """
     Desacopla o campo de strain do termo térmico acoplado, pronto para o
     pipeline de inferência. / Decouples the strain field from the coupled
@@ -114,9 +114,7 @@ def decouple_for_pipeline(strain: np.ndarray,
     if strain.ndim != 2 or temp.ndim != 2:
         raise ValueError("strain e temp devem ser arrays 2D (time, channel)")
     if strain.shape != temp.shape:
-        raise ValueError(
-            f"shape de strain {strain.shape} incompatível com temp {temp.shape}"
-        )
+        raise ValueError(f"shape de strain {strain.shape} incompatível com temp {temp.shape}")
 
     result: Dict = {}
     if mask_end_meters is not None:
@@ -134,13 +132,15 @@ def decouple_for_pipeline(strain: np.ndarray,
         if coefficient_map.size == strain.size:
             # O núcleo C++ devolve o mapa achatado; padroniza para 2D.
             coefficient_map = coefficient_map.reshape(strain.shape)
-        result.update({
-            "decoupled": np.asarray(out["decoupled"], dtype=np.float64),
-            "coefficient_map": coefficient_map,
-            "global_coefficient": float(out["global_coefficient"]),
-            "constrained": bool(out["constrained"]),
-            "backend": "cpp",
-        })
+        result.update(
+            {
+                "decoupled": np.asarray(out["decoupled"], dtype=np.float64),
+                "coefficient_map": coefficient_map,
+                "global_coefficient": float(out["global_coefficient"]),
+                "constrained": bool(out["constrained"]),
+                "backend": "cpp",
+            }
+        )
         return result
 
     result.update(_decouple_numpy(strain, temp, bool(constrain_cs)))

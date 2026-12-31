@@ -35,10 +35,7 @@ class EventCNN(nn.Module):
     da camada densa `fc1` é fixado a partir de `input_shape`).
     """
 
-    def __init__(self,
-                 input_shape: Tuple[int, int] = (128, 32),
-                 n_classes: int = 2,
-                 dropout: float = 0.3):
+    def __init__(self, input_shape: Tuple[int, int] = (128, 32), n_classes: int = 2, dropout: float = 0.3):
         """Inicializa a CNN de classificação.
 
         Parameters
@@ -114,9 +111,7 @@ class UNet2D(nn.Module):
     upsampling, `n_time` e `n_distance` devem ser **múltiplos de 8** (>= 8).
     """
 
-    def __init__(self,
-                 input_shape: Tuple[int, int] = (128, 32),
-                 n_classes: int = 1):
+    def __init__(self, input_shape: Tuple[int, int] = (128, 32), n_classes: int = 1):
         """Inicializa a U-Net 2D.
 
         Parameters
@@ -198,8 +193,12 @@ class UNet2D(nn.Module):
         """Corta o bypass centralmente para combinar com `upsampled` e concatena no eixo de canais."""
         diff_h = bypass.size(2) - upsampled.size(2)
         diff_w = bypass.size(3) - upsampled.size(3)
-        bypass = bypass[:, :, diff_h // 2:bypass.size(2) - (diff_h - diff_h // 2),
-                              diff_w // 2:bypass.size(3) - (diff_w - diff_w // 2)]
+        bypass = bypass[
+            :,
+            :,
+            diff_h // 2 : bypass.size(2) - (diff_h - diff_h // 2),  # noqa: E203
+            diff_w // 2 : bypass.size(3) - (diff_w - diff_w // 2),  # noqa: E203
+        ]
         return torch.cat([upsampled, bypass], dim=1)
 
 
@@ -239,14 +238,12 @@ class FlowRegressor(nn.Module):
     """
 
     # Limiares das regras ternárias (sobrescritos por instância/calibração)
-    velocidade_minima_m_s: float = 0.0       # m/s (limiar de direção; v > 0 = descendo)
+    velocidade_minima_m_s: float = 0.0  # m/s (limiar de direção; v > 0 = descendo)
     banda_discriminacao_hz: Tuple[float, float] = (15.0, 100.0)  # Hz (banda hidráulica)
     razao_energia_banda_minima: float = 0.3  # fração adimensional [0, 1] da energia na banda
-    anomalia_sigma: float = 3.0              # desvios-padrão (σ) acima da média do canal
+    anomalia_sigma: float = 3.0  # desvios-padrão (σ) acima da média do canal
 
-    def __init__(self,
-                 input_shape: Tuple[int, int] = (128, 32),
-                 n_zones: int = 4):
+    def __init__(self, input_shape: Tuple[int, int] = (128, 32), n_zones: int = 4):
         """Inicializa o regressor de fluxo por zona.
 
         Parameters
@@ -346,8 +343,7 @@ class FlowRegressor(nn.Module):
         band_ratio = float(features.get("band_energy_ratio", 0.0))
         band_ok = band_ratio >= float(self.razao_energia_banda_minima)
 
-        v_positive = velocity is not None and np.isfinite(velocity) \
-            and velocity > float(self.velocidade_minima_m_s)
+        v_positive = velocity is not None and np.isfinite(velocity) and velocity > float(self.velocidade_minima_m_s)
 
         if anomaly and band_ok and v_positive:
             discrimination = "hydraulic"
@@ -358,8 +354,7 @@ class FlowRegressor(nn.Module):
 
         if v_positive:
             direction = "down"
-        elif velocity is not None and np.isfinite(velocity) \
-                and velocity < -float(self.velocidade_minima_m_s):
+        elif velocity is not None and np.isfinite(velocity) and velocity < -float(self.velocidade_minima_m_s):
             direction = "up"
         else:
             direction = "none"

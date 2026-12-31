@@ -71,10 +71,7 @@ class HybridPipeline:
             patch = DASDAEAdapter.array_to_patch(data, modality=self._modality)
             return AlakoroPatch(patch, well_id=self._well_id, modality=self._modality)
 
-        raise TypeError(
-            f"HybridPipeline expects AlakoroPatch, dascore.Patch or np.ndarray, "
-            f"got {type(data)}"
-        )
+        raise TypeError(f"HybridPipeline expects AlakoroPatch, dascore.Patch or np.ndarray, " f"got {type(data)}")
 
     def dascore(self, method: str, *args: Any, **kwargs: Any) -> "HybridPipeline":
         """
@@ -103,9 +100,7 @@ class HybridPipeline:
                 "HybridPipeline requires 2D (time, distance) output."
             )
 
-        self._patch = AlakoroPatch(
-            new_patch, well_id=self._patch.well_id, modality=self._patch.modality
-        )
+        self._patch = AlakoroPatch(new_patch, well_id=self._patch.well_id, modality=self._patch.modality)
         self._history.append(f"dascore.{method}")
         return self
 
@@ -156,9 +151,7 @@ class HybridPipeline:
                     f"{np.asarray(result.data).ndim}D. "
                     "HybridPipeline requires 2D (time, distance) output."
                 )
-            self._patch = AlakoroPatch(
-                result, well_id=self._patch.well_id, modality=self._patch.modality
-            )
+            self._patch = AlakoroPatch(result, well_id=self._patch.well_id, modality=self._patch.modality)
         elif isinstance(result, np.ndarray):
             # Processadores que retornam arrays (psd, cwt, etc.) não podem ser
             # encadeados como patch. Guardamos o array e encerramos o pipeline.
@@ -167,16 +160,12 @@ class HybridPipeline:
                 f"as a patch. Use .apply_array('{processor}', ...) to capture the output."
             )
         else:
-            raise TypeError(
-                f"Processor '{processor}' returned unexpected type {type(result)}"
-            )
+            raise TypeError(f"Processor '{processor}' returned unexpected type {type(result)}")
 
         self._history.append(f"cpp.{processor}")
         return self
 
-    def apply_array(
-        self, processor: str, *args: Any, **kwargs: Any
-    ) -> Union[np.ndarray, List[np.ndarray]]:
+    def apply_array(self, processor: str, *args: Any, **kwargs: Any) -> Union[np.ndarray, List[np.ndarray]]:
         """
         Executa um processador C++20 que retorna array(s) e retorna o resultado
         bruto, encerrando o pipeline.
@@ -246,9 +235,7 @@ class HybridPipeline:
                     f"Xdas processor '{processor}' changed dimensionality to {result.ndim}D. "
                     f"HybridPipeline requires 2D (time, distance) output."
                 )
-            self._patch = xdas_to_alakoro(
-                result, well_id=self._patch.well_id, modality=self._patch.modality
-            )
+            self._patch = xdas_to_alakoro(result, well_id=self._patch.well_id, modality=self._patch.modality)
         else:
             raise TypeError(
                 f"Xdas processor '{processor}' returned unexpected type {type(result)}. "
@@ -258,9 +245,7 @@ class HybridPipeline:
         self._history.append(f"xdas.{processor}")
         return self
 
-    def apply_array_xdas(
-        self, processor: str, *args: Any, **kwargs: Any
-    ) -> Union[np.ndarray, List[np.ndarray]]:
+    def apply_array_xdas(self, processor: str, *args: Any, **kwargs: Any) -> Union[np.ndarray, List[np.ndarray]]:
         """
         Executa um processador Xdas que retorna array(s) e retorna o resultado
         bruto, encerrando o pipeline.

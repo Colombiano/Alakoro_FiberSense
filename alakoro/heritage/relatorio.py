@@ -21,7 +21,7 @@ from __future__ import annotations
 import base64
 import io
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Optional, Union
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -138,53 +138,42 @@ def gera_svg_relatorio(
         f"xmlns:xlink='http://www.w3.org/1999/xlink' "
         f"width='{largura_total}' height='{altura_total}' "
         f"viewBox='0 0 {largura_total} {altura_total}'>",
-        f"<rect x='0' y='0' width='{largura_total}' height='{altura_total}' "
-        f"fill='white'/>",
+        f"<rect x='0' y='0' width='{largura_total}' height='{altura_total}' " f"fill='white'/>",
         f"<image x='0' y='0' width='{largura}' height='{altura}' "
         f"xlink:href='data:image/png;base64,{_png_base64(_cinza_para_rgb(raster))}'/>",
     ]
     if pontos_rota_m is not None:
         rota = np.asarray(pontos_rota_m, dtype=float)
         if rota.ndim != 2 or rota.shape[0] < 2 or rota.shape[1] != 2:
-            raise ValueError(
-                "pontos_rota_m deve ser (N>=2, 2) [m] (ou None para omitir)"
-            )
+            raise ValueError("pontos_rota_m deve ser (N>=2, 2) [m] (ou None para omitir)")
         if not np.all(np.isfinite(rota)):
             raise ValueError("pontos_rota_m deve ser (N>=2, 2) finito [m]")
         # y cresce para baixo no SVG: v [m] vem do rodapé → inverte.
-        pontos = " ".join(
-            f"{p[0] / gsd:.1f},{altura - p[1] / gsd:.1f}" for p in rota
-        )
+        pontos = " ".join(f"{p[0] / gsd:.1f},{altura - p[1] / gsd:.1f}" for p in rota)
         partes.append(
             f"<polyline points='{pontos}' fill='none' stroke='#3cdc3c' "
             f"stroke-width='{max(2, int(round(0.02 / gsd)))}'/>"
         )
     # Legenda (faixa à direita da ortofoto)
     x0 = largura + 14
-    partes.append(f"<text x='{x0}' y='26' {_FONTE} font-weight='bold'>"
-                  f"Alakoro FiberSense — Planejamento Heritage / Heritage Planning</text>")
-    y = 52
     partes.append(
-        f"<text x='{x0}' y='{y}' {_FONTE} font-weight='bold' fill='#555'>"
-        f"Parâmetros / Parameters</text>"
+        f"<text x='{x0}' y='26' {_FONTE} font-weight='bold'>"
+        f"Alakoro FiberSense — Planejamento Heritage / Heritage Planning</text>"
     )
+    y = 52
+    partes.append(f"<text x='{x0}' y='{y}' {_FONTE} font-weight='bold' fill='#555'>" f"Parâmetros / Parameters</text>")
     y += 22
     for nome, valor in parametros.items():
         partes.append(
-            f"<text x='{x0}' y='{y}' {_FONTE} fill='#333'>"
-            f"{escape(str(nome))}: {escape(str(valor))}</text>"
+            f"<text x='{x0}' y='{y}' {_FONTE} fill='#333'>" f"{escape(str(nome))}: {escape(str(valor))}</text>"
         )
         y += 20
     y += 14
-    partes.append(
-        f"<text x='{x0}' y='{y}' {_FONTE} font-weight='bold' fill='#555'>"
-        f"Métricas / Metrics</text>"
-    )
+    partes.append(f"<text x='{x0}' y='{y}' {_FONTE} font-weight='bold' fill='#555'>" f"Métricas / Metrics</text>")
     y += 22
     for nome, valor in metricas.items():
         partes.append(
-            f"<text x='{x0}' y='{y}' {_FONTE} fill='#333'>"
-            f"{escape(str(nome))}: {escape(str(valor))}</text>"
+            f"<text x='{x0}' y='{y}' {_FONTE} fill='#333'>" f"{escape(str(nome))}: {escape(str(valor))}</text>"
         )
         y += 20
     partes.append(

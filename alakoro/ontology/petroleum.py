@@ -5,7 +5,7 @@ Petroleum Domain Classes
 Well, Wellbore, Completion, FiberOpticCable.
 """
 
-from rdflib import Graph, Literal, RDF, RDFS, XSD
+from rdflib import Graph, Literal, XSD
 from typing import Optional, List
 from .core import AlakoroEntity, ALAKORO
 
@@ -15,11 +15,17 @@ class Well(AlakoroEntity):
 
     _type = ALAKORO.Well
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 operator: Optional[str] = None, field: Optional[str] = None,
-                 country: Optional[str] = None, status: Optional[str] = None,
-                 surface_latitude: Optional[float] = None,
-                 surface_longitude: Optional[float] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        operator: Optional[str] = None,
+        field: Optional[str] = None,
+        country: Optional[str] = None,
+        status: Optional[str] = None,
+        surface_latitude: Optional[float] = None,
+        surface_longitude: Optional[float] = None,
+    ):
         super().__init__(identifier=identifier, name=name)
         self.operator = operator
         self.field = field
@@ -57,11 +63,15 @@ class Wellbore(AlakoroEntity):
 
     _type = ALAKORO.Wellbore
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 measured_depth_top: Optional[float] = None,
-                 measured_depth_bottom: Optional[float] = None,
-                 true_vertical_depth: Optional[float] = None,
-                 status: Optional[str] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        measured_depth_top: Optional[float] = None,
+        measured_depth_bottom: Optional[float] = None,
+        true_vertical_depth: Optional[float] = None,
+        status: Optional[str] = None,
+    ):
         super().__init__(identifier=identifier, name=name)
         self.measured_depth_top = measured_depth_top
         self.measured_depth_bottom = measured_depth_bottom
@@ -84,7 +94,9 @@ class Wellbore(AlakoroEntity):
         if self.measured_depth_top is not None:
             graph.add((self.uri, ALAKORO.hasMeasuredDepthTop, Literal(self.measured_depth_top, datatype=XSD.float)))
         if self.measured_depth_bottom is not None:
-            graph.add((self.uri, ALAKORO.hasMeasuredDepthBottom, Literal(self.measured_depth_bottom, datatype=XSD.float)))
+            graph.add(
+                (self.uri, ALAKORO.hasMeasuredDepthBottom, Literal(self.measured_depth_bottom, datatype=XSD.float))
+            )
         if self.true_vertical_depth is not None:
             graph.add((self.uri, ALAKORO.hasTrueVerticalDepth, Literal(self.true_vertical_depth, datatype=XSD.float)))
         if self.status:
@@ -104,8 +116,9 @@ class Completion(AlakoroEntity):
 
     _type = ALAKORO.Completion
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 completion_type: Optional[str] = None):
+    def __init__(
+        self, identifier: Optional[str] = None, name: Optional[str] = None, completion_type: Optional[str] = None
+    ):
         super().__init__(identifier=identifier, name=name)
         self.completion_type = completion_type
         self.wellbore: Optional[Wellbore] = None
@@ -123,9 +136,14 @@ class FiberOpticCable(AlakoroEntity):
 
     _type = ALAKORO.FiberOpticCable
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 depth_top: Optional[float] = None, depth_bottom: Optional[float] = None,
-                 n_channels: Optional[int] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        depth_top: Optional[float] = None,
+        depth_bottom: Optional[float] = None,
+        n_channels: Optional[int] = None,
+    ):
         super().__init__(identifier=identifier, name=name)
         self.depth_top = depth_top
         self.depth_bottom = depth_bottom
@@ -160,8 +178,9 @@ class WellboreReferenceMeasurements(AlakoroEntity):
 
     _type = ALAKORO.WellboreReferenceMeasurements
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 wellbore: Optional[Wellbore] = None):
+    def __init__(
+        self, identifier: Optional[str] = None, name: Optional[str] = None, wellbore: Optional[Wellbore] = None
+    ):
         super().__init__(identifier=identifier, name=name)
         self.wellbore = wellbore
         # Lista de dicts com chaves depth_md, temperature_c e, opcionalmente,
@@ -169,8 +188,7 @@ class WellboreReferenceMeasurements(AlakoroEntity):
         # optionally pressure_bar.
         self.gauges: List[dict] = []
 
-    def add_gauge(self, depth_md: float, temperature_c: float,
-                  pressure_bar: Optional[float] = None) -> dict:
+    def add_gauge(self, depth_md: float, temperature_c: float, pressure_bar: Optional[float] = None) -> dict:
         """Adiciona um gauge à lista / Adds a gauge to the list.
 
         Parameters
@@ -202,10 +220,7 @@ class WellboreReferenceMeasurements(AlakoroEntity):
         if self.wellbore:
             graph.add((self.uri, ALAKORO.measuredIn, self.wellbore.uri))
         for gauge in self.gauges:
-            graph.add((self.uri, ALAKORO.hasGaugeDepthMD,
-                       Literal(gauge["depth_md"], datatype=XSD.float)))
-            graph.add((self.uri, ALAKORO.hasGaugeTemperatureC,
-                       Literal(gauge["temperature_c"], datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasGaugeDepthMD, Literal(gauge["depth_md"], datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasGaugeTemperatureC, Literal(gauge["temperature_c"], datatype=XSD.float)))
             if "pressure_bar" in gauge:
-                graph.add((self.uri, ALAKORO.hasGaugePressureBar,
-                           Literal(gauge["pressure_bar"], datatype=XSD.float)))
+                graph.add((self.uri, ALAKORO.hasGaugePressureBar, Literal(gauge["pressure_bar"], datatype=XSD.float)))

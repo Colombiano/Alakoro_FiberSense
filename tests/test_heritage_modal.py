@@ -39,8 +39,13 @@ from alakoro.heritage.io_pdal import HAS_PDAL, carrega_nuvem_pdal
 
 def _cfg(**kw) -> ConfigModalPlaca:
     base = dict(
-        largura_m=8.0, altura_m=6.0, espessura_m=0.4,
-        n_elementos_x=24, n_elementos_y=18, n_modos=8, gauge_length_m=0.0,
+        largura_m=8.0,
+        altura_m=6.0,
+        espessura_m=0.4,
+        n_elementos_x=24,
+        n_elementos_y=18,
+        n_modos=8,
+        gauge_length_m=0.0,
     )
     base.update(kw)
     return ConfigModalPlaca(**base)
@@ -76,7 +81,7 @@ class TestPlacaVsAnalitico:
             a = res["modos"][:, :, k].ravel()
             b = forma.ravel()
             corr = abs(a @ b) / (np.linalg.norm(a) * np.linalg.norm(b))
-            assert corr > 0.98, f"modo {k+1} ({m},{n}) corr {corr:.3f} < 0.98"
+            assert corr > 0.98, f"modo {k + 1} ({m},{n}) corr {corr:.3f} < 0.98"
 
     def test_mac_entre_modos_fem_e_teoricos(self):
         cfg = _cfg(n_modos=4)
@@ -153,10 +158,9 @@ class TestGaugeDetectabilidade:
         # Modo senoidal puro em x (λ = 2a/m): atenuação ~ |sinc(m·L/(2a))|.
         # Domínio longo (a=64 m) com zeros exatos nas bordas: a reflexão de
         # borda do filtro FFT fica exata e não contamina a norma.
-        a, b = 64.0, 6.0
+        a = 64.0
         nx, ny = 640, 30
         xs = np.linspace(0.0, a, nx + 1)
-        ys = np.linspace(0.0, b, ny + 1)
         forma = np.outer(np.ones(ny + 1), np.sin(m * np.pi * xs / a))
         forma = forma[:, :, None]
         att = atenuacao_gauge_modos(forma, dx_m=a / nx, gauge_length_m=2.0)
@@ -168,9 +172,7 @@ class TestGaugeDetectabilidade:
     def test_modos_altos_mais_atenuados_que_baixos(self):
         cfg = _cfg(n_modos=8)
         res = modos_placa(cfg)
-        att = atenuacao_gauge_modos(
-            res["modos"], dx_m=cfg.largura_m / cfg.n_elementos_x, gauge_length_m=3.0
-        )
+        att = atenuacao_gauge_modos(res["modos"], dx_m=cfg.largura_m / cfg.n_elementos_x, gauge_length_m=3.0)
         pares = identifica_pares_mn(cfg, res)
         indice = {par: att[k] for k, par in enumerate(pares)}
         assert indice[(1, 1)] > indice[(4, 1)], "modo (1,1) deve ser mais detectável que (4,1)"
@@ -179,9 +181,7 @@ class TestGaugeDetectabilidade:
     def test_gauge_zero_sem_atenuacao(self):
         cfg = _cfg(n_modos=3)
         res = modos_placa(cfg)
-        att = atenuacao_gauge_modos(
-            res["modos"], dx_m=0.1, gauge_length_m=0.0
-        )
+        att = atenuacao_gauge_modos(res["modos"], dx_m=0.1, gauge_length_m=0.0)
         assert np.allclose(att, 1.0)
 
     def test_validacoes_gauge(self):
@@ -196,9 +196,7 @@ class TestGaugeDetectabilidade:
 
 class TestAnaliseModalFachada:
     def test_pontos_otimos_dentro_do_dominio(self):
-        res = analise_modal_fachada(
-            largura_m=8.0, altura_m=6.0, n_sensores=8, n_modos=6, gauge_length_m=2.0
-        )
+        res = analise_modal_fachada(largura_m=8.0, altura_m=6.0, n_sensores=8, n_modos=6, gauge_length_m=2.0)
         pontos = res["pontos_otimos_xy"]
         assert pontos.shape == (8, 2)
         assert np.all(pontos[:, 0] > 0.0) and np.all(pontos[:, 0] < 8.0)
@@ -209,13 +207,9 @@ class TestAnaliseModalFachada:
         assert res["pares_mn"][0] == (1, 1)
 
     def test_mascara_regioes_prioritarias_cobre_pontos(self):
-        res = analise_modal_fachada(
-            largura_m=8.0, altura_m=6.0, n_sensores=4, n_modos=4, gauge_length_m=0.0
-        )
+        res = analise_modal_fachada(largura_m=8.0, altura_m=6.0, n_sensores=4, n_modos=4, gauge_length_m=0.0)
         transf = {"umin": 0.0, "vmin": 0.0, "resolucao_m_px": 0.1}
-        mascara = mascara_regioes_prioritarias(
-            res["pontos_otimos_xy"], transf, n_linhas=60, n_colunas=80, raio_m=0.5
-        )
+        mascara = mascara_regioes_prioritarias(res["pontos_otimos_xy"], transf, n_linhas=60, n_colunas=80, raio_m=0.5)
         assert mascara.shape == (60, 80)
         assert mascara.sum() > 0
         for x, y in res["pontos_otimos_xy"]:
@@ -240,8 +234,7 @@ class TestAnaliseModalFachada:
     def test_catalogo_mecanico_cobre_materiais_mse(self):
         # Todo material do módulo MSE de madeira/alvenaria tem equivalente
         # mecânico aqui (coerência de catálogos).
-        for chave in ("tijolo", "pedra", "argamassa", "concreto",
-                      "madeira_conifera", "madeira_tropical"):
+        for chave in ("tijolo", "pedra", "argamassa", "concreto", "madeira_conifera", "madeira_tropical"):
             assert chave in CATÁLOGO_MECÂNICO
             props = CATÁLOGO_MECÂNICO[chave]
             assert props["young_pa"] > 0.0 and props["densidade_kg_m3"] > 0.0
@@ -260,9 +253,7 @@ class TestPdlaOpcional:
     @pytest.mark.skipif(not HAS_PDAL, reason="PDAL/libPDAL não instalado no ambiente")
     def test_xyz_roundtrip_com_pdal(self, tmp_path):
         xyz = tmp_path / "nuvem.xyz"
-        xyz.write_text(
-            "1.0 2.0 3.0\n4.0 5.0 6.0\n-1.0 0.0 2.5\n", encoding="ascii"
-        )
+        xyz.write_text("1.0 2.0 3.0\n4.0 5.0 6.0\n-1.0 0.0 2.5\n", encoding="ascii")
         pontos = carrega_nuvem_pdal(xyz)
         assert pontos.shape == (3, 3)
         assert np.allclose(pontos[1], [4.0, 5.0, 6.0], atol=1e-6)
@@ -310,8 +301,13 @@ class TestDominioMascarado:
     def test_analise_com_furo_pontos_fora_do_furo(self):
         mascara = _mascara_com_furo(24, 18)
         res = analise_modal_fachada(
-            largura_m=8.0, altura_m=6.0, n_modos=6, n_sensores=8,
-            gauge_length_m=0.0, n_elementos_x=24, n_elementos_y=18,
+            largura_m=8.0,
+            altura_m=6.0,
+            n_modos=6,
+            n_sensores=8,
+            gauge_length_m=0.0,
+            n_elementos_x=24,
+            n_elementos_y=18,
             mascara_dominio=mascara,
         )
         # nenhum ponto ótimo cai no furo (furo central ~2×1,5 m)
@@ -331,7 +327,7 @@ class TestDominioMascarado:
 class TestCurvaturaDAS:
     def test_kappa_direcional_correto(self):
         # w = sen(2πx/a)·sen(πy/b) → |κx| máximo onde sen(2πx/a) = ±1 (x=a/4, 3a/4)
-        a, b = 8.0, 6.0
+        a = 8.0
         cfg = _cfg(n_modos=4)
         res = modos_placa(cfg)
         kappa = curvatura_x_modos(res["modos"], a, cfg.n_elementos_x)
@@ -341,8 +337,9 @@ class TestCurvaturaDAS:
         """Com modos (2,·) presentes, o critério de curvatura (‖κx‖) desloca
         os pontos dos antinós de deslocamento (centro em x) para as regiões
         de maior curvatura (x≈a/4 e 3a/4)."""
-        kw = dict(largura_m=8.0, altura_m=6.0, n_modos=6, n_sensores=6,
-                  gauge_length_m=0.0, n_elementos_x=24, n_elementos_y=18)
+        kw = dict(
+            largura_m=8.0, altura_m=6.0, n_modos=6, n_sensores=6, gauge_length_m=0.0, n_elementos_x=24, n_elementos_y=18
+        )
         por_desloc = analise_modal_fachada(**kw, criterio="deslocamento")
         por_curv = analise_modal_fachada(**kw, criterio="curvatura")
         assert por_desloc["criterio"] == "deslocamento"
@@ -368,8 +365,13 @@ class TestApoioContato:
         apoio[:, nx // 2] = True
         com_apoio = modos_placa(_cfg(mascara_apoio=apoio))
         cfg_metade = ConfigModalPlaca(
-            largura_m=4.0, altura_m=6.0, espessura_m=0.4,
-            n_elementos_x=12, n_elementos_y=18, n_modos=2, gauge_length_m=0.0,
+            largura_m=4.0,
+            altura_m=6.0,
+            espessura_m=0.4,
+            n_elementos_x=12,
+            n_elementos_y=18,
+            n_modos=2,
+            gauge_length_m=0.0,
         )
         teoria = frequencias_teoricas_placa(cfg_metade, [(1, 1)])[0]
         assert com_apoio["frequencias_hz"][0] == pytest.approx(teoria, rel=0.15)
@@ -383,8 +385,13 @@ class TestApoioContato:
         apoio = np.zeros((ny + 1, nx + 1), dtype=bool)
         apoio[:, nx // 2] = True
         res = analise_modal_fachada(
-            largura_m=8.0, altura_m=6.0, n_modos=4, n_sensores=4,
-            gauge_length_m=0.0, n_elementos_x=nx, n_elementos_y=ny,
+            largura_m=8.0,
+            altura_m=6.0,
+            n_modos=4,
+            n_sensores=4,
+            gauge_length_m=0.0,
+            n_elementos_x=nx,
+            n_elementos_y=ny,
             mascara_apoio=apoio,
         )
         assert (np.abs(res["pontos_otimos_xy"][:, 0] - 4.0) > 1e-9).all()

@@ -18,7 +18,6 @@ from alakoro.io.dascore_formats import (
     patch_from_dascore,
     spool_from_dascore,
 )
-from alakoro.io.dasdae import DASDAEAdapter
 from alakoro.io.alakoro_spool import AlakoroPatch, AlakoroSpool
 from alakoro.processing.hybrid_pipeline import HybridPipeline
 
@@ -138,10 +137,7 @@ class TestHybridPipeline:
 
     def test_pipeline_apply_array_returns_numpy(self):
         data = np.random.default_rng(9).standard_normal((128, 8))
-        psd = (
-            HybridPipeline(data, modality="das")
-            .apply_array("psd", sample_rate_hz=1000.0)
-        )
+        psd = HybridPipeline(data, modality="das").apply_array("psd", sample_rate_hz=1000.0)
         assert isinstance(psd, np.ndarray)
         assert psd.size > 0
 

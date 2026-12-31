@@ -50,9 +50,7 @@ class TrainWorker(QObject):
             X, y = self._load_data()
 
             self.progress.emit("Treinando / Training...")
-            X_train, X_test, y_train, y_test = train_test_split(
-                X, y, test_size=0.2, random_state=42
-            )
+            X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
             if self.model_type == "Random Forest":
                 model = RandomForestClassifier(n_estimators=50, random_state=42)
@@ -65,8 +63,9 @@ class TrainWorker(QObject):
 
             joblib.dump(model, self.output_path)
             self.finished.emit(f"Acurácia / Accuracy: {acc:.2%}\nSalvo em / Saved to: {self.output_path}")
-        except Exception as exc:
+        except Exception:
             import traceback
+
             self.error.emit(traceback.format_exc())
 
     def _load_data(self) -> tuple[np.ndarray, np.ndarray]:
@@ -165,7 +164,8 @@ class TrainWizard(QDialog):
             return
 
         try:
-            import sklearn, joblib  # noqa: F401
+            import sklearn  # noqa: F401
+            import joblib  # noqa: F401
         except ImportError:
             QMessageBox.critical(
                 self,

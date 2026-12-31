@@ -52,9 +52,9 @@ _W_CONTRASTE = 0.6
 _W_LBP_BAIXO = 0.4
 _W_ANISOTROPIA = 0.7
 _W_LBP_ALTO = 0.3
-_CONTRASTE_REF = 3.0    # contraste GLCM típico de juntas de tijolo (niveis=16)
+_CONTRASTE_REF = 3.0  # contraste GLCM típico de juntas de tijolo (niveis=16)
 _ANISOTROPIA_REF = 0.25  # anisotropia típica de veios de madeira
-_FRACAO_REF = 0.7       # separação: madeira tem fração uniforme alta
+_FRACAO_REF = 0.7  # separação: madeira tem fração uniforme alta
 
 
 def _quantiza(cinza: np.ndarray, niveis: int = 16) -> np.ndarray:
@@ -64,9 +64,7 @@ def _quantiza(cinza: np.ndarray, niveis: int = 16) -> np.ndarray:
     return np.floor(dados * (niveis - 1e-9)).astype(np.int32)
 
 
-def glcm_caracteristicas(
-    cinza: np.ndarray, niveis: int = 16
-) -> Dict[str, float]:
+def glcm_caracteristicas(cinza: np.ndarray, niveis: int = 16) -> Dict[str, float]:
     """GLCM (distância 1, 4 ângulos) → contraste/homogeneidade/energia/correlação.
 
     Parameters
@@ -92,11 +90,11 @@ def glcm_caracteristicas(
     ii, jj = np.meshgrid(i, i, indexing="ij")
     contrastes, homogeneidades, energias, correlacoes = [], [], [], []
     for dx, dy in ((0, 1), (1, 1), (1, 0), (1, -1)):
-        a = q[max(0, -dx):q.shape[0] - max(0, dx), max(0, -dy):q.shape[1] - max(0, dy)]
-        b = q[max(0, dx):q.shape[0] - max(0, -dx), max(0, dy):q.shape[1] - max(0, -dy)]
-        glcm = np.bincount(
-            a.ravel() * niveis + b.ravel(), minlength=niveis * niveis
-        ).reshape(niveis, niveis).astype(float)
+        a = q[max(0, -dx) : q.shape[0] - max(0, dx), max(0, -dy) : q.shape[1] - max(0, dy)]  # noqa: E203
+        b = q[max(0, dx) : q.shape[0] - max(0, -dx), max(0, dy) : q.shape[1] - max(0, -dy)]  # noqa: E203
+        glcm = (
+            np.bincount(a.ravel() * niveis + b.ravel(), minlength=niveis * niveis).reshape(niveis, niveis).astype(float)
+        )
         glcm += glcm.T  # simetria da co-ocorrência não direcionada
         total = glcm.sum()
         if total <= 0.0:
@@ -109,15 +107,11 @@ def glcm_caracteristicas(
         media_j = float(np.sum(p * jj))
         variancia = float(np.sum(p * (ii - media_i) ** 2))
         if variancia > 1e-12:
-            correlacoes.append(
-                float(np.sum(p * (ii - media_i) * (jj - media_j)) / variancia)
-            )
+            correlacoes.append(float(np.sum(p * (ii - media_i) * (jj - media_j)) / variancia))
     if not energias:
         raise ValueError("GLCM vazia — imagem muito pequena")
     energia_media = float(np.mean(energias))
-    anisotropia = (
-        float(np.std(energias) / energia_media) if energia_media > 1e-12 else 0.0
-    )
+    anisotropia = float(np.std(energias) / energia_media) if energia_media > 1e-12 else 0.0
     return {
         "contraste": float(np.mean(contrastes)),
         "homogeneidade": float(np.mean(homogeneidades)),
@@ -146,8 +140,14 @@ def lbp_uniforme(cinza: np.ndarray) -> Dict[str, float]:
         raise ValueError("cinza deve ser ao menos 5×5 [pixels]")
     centro = q[1:-1, 1:-1].astype(np.int32)
     vizinhos = [
-        q[1:-1, 2:], q[2:, 2:], q[2:, 1:-1], q[2:, :-2],
-        q[1:-1, :-2], q[:-2, :-2], q[:-2, 1:-1], q[:-2, 2:],
+        q[1:-1, 2:],
+        q[2:, 2:],
+        q[2:, 1:-1],
+        q[2:, :-2],
+        q[1:-1, :-2],
+        q[:-2, :-2],
+        q[:-2, 1:-1],
+        q[:-2, 2:],
     ]
     codigo = np.zeros(centro.shape, dtype=np.int32)
     for potencia, vizinho in enumerate(vizinhos):
@@ -202,9 +202,8 @@ def classifica_fachada(cinza: np.ndarray) -> Dict[str, Any]:
         _W_CONTRASTE * min(glcm["contraste"] / _CONTRASTE_REF, 1.0)
         + _W_LBP_BAIXO * max(0.0, (_FRACAO_REF - lbp["fracao_uniforme"]) / _FRACAO_REF)
     ) * forca
-    score_madeira = (
-        _W_ANISOTROPIA * min(glcm["anisotropia_energia"] / _ANISOTROPIA_REF, 1.0)
-        + _W_LBP_ALTO * max(0.0, (lbp["fracao_uniforme"] - _FRACAO_REF) / (1.0 - _FRACAO_REF))
+    score_madeira = _W_ANISOTROPIA * min(glcm["anisotropia_energia"] / _ANISOTROPIA_REF, 1.0) + _W_LBP_ALTO * max(
+        0.0, (lbp["fracao_uniforme"] - _FRACAO_REF) / (1.0 - _FRACAO_REF)
     )
     diferenca = abs(score_alvenaria - score_madeira)
     denominador = max(score_alvenaria + score_madeira, 1e-12)
@@ -212,10 +211,7 @@ def classifica_fachada(cinza: np.ndarray) -> Dict[str, Any]:
     # dois lados dariam separação 1,0 pelo quociente — sem o fator de evidência
     # classificações sem sinal seriam promovidas.
     evidencia = max(score_alvenaria, score_madeira)
-    confianca = float(
-        np.clip(diferenca / denominador, 0.0, 1.0)
-        * min(evidencia / 0.5, 1.0)
-    )
+    confianca = float(np.clip(diferenca / denominador, 0.0, 1.0) * min(evidencia / 0.5, 1.0))
     # Evidência mínima absoluta: abaixo dela não há textura suficiente para
     # qualquer rótulo (ex.: ruído fino quase plano).
     if evidencia < 0.2 or confianca < LIMIAR_CONFIANCA:

@@ -2,10 +2,7 @@
 Testes dos processadores avançados C++20 (Butterworth, FFT, CWT).
 """
 
-import math
-
 import numpy as np
-import pytest
 
 from alakoro_core import (
     DASData,
@@ -35,8 +32,6 @@ from alakoro_core import (
 from alakoro.io.alakoro_spool import AlakoroPatch
 from alakoro.io.dasdae import DASDAEAdapter
 from alakoro.processing.advanced_processors import (
-    butterworth_bandpass as py_bandpass,
-    butterworth_highpass as py_highpass,
     butterworth_lowpass as py_lowpass,
     coherence_channels as py_coherence,
     cross_correlation_channels as py_xcorr,

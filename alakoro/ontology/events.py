@@ -5,7 +5,7 @@ Event Classes
 Eventos semânticos alinhados ao JSON Schema v1.1.0.
 """
 
-from rdflib import Graph, Literal, RDF, RDFS, XSD
+from rdflib import Graph, Literal, XSD
 from datetime import datetime
 from typing import Optional, Tuple
 from .core import AlakoroEntity, ALAKORO
@@ -17,14 +17,18 @@ class Event(AlakoroEntity):
 
     _type = ALAKORO.Event
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 event_type: Optional[str] = None,
-                 timestamp: Optional[datetime] = None,
-                 depth_md: Optional[float] = None,
-                 confidence: Optional[float] = None,
-                 severity: Optional[str] = None,
-                 recommendation: Optional[str] = None,
-                 correlation_id: Optional[str] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        event_type: Optional[str] = None,
+        timestamp: Optional[datetime] = None,
+        depth_md: Optional[float] = None,
+        confidence: Optional[float] = None,
+        severity: Optional[str] = None,
+        recommendation: Optional[str] = None,
+        correlation_id: Optional[str] = None,
+    ):
         super().__init__(identifier=identifier, name=name)
         self.event_type = event_type
         self.timestamp = timestamp
@@ -111,11 +115,14 @@ class FlowEvent(Event):
 
     _type = ALAKORO.FlowEvent
 
-    def __init__(self, flow_rate_ms: Optional[float] = None,
-                 apparent_velocity_ms: Optional[float] = None,
-                 flow_direction: Optional[str] = None,
-                 discrimination: Optional[str] = None,
-                 **kwargs):
+    def __init__(
+        self,
+        flow_rate_ms: Optional[float] = None,
+        apparent_velocity_ms: Optional[float] = None,
+        flow_direction: Optional[str] = None,
+        discrimination: Optional[str] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "VelocityEstimate")
         kwargs.setdefault("name", "Flow Velocity Estimate")
         super().__init__(**kwargs)
@@ -129,8 +136,7 @@ class FlowEvent(Event):
         if self.flow_rate_ms is not None:
             graph.add((self.uri, ALAKORO.hasFlowRateMs, Literal(self.flow_rate_ms, datatype=XSD.float)))
         if self.apparent_velocity_ms is not None:
-            graph.add((self.uri, ALAKORO.hasApparentVelocityMs,
-                       Literal(self.apparent_velocity_ms, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasApparentVelocityMs, Literal(self.apparent_velocity_ms, datatype=XSD.float)))
         if self.flow_direction:
             graph.add((self.uri, ALAKORO.hasFlowDirection, Literal(self.flow_direction)))
         if self.discrimination:
@@ -159,9 +165,13 @@ class PropagacaoFissuraEvento(Event):
 
     _type = ALAKORO.PropagacaoFissuraEvento
 
-    def __init__(self, posicao_fissura_m: Optional[float] = None,
-                 abertura_ue: Optional[float] = None,
-                 taxa_ue_dia: Optional[float] = None, **kwargs):
+    def __init__(
+        self,
+        posicao_fissura_m: Optional[float] = None,
+        abertura_ue: Optional[float] = None,
+        taxa_ue_dia: Optional[float] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "CrackPropagation")
         kwargs.setdefault("name", "Propagação de Fissura")
         super().__init__(**kwargs)
@@ -172,13 +182,11 @@ class PropagacaoFissuraEvento(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         if self.posicao_fissura_m is not None:
-            graph.add((self.uri, ALAKORO.hasPosicaoFissuraM,
-                       Literal(self.posicao_fissura_m, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasPosicaoFissuraM, Literal(self.posicao_fissura_m, datatype=XSD.float)))
         if self.abertura_ue is not None:
             graph.add((self.uri, ALAKORO.hasAberturaUe, Literal(self.abertura_ue, datatype=XSD.float)))
         if self.taxa_ue_dia is not None:
-            graph.add((self.uri, ALAKORO.hasTaxaUeDia,
-                       Literal(self.taxa_ue_dia, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasTaxaUeDia, Literal(self.taxa_ue_dia, datatype=XSD.float)))
 
 
 class AberturaFissuraTermicaEvento(Event):
@@ -186,8 +194,7 @@ class AberturaFissuraTermicaEvento(Event):
 
     _type = ALAKORO.AberturaFissuraTermicaEvento
 
-    def __init__(self, posicao_m: Optional[float] = None,
-                 variacao_termica_c: Optional[float] = None, **kwargs):
+    def __init__(self, posicao_m: Optional[float] = None, variacao_termica_c: Optional[float] = None, **kwargs):
         kwargs.setdefault("event_type", "ThermalCrackOpening")
         kwargs.setdefault("name", "Abertura Térmica de Fissura")
         super().__init__(**kwargs)
@@ -199,8 +206,7 @@ class AberturaFissuraTermicaEvento(Event):
         if self.posicao_m is not None:
             graph.add((self.uri, ALAKORO.hasPosicaoM, Literal(self.posicao_m, datatype=XSD.float)))
         if self.variacao_termica_c is not None:
-            graph.add((self.uri, ALAKORO.hasVariacaoTermicaC,
-                       Literal(self.variacao_termica_c, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasVariacaoTermicaC, Literal(self.variacao_termica_c, datatype=XSD.float)))
 
 
 class EventoAcusticoFissura(Event):
@@ -208,8 +214,13 @@ class EventoAcusticoFissura(Event):
 
     _type = ALAKORO.EventoAcusticoFissura
 
-    def __init__(self, posicao_m: Optional[float] = None, energia: Optional[float] = None,
-                 taxa_eventos_h: Optional[float] = None, **kwargs):
+    def __init__(
+        self,
+        posicao_m: Optional[float] = None,
+        energia: Optional[float] = None,
+        taxa_eventos_h: Optional[float] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "CrackAcousticEmission")
         kwargs.setdefault("name", "Emissão Acústica de Fissura")
         super().__init__(**kwargs)
@@ -232,8 +243,7 @@ class AnomaliaTermicaEvento(Event):
 
     _type = ALAKORO.AnomaliaTermicaEvento
 
-    def __init__(self, posicao_m: Optional[float] = None,
-                 offset_k: Optional[float] = None, **kwargs):
+    def __init__(self, posicao_m: Optional[float] = None, offset_k: Optional[float] = None, **kwargs):
         kwargs.setdefault("event_type", "ThermalAnomaly")
         kwargs.setdefault("name", "Anomalia Térmica")
         super().__init__(**kwargs)
@@ -263,11 +273,15 @@ class DanoModalEvento(Event):
 
     _type = ALAKORO.DanoModalEvento
 
-    def __init__(self, frequencia_hz: Optional[float] = None,
-                 variacao_relativa_pct: Optional[float] = None,
-                 posicao_m: Optional[float] = None,
-                 snr_pico_db: Optional[float] = None,
-                 fwhm_hz: Optional[float] = None, **kwargs):
+    def __init__(
+        self,
+        frequencia_hz: Optional[float] = None,
+        variacao_relativa_pct: Optional[float] = None,
+        posicao_m: Optional[float] = None,
+        snr_pico_db: Optional[float] = None,
+        fwhm_hz: Optional[float] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "ModalDamage")
         kwargs.setdefault("name", "Dano Modal")
         super().__init__(**kwargs)
@@ -280,11 +294,11 @@ class DanoModalEvento(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         if self.frequencia_hz is not None:
-            graph.add((self.uri, ALAKORO.hasFrequenciaHz,
-                       Literal(self.frequencia_hz, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasFrequenciaHz, Literal(self.frequencia_hz, datatype=XSD.float)))
         if self.variacao_relativa_pct is not None:
-            graph.add((self.uri, ALAKORO.hasVariacaoRelativaPct,
-                       Literal(self.variacao_relativa_pct, datatype=XSD.float)))
+            graph.add(
+                (self.uri, ALAKORO.hasVariacaoRelativaPct, Literal(self.variacao_relativa_pct, datatype=XSD.float))
+            )
         if self.posicao_m is not None:
             graph.add((self.uri, ALAKORO.hasPosicaoM, Literal(self.posicao_m, datatype=XSD.float)))
         if self.snr_pico_db is not None:
@@ -298,8 +312,7 @@ class RecalqueEvento(Event):
 
     _type = ALAKORO.RecalqueEvento
 
-    def __init__(self, taxa_ue_dia: Optional[float] = None,
-                 posicao_m: Optional[float] = None, **kwargs):
+    def __init__(self, taxa_ue_dia: Optional[float] = None, posicao_m: Optional[float] = None, **kwargs):
         kwargs.setdefault("event_type", "DifferentialSettlement")
         kwargs.setdefault("name", "Recalque Diferencial")
         super().__init__(**kwargs)
@@ -318,6 +331,7 @@ class RecalqueEvento(Event):
 # Onda 2 (auditoria técnica) — Especialização ontológica dos eventos de poço
 # Wave 2 — Ontological specialization of well events (CL-12, IE:A-02)
 # =============================================================================
+
 
 class SlopeVelocityEvent(FlowEvent):
     """Evento de velocidade por rastreamento de inclinação / Slope velocity event.
@@ -358,9 +372,13 @@ class GasLiftValveEvent(Event):
 
     _type = ALAKORO.GasLiftValveEvent
 
-    def __init__(self, valve_depths_m: Optional[list] = None,
-                 rupture_valve_idx: Optional[int] = None,
-                 chatter_band_hz: Optional[float] = None, **kwargs):
+    def __init__(
+        self,
+        valve_depths_m: Optional[list] = None,
+        rupture_valve_idx: Optional[int] = None,
+        chatter_band_hz: Optional[float] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "gas_lift_valve")
         kwargs.setdefault("name", "Gas Lift Valve")
         super().__init__(**kwargs)
@@ -371,14 +389,11 @@ class GasLiftValveEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         for depth in self.valve_depths_m:
-            graph.add((self.uri, ALAKORO.hasValveDepthsM,
-                       Literal(depth, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasValveDepthsM, Literal(depth, datatype=XSD.float)))
         if self.rupture_valve_idx is not None:
-            graph.add((self.uri, ALAKORO.hasRuptureValveIdx,
-                       Literal(self.rupture_valve_idx, datatype=XSD.integer)))
+            graph.add((self.uri, ALAKORO.hasRuptureValveIdx, Literal(self.rupture_valve_idx, datatype=XSD.integer)))
         if self.chatter_band_hz is not None:
-            graph.add((self.uri, ALAKORO.hasChatterBandHz,
-                       Literal(self.chatter_band_hz, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasChatterBandHz, Literal(self.chatter_band_hz, datatype=XSD.float)))
 
 
 class GLVBellowRuptureEvent(Event):
@@ -395,8 +410,7 @@ class GLVBellowRuptureEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         if self.rupture_valve_idx is not None:
-            graph.add((self.uri, ALAKORO.hasRuptureValveIdx,
-                       Literal(self.rupture_valve_idx, datatype=XSD.integer)))
+            graph.add((self.uri, ALAKORO.hasRuptureValveIdx, Literal(self.rupture_valve_idx, datatype=XSD.integer)))
 
 
 class ValveChatterEvent(Event):
@@ -413,8 +427,7 @@ class ValveChatterEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         if self.chatter_band_hz is not None:
-            graph.add((self.uri, ALAKORO.hasChatterBandHz,
-                       Literal(self.chatter_band_hz, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasChatterBandHz, Literal(self.chatter_band_hz, datatype=XSD.float)))
 
 
 class FracScreenoutEvent(Event):
@@ -453,8 +466,7 @@ class FracHeightGrowthEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         if self.frac_height_m is not None:
-            graph.add((self.uri, ALAKORO.hasFracHeightM,
-                       Literal(self.frac_height_m, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasFracHeightM, Literal(self.frac_height_m, datatype=XSD.float)))
 
 
 class PerforationEffectivenessEvent(Event):
@@ -504,8 +516,7 @@ class CrossflowZonalEvent(Event):
 
     _type = ALAKORO.CrossflowZonalEvent
 
-    def __init__(self, affected_depth_range_m: Optional[list] = None,
-                 channel_count: Optional[int] = None, **kwargs):
+    def __init__(self, affected_depth_range_m: Optional[list] = None, channel_count: Optional[int] = None, **kwargs):
         kwargs.setdefault("event_type", "crossflow_zonal")
         kwargs.setdefault("name", "Zonal Crossflow")
         super().__init__(**kwargs)
@@ -515,11 +526,9 @@ class CrossflowZonalEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         for depth in self.affected_depth_range_m:
-            graph.add((self.uri, ALAKORO.hasAffectedDepthRangeM,
-                       Literal(depth, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasAffectedDepthRangeM, Literal(depth, datatype=XSD.float)))
         if self.channel_count is not None:
-            graph.add((self.uri, ALAKORO.hasChannelCount,
-                       Literal(self.channel_count, datatype=XSD.integer)))
+            graph.add((self.uri, ALAKORO.hasChannelCount, Literal(self.channel_count, datatype=XSD.integer)))
 
 
 class CementChannelingEvent(Event):
@@ -534,8 +543,7 @@ class CementChannelingEvent(Event):
 
     _type = ALAKORO.CementChannelingEvent
 
-    def __init__(self, affected_depth_range_m: Optional[list] = None,
-                 channel_count: Optional[int] = None, **kwargs):
+    def __init__(self, affected_depth_range_m: Optional[list] = None, channel_count: Optional[int] = None, **kwargs):
         kwargs.setdefault("event_type", "cement_channeling")
         kwargs.setdefault("name", "Cement Channeling")
         super().__init__(**kwargs)
@@ -545,16 +553,15 @@ class CementChannelingEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         for depth in self.affected_depth_range_m:
-            graph.add((self.uri, ALAKORO.hasAffectedDepthRangeM,
-                       Literal(depth, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasAffectedDepthRangeM, Literal(depth, datatype=XSD.float)))
         if self.channel_count is not None:
-            graph.add((self.uri, ALAKORO.hasChannelCount,
-                       Literal(self.channel_count, datatype=XSD.integer)))
+            graph.add((self.uri, ALAKORO.hasChannelCount, Literal(self.channel_count, datatype=XSD.integer)))
 
 
 # =============================================================================
 # Onda 3 — CL-09: Evento de padrão morfológico de fraturamento em strain
 # =============================================================================
+
 
 class FractureMorphologyEvent(Event):
     """Evento de padrão morfológico de fraturamento em strain geomecânico (CL-09).
@@ -578,11 +585,14 @@ class FractureMorphologyEvent(Event):
 
     _type = ALAKORO.FractureMorphologyEvent
 
-    def __init__(self, morphology: Optional[str] = None,
-                 morphology_time_s: Optional[float] = None,
-                 convergence_width_m: Optional[float] = None,
-                 affected_height_m: Optional[float] = None,
-                 **kwargs):
+    def __init__(
+        self,
+        morphology: Optional[str] = None,
+        morphology_time_s: Optional[float] = None,
+        convergence_width_m: Optional[float] = None,
+        affected_height_m: Optional[float] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "frac_morphology")
         kwargs.setdefault("name", "Padrão Morfológico de Fraturamento")
         super().__init__(**kwargs)
@@ -596,19 +606,17 @@ class FractureMorphologyEvent(Event):
         if self.morphology:
             graph.add((self.uri, ALAKORO.hasMorphology, Literal(self.morphology)))
         if self.morphology_time_s is not None:
-            graph.add((self.uri, ALAKORO.hasMorphologyTimeS,
-                       Literal(self.morphology_time_s, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasMorphologyTimeS, Literal(self.morphology_time_s, datatype=XSD.float)))
         if self.convergence_width_m is not None:
-            graph.add((self.uri, ALAKORO.hasConvergenceWidthM,
-                       Literal(self.convergence_width_m, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasConvergenceWidthM, Literal(self.convergence_width_m, datatype=XSD.float)))
         if self.affected_height_m is not None:
-            graph.add((self.uri, ALAKORO.hasAffectedHeightM,
-                       Literal(self.affected_height_m, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasAffectedHeightM, Literal(self.affected_height_m, datatype=XSD.float)))
 
 
 # =============================================================================
 # Fase 9 — CL-12: FIP (pressão de iniciação de fratura) e water breakthrough
 # =============================================================================
+
 
 class FractureInitiationPressureEvent(Event):
     """Evento de pressão de iniciação de fratura (FIP, CL-12/Fase 9, F-03).
@@ -630,10 +638,13 @@ class FractureInitiationPressureEvent(Event):
 
     _type = ALAKORO.FractureInitiationPressureEvent
 
-    def __init__(self, fip_pressure_mpa: Optional[float] = None,
-                 fip_flow_m3_min: Optional[float] = None,
-                 r2_ajuste: Optional[float] = None,
-                 **kwargs):
+    def __init__(
+        self,
+        fip_pressure_mpa: Optional[float] = None,
+        fip_flow_m3_min: Optional[float] = None,
+        r2_ajuste: Optional[float] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "fip")
         kwargs.setdefault("name", "Pressão de Iniciação de Fratura (FIP)")
         super().__init__(**kwargs)
@@ -644,14 +655,11 @@ class FractureInitiationPressureEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         if self.fip_pressure_mpa is not None:
-            graph.add((self.uri, ALAKORO.hasFipPressureMpa,
-                       Literal(self.fip_pressure_mpa, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasFipPressureMpa, Literal(self.fip_pressure_mpa, datatype=XSD.float)))
         if self.fip_flow_m3_min is not None:
-            graph.add((self.uri, ALAKORO.hasFipFlowM3Min,
-                       Literal(self.fip_flow_m3_min, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasFipFlowM3Min, Literal(self.fip_flow_m3_min, datatype=XSD.float)))
         if self.r2_ajuste is not None:
-            graph.add((self.uri, ALAKORO.hasR2Ajuste,
-                       Literal(self.r2_ajuste, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasR2Ajuste, Literal(self.r2_ajuste, datatype=XSD.float)))
 
 
 class WaterBreakthroughEvent(Event):
@@ -673,10 +681,13 @@ class WaterBreakthroughEvent(Event):
 
     _type = ALAKORO.WaterBreakthroughEvent
 
-    def __init__(self, delta_t_over_xf: Optional[float] = None,
-                 cluster_width_m: Optional[float] = None,
-                 cluster_depth_range_m: Optional[Tuple[float, float]] = None,
-                 **kwargs):
+    def __init__(
+        self,
+        delta_t_over_xf: Optional[float] = None,
+        cluster_width_m: Optional[float] = None,
+        cluster_depth_range_m: Optional[Tuple[float, float]] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "water_breakthrough")
         kwargs.setdefault("name", "Avanço de Água (Water Breakthrough)")
         super().__init__(**kwargs)
@@ -687,20 +698,18 @@ class WaterBreakthroughEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         if self.delta_t_over_xf is not None:
-            graph.add((self.uri, ALAKORO.hasDeltaTOverXf,
-                       Literal(self.delta_t_over_xf, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasDeltaTOverXf, Literal(self.delta_t_over_xf, datatype=XSD.float)))
         if self.cluster_width_m is not None:
-            graph.add((self.uri, ALAKORO.hasClusterWidthM,
-                       Literal(self.cluster_width_m, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasClusterWidthM, Literal(self.cluster_width_m, datatype=XSD.float)))
         if self.cluster_depth_range_m is not None:
             for profundidade in self.cluster_depth_range_m:
-                graph.add((self.uri, ALAKORO.hasClusterDepthRangeM,
-                           Literal(profundidade, datatype=XSD.float)))
+                graph.add((self.uri, ALAKORO.hasClusterDepthRangeM, Literal(profundidade, datatype=XSD.float)))
 
 
 # =============================================================================
 # Fase 8 — Geomecânica: crescimento de fratura hidráulica KGD (GeomecModelRule)
 # =============================================================================
+
 
 class HydraulicFractureGrowthEvent(Event):
     """Evento de crescimento de fratura hidráulica KGD (Fase 8).
@@ -727,11 +736,14 @@ class HydraulicFractureGrowthEvent(Event):
 
     _type = ALAKORO.HydraulicFractureGrowthEvent
 
-    def __init__(self, frac_half_length_m: Optional[float] = None,
-                 frac_net_pressure_mpa: Optional[float] = None,
-                 frac_max_width_mm: Optional[float] = None,
-                 regime: Optional[str] = None,
-                 **kwargs):
+    def __init__(
+        self,
+        frac_half_length_m: Optional[float] = None,
+        frac_net_pressure_mpa: Optional[float] = None,
+        frac_max_width_mm: Optional[float] = None,
+        regime: Optional[str] = None,
+        **kwargs,
+    ):
         kwargs.setdefault("event_type", "hydraulic_fracture_growth")
         kwargs.setdefault("name", "Crescimento de Fratura Hidráulica (KGD)")
         super().__init__(**kwargs)
@@ -743,13 +755,12 @@ class HydraulicFractureGrowthEvent(Event):
     def _attach(self, graph: Graph):
         super()._attach(graph)
         if self.frac_half_length_m is not None:
-            graph.add((self.uri, ALAKORO.hasFracHalfLengthM,
-                       Literal(self.frac_half_length_m, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasFracHalfLengthM, Literal(self.frac_half_length_m, datatype=XSD.float)))
         if self.frac_net_pressure_mpa is not None:
-            graph.add((self.uri, ALAKORO.hasFracNetPressureMpa,
-                       Literal(self.frac_net_pressure_mpa, datatype=XSD.float)))
+            graph.add(
+                (self.uri, ALAKORO.hasFracNetPressureMpa, Literal(self.frac_net_pressure_mpa, datatype=XSD.float))
+            )
         if self.frac_max_width_mm is not None:
-            graph.add((self.uri, ALAKORO.hasFracMaxWidthMm,
-                       Literal(self.frac_max_width_mm, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasFracMaxWidthMm, Literal(self.frac_max_width_mm, datatype=XSD.float)))
         if self.regime:
             graph.add((self.uri, ALAKORO.hasFracRegime, Literal(self.regime)))

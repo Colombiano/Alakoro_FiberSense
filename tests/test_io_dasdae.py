@@ -3,9 +3,7 @@ Testes da Fase 2 — Integração DASDAE (DASCore/Xdas).
 """
 
 import numpy as np
-import pytest
 
-import dascore as dc
 from dascore import Patch
 
 from alakoro.io.alakoro_spool import AlakoroPatch, AlakoroSpool

@@ -20,7 +20,7 @@ scheme) otherwise.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
@@ -122,9 +122,7 @@ def _valida_indices_observacao(indices_observacao, n_passos: int) -> np.ndarray:
     if indices.size == 0:
         raise ValueError("indices_observacao não pode ser vazio")
     if not np.issubdtype(indices.dtype, np.integer):
-        if np.issubdtype(indices.dtype, np.floating) and np.all(
-            np.isfinite(indices) & (indices == np.floor(indices))
-        ):
+        if np.issubdtype(indices.dtype, np.floating) and np.all(np.isfinite(indices) & (indices == np.floor(indices))):
             indices = indices.astype(np.int64)
         else:
             raise ValueError("indices_observacao deve conter apenas inteiros")
@@ -152,8 +150,7 @@ def _valida_g_d(G, dados) -> Tuple[np.ndarray, np.ndarray]:
         raise ValueError(f"dados deve ser um vetor 1D; recebido {d_arr.ndim}D")
     if d_arr.size != n_obs_total:
         raise ValueError(
-            f"dados deve ter tamanho n_obs_total (= n_obs * n_z = {n_obs_total}); "
-            f"recebido {d_arr.size}"
+            f"dados deve ter tamanho n_obs_total (= n_obs * n_z = {n_obs_total}); " f"recebido {d_arr.size}"
         )
     if not np.all(np.isfinite(G_arr)):
         raise ValueError("G contém valores NaN/Inf (CL-01)")
@@ -189,33 +186,41 @@ def _sistema_implicito_numpy(n_z: int, r: float) -> np.ndarray:
 
 
 def _fonte_boxcar_dt_numpy(
-    z0_m: float, dz_m: float, n_z: int, centro_m: float, meia_largura_m: float,
-    forca: float, dt_s: float,
+    z0_m: float,
+    dz_m: float,
+    n_z: int,
+    centro_m: float,
+    meia_largura_m: float,
+    forca: float,
+    dt_s: float,
 ) -> np.ndarray:
     """Termo fonte boxcar normalizado (integral 1 em z) multiplicado por Δt."""
     s_dt = np.zeros(n_z, dtype=np.float64)
     altura_dt = forca * dt_s / (2.0 * meia_largura_m)
-    tol = (
-        meia_largura_m * np.finfo(np.float64).eps * 8.0
-        + dz_m * np.finfo(np.float64).eps * 8.0
-    )
+    tol = meia_largura_m * np.finfo(np.float64).eps * 8.0 + dz_m * np.finfo(np.float64).eps * 8.0
     z = z0_m + np.arange(n_z, dtype=np.float64) * dz_m
     s_dt[np.abs(z - centro_m) <= meia_largura_m + tol] = altura_dt
     return s_dt
 
 
 def _forward_model_numpy(
-    z0_m, n_z, dz_m, alpha_m2_s, dt_s, n_passos, fonte_centros_m,
-    fonte_meias_larguras_m, forcas, indices_observacao,
+    z0_m,
+    n_z,
+    dz_m,
+    alpha_m2_s,
+    dt_s,
+    n_passos,
+    fonte_centros_m,
+    fonte_meias_larguras_m,
+    forcas,
+    indices_observacao,
 ) -> np.ndarray:
     """Forward model 1D em NumPy: Euler implícito, Neumann, boxcar."""
     dz, alpha, dt, n_z, n_passos = _valida_malha_tempo(dz_m, alpha_m2_s, dt_s, n_z, n_passos)
     centros, meias = _valida_fontes(fonte_centros_m, fonte_meias_larguras_m)
     forcas = np.asarray(forcas, dtype=np.float64)
     if forcas.ndim != 1 or forcas.size != centros.size:
-        raise ValueError(
-            f"forcas deve ter tamanho n_fontes (= {centros.size}); recebido {forcas.shape}"
-        )
+        raise ValueError(f"forcas deve ter tamanho n_fontes (= {centros.size}); recebido {forcas.shape}")
     if not np.all(np.isfinite(forcas)):
         raise ValueError("forcas contém valores NaN/Inf (CL-01)")
     indices = _valida_indices_observacao(indices_observacao, n_passos)
@@ -225,9 +230,7 @@ def _forward_model_numpy(
     # Fonte total Δt·s(z): soma das boxcars (linear nas forças).
     fonte_dt = np.zeros(n_z, dtype=np.float64)
     for j in range(centros.size):
-        fonte_dt += _fonte_boxcar_dt_numpy(
-            z0_m, dz, n_z, centros[j], meias[j], forcas[j], dt
-        )
+        fonte_dt += _fonte_boxcar_dt_numpy(z0_m, dz, n_z, centros[j], meias[j], forcas[j], dt)
 
     T = np.zeros(n_z, dtype=np.float64)
     saida = np.zeros((indices.size, n_z), dtype=np.float64)
@@ -284,8 +287,7 @@ def _tikhonov_numpy(G, dados, lambda_, diff_order) -> np.ndarray:
         return np.linalg.solve(A, b)
     except np.linalg.LinAlgError as exc:
         raise ValueError(
-            "matriz do sistema (GᵀG + λ²LᵀL) é singular ou mal condicionada; "
-            "aumente lambda ou verifique as fontes"
+            "matriz do sistema (GᵀG + λ²LᵀL) é singular ou mal condicionada; " "aumente lambda ou verifique as fontes"
         ) from exc
 
 
@@ -422,9 +424,7 @@ def modelo_direto_1d(
     centros, meias = _valida_fontes(fonte_centros_m, fonte_meias_larguras_m)
     forcas_arr = np.asarray(forcas, dtype=np.float64)
     if forcas_arr.ndim != 1 or forcas_arr.size != centros.size:
-        raise ValueError(
-            f"forcas deve ter tamanho n_fontes (= {centros.size}); recebido {forcas_arr.shape}"
-        )
+        raise ValueError(f"forcas deve ter tamanho n_fontes (= {centros.size}); recebido {forcas_arr.shape}")
     if not np.all(np.isfinite(forcas_arr)):
         raise ValueError("forcas contém valores NaN/Inf (CL-01)")
     indices = _valida_indices_observacao(indices_observacao, n_passos)
@@ -432,14 +432,30 @@ def modelo_direto_1d(
     if _CPP_INVERSAO_DISPONIVEL:
         return np.asarray(
             _cpp_forward(
-                float(z0_m), n_z, dz, alpha, dt, n_passos,
-                centros, meias, forcas_arr, indices,
+                float(z0_m),
+                n_z,
+                dz,
+                alpha,
+                dt,
+                n_passos,
+                centros,
+                meias,
+                forcas_arr,
+                indices,
             ),
             dtype=np.float64,
         )
     return _forward_model_numpy(
-        float(z0_m), n_z, dz, alpha, dt, n_passos,
-        centros, meias, forcas_arr, indices,
+        float(z0_m),
+        n_z,
+        dz,
+        alpha,
+        dt,
+        n_passos,
+        centros,
+        meias,
+        forcas_arr,
+        indices,
     )
 
 
@@ -507,8 +523,15 @@ def monta_operador_g(
     if _CPP_INVERSAO_DISPONIVEL:
         return np.asarray(
             _cpp_monta_g(
-                float(z0_m), n_z, dz, alpha, dt, n_passos,
-                centros, meias, indices,
+                float(z0_m),
+                n_z,
+                dz,
+                alpha,
+                dt,
+                n_passos,
+                centros,
+                meias,
+                indices,
             ),
             dtype=np.float64,
         )
@@ -520,8 +543,16 @@ def monta_operador_g(
         e_j = np.zeros(n_fontes, dtype=np.float64)
         e_j[j] = 1.0
         coluna = _forward_model_numpy(
-            float(z0_m), n_z, dz, alpha, dt, n_passos,
-            centros, meias, e_j, indices,
+            float(z0_m),
+            n_z,
+            dz,
+            alpha,
+            dt,
+            n_passos,
+            centros,
+            meias,
+            e_j,
+            indices,
         )
         G[:, j] = coluna.reshape(-1)
     return G
@@ -556,9 +587,7 @@ def aplica_operador_g(G, forcas) -> np.ndarray:
         raise ValueError(f"G deve ser uma matriz 2D (n_obs_total, n_fontes); recebido {G_arr.ndim}D")
     m = np.asarray(forcas, dtype=np.float64)
     if m.ndim != 1 or m.size != G_arr.shape[1]:
-        raise ValueError(
-            f"forcas deve ter tamanho n_fontes (= {G_arr.shape[1]}); recebido {m.shape}"
-        )
+        raise ValueError(f"forcas deve ter tamanho n_fontes (= {G_arr.shape[1]}); recebido {m.shape}")
     if not np.all(np.isfinite(m)):
         raise ValueError("forcas contém valores NaN/Inf (CL-01)")
     if _CPP_INVERSAO_DISPONIVEL:
@@ -684,16 +713,12 @@ def _extrai_intervalos(intervalos) -> Tuple[np.ndarray, np.ndarray]:
                 meias.append(float(item["meia_largura_m"]))
             except KeyError as exc:
                 raise ValueError(
-                    "dicts de intervalo precisam das chaves 'centro_m' e "
-                    f"'meia_largura_m'; faltou {exc}"
+                    "dicts de intervalo precisam das chaves 'centro_m' e " f"'meia_largura_m'; faltou {exc}"
                 ) from exc
         else:
             par = tuple(item)
             if len(par) != 2:
-                raise ValueError(
-                    "cada intervalo deve ser (centro_m, meia_largura_m) ou um "
-                    f"dict; recebido {item!r}"
-                )
+                raise ValueError("cada intervalo deve ser (centro_m, meia_largura_m) ou um " f"dict; recebido {item!r}")
             centros.append(float(par[0]))
             meias.append(float(par[1]))
     return _valida_fontes(centros, meias)
@@ -788,27 +813,19 @@ def invert_thermal_flow_profile(
         "n_passos": int(n_passos) if n_passos is not None else base.get("n_passos"),
         "intervalos": intervalos if intervalos is not None else base.get("intervalos"),
         "indices_observacao": (
-            indices_observacao
-            if indices_observacao is not None
-            else base.get("indices_observacao")
+            indices_observacao if indices_observacao is not None else base.get("indices_observacao")
         ),
         "diff_order": diff_order if diff_order != 1 else int(base.get("diff_order", 1)),
-        "faixa_lambda": (
-            faixa_lambda if faixa_lambda is not None else base.get("faixa_lambda")
-        ),
+        "faixa_lambda": (faixa_lambda if faixa_lambda is not None else base.get("faixa_lambda")),
         "n_lambdas": n_lambdas if n_lambdas != 40 else int(base.get("n_lambdas", 40)),
     }
     faltantes = [
         chave
-        for chave in ("z0_m", "n_z", "dz_m", "alpha_m2_s", "dt_s", "n_passos",
-                      "intervalos", "indices_observacao")
+        for chave in ("z0_m", "n_z", "dz_m", "alpha_m2_s", "dt_s", "n_passos", "intervalos", "indices_observacao")
         if parametros[chave] is None
     ]
     if faltantes:
-        raise ValueError(
-            "parâmetros obrigatórios ausentes (nem em kwargs nem em cfg): "
-            + ", ".join(faltantes)
-        )
+        raise ValueError("parâmetros obrigatórios ausentes (nem em kwargs nem em cfg): " + ", ".join(faltantes))
 
     dados_arr = np.asarray(dados, dtype=np.float64).reshape(-1)
     if not np.all(np.isfinite(dados_arr)):
@@ -831,19 +848,21 @@ def invert_thermal_flow_profile(
             raise ValueError("faixa_lambda deve ser (lo, hi) com 0 < lo < hi")
 
     G = monta_operador_g(
-        parametros["z0_m"], parametros["n_z"], parametros["dz_m"],
-        parametros["alpha_m2_s"], parametros["dt_s"], parametros["n_passos"],
-        centros, meias, parametros["indices_observacao"],
+        parametros["z0_m"],
+        parametros["n_z"],
+        parametros["dz_m"],
+        parametros["alpha_m2_s"],
+        parametros["dt_s"],
+        parametros["n_passos"],
+        centros,
+        meias,
+        parametros["indices_observacao"],
     )
     n_obs_total, n_fontes = G.shape
     if dados_arr.size != n_obs_total:
-        raise ValueError(
-            f"dados deve ter n_obs*n_z = {n_obs_total} elementos; recebido {dados_arr.size}"
-        )
+        raise ValueError(f"dados deve ter n_obs*n_z = {n_obs_total} elementos; recebido {dados_arr.size}")
 
-    lambdas = lo * np.power(
-        (hi / lo), np.arange(n_lambdas, dtype=np.float64) / (n_lambdas - 1)
-    )
+    lambdas = lo * np.power((hi / lo), np.arange(n_lambdas, dtype=np.float64) / (n_lambdas - 1))
     curva = curva_l(G, dados_arr, lambdas, diff_order=ordem)
     indice_otimo = int(curva["indice_otimo"])
     lambda_otimo = float(curva["lambdas"][indice_otimo])
@@ -918,10 +937,7 @@ def carrega_config_inversao(caminho: str) -> Dict[str, Any]:
             from lupa import lua_type
 
             if lua_type(tabela) != "table":
-                raise ValueError(
-                    "o script de configuração deve retornar uma tabela Lua "
-                    "(return { ... })"
-                )
+                raise ValueError("o script de configuração deve retornar uma tabela Lua " "(return { ... })")
             tabela = tabela_para_dict(tabela)
         except ImportError:
             raise

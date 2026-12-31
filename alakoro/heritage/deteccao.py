@@ -76,8 +76,8 @@ def limiar_otsu(valores: np.ndarray, n_bins: int = 256) -> float:
     centros = 0.5 * (bordas[:-1] + bordas[1:])
     pesos = hist.astype(float)
     pesos /= pesos.sum()
-    omega = np.cumsum(pesos)                     # P(classe <= k)
-    mu = np.cumsum(pesos * centros)              # momento acumulado
+    omega = np.cumsum(pesos)  # P(classe <= k)
+    mu = np.cumsum(pesos * centros)  # momento acumulado
     mu_t = mu[-1]
     denominador = omega * (1.0 - omega)
     sigma_b2 = np.where(
@@ -93,7 +93,7 @@ def _tamanho_elemento_estruturante(raio_mm: float, gsd_m_px: float) -> int:
     tamanho = int(round(raio_mm / (1000.0 * gsd_m_px)))
     tamanho = max(3, tamanho)  # piso absoluto [pixel] para GSDs muito finos
     if tamanho % 2 == 0:
-        tamanho += 1           # centro simétrico no pixel central
+        tamanho += 1  # centro simétrico no pixel central
     return tamanho
 
 
@@ -105,15 +105,11 @@ def _blackhat(imagem: np.ndarray, tamanho: int) -> np.ndarray:
     """
     raio = tamanho // 2
     padded = np.pad(imagem, raio, mode="edge")
-    fechamento = ndimage.grey_erosion(
-        ndimage.grey_dilation(padded, size=tamanho), size=tamanho
-    )
+    fechamento = ndimage.grey_erosion(ndimage.grey_dilation(padded, size=tamanho), size=tamanho)
     return np.clip(fechamento[raio:-raio, raio:-raio] - imagem, 0.0, None)
 
 
-def _mantem_por_contraste(
-    mascara: np.ndarray, realce: np.ndarray, contraste_min: float
-) -> np.ndarray:
+def _mantem_por_contraste(mascara: np.ndarray, realce: np.ndarray, contraste_min: float) -> np.ndarray:
     """Aplica o piso absoluto de contraste do blackhat (guard do Otsu degenerado).
 
     Sem fissuras, o histograma do blackhat é unimodal (só ruído) e o limiar
@@ -148,34 +144,24 @@ def _esqueletiza_zhang_suen(mascara: np.ndarray, max_iteracoes: int = 200) -> np
         removeu = False
         for passo in (1, 2):
             p = img
-            p2 = p[0:-2, 1:-1]   # N
-            p3 = p[0:-2, 2:]     # NE
-            p4 = p[1:-1, 2:]     # E
-            p5 = p[2:, 2:]       # SE
-            p6 = p[2:, 1:-1]     # S
-            p7 = p[2:, 0:-2]     # SW
-            p8 = p[1:-1, 0:-2]   # W
-            p9 = p[0:-2, 0:-2]   # NW
+            p2 = p[0:-2, 1:-1]  # N
+            p3 = p[0:-2, 2:]  # NE
+            p4 = p[1:-1, 2:]  # E
+            p5 = p[2:, 2:]  # SE
+            p6 = p[2:, 1:-1]  # S
+            p7 = p[2:, 0:-2]  # SW
+            p8 = p[1:-1, 0:-2]  # W
+            p9 = p[0:-2, 0:-2]  # NW
             vizinhos = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9
             sequencia = (p2, p3, p4, p5, p6, p7, p8, p9)
-            transicoes = sum(
-                (sequencia[i] == 0) & (sequencia[(i + 1) % 8] == 1)
-                for i in range(8)
-            )
+            transicoes = sum((sequencia[i] == 0) & (sequencia[(i + 1) % 8] == 1) for i in range(8))
             if passo == 1:
                 cond3 = (p2 * p4 * p6) == 0
                 cond4 = (p4 * p6 * p8) == 0
             else:
                 cond3 = (p2 * p4 * p8) == 0
                 cond4 = (p2 * p6 * p8) == 0
-            remover = (
-                (p[1:-1, 1:-1] == 1)
-                & (vizinhos >= 2)
-                & (vizinhos <= 6)
-                & (transicoes == 1)
-                & cond3
-                & cond4
-            )
+            remover = (p[1:-1, 1:-1] == 1) & (vizinhos >= 2) & (vizinhos <= 6) & (transicoes == 1) & cond3 & cond4
             if remover.any():
                 img[1:-1, 1:-1][remover] = 0
                 removeu = True
@@ -184,9 +170,7 @@ def _esqueletiza_zhang_suen(mascara: np.ndarray, max_iteracoes: int = 200) -> np
     return img[1:-1, 1:-1].astype(bool)
 
 
-def _comprimento_esqueleto_m(
-    esqueleto: np.ndarray, gsd_m_px: float, corrige_diagonal: bool
-) -> float:
+def _comprimento_esqueleto_m(esqueleto: np.ndarray, gsd_m_px: float, corrige_diagonal: bool) -> float:
     """Comprimento do esqueleto [m] com convenção de passos explícita.
 
     Convenção: cada par de pixels do esqueleto 4-conectados soma ``gsd_m_px``;
@@ -195,12 +179,8 @@ def _comprimento_esqueleto_m(
     ~29%); pixels isolados (sem vizinho no esqueleto) somam ``gsd_m_px``.
     """
     e = esqueleto
-    pares_ortogonais = int(np.count_nonzero(e[:, :-1] & e[:, 1:])) + int(
-        np.count_nonzero(e[:-1, :] & e[1:, :])
-    )
-    pares_diagonais = int(np.count_nonzero(e[:-1, :-1] & e[1:, 1:])) + int(
-        np.count_nonzero(e[:-1, 1:] & e[1:, :-1])
-    )
+    pares_ortogonais = int(np.count_nonzero(e[:, :-1] & e[:, 1:])) + int(np.count_nonzero(e[:-1, :] & e[1:, :]))
+    pares_diagonais = int(np.count_nonzero(e[:-1, :-1] & e[1:, 1:])) + int(np.count_nonzero(e[:-1, 1:] & e[1:, :-1]))
     n_vizinhos = ndimage.convolve(e.astype(int), _KERNEL_8, mode="constant")
     isolados = int(np.count_nonzero(e & (n_vizinhos == 0)))
     passo_diagonal = np.sqrt(2.0) if corrige_diagonal else 1.0
@@ -223,9 +203,7 @@ def _largura_media_m(mascara: np.ndarray, esqueleto: np.ndarray, gsd_m_px: float
     return 2.0 * raio_px * gsd_m_px
 
 
-def _orientacao_densidade_esqueleto(
-    esqueleto: np.ndarray, sigma_tensor_px: float, sigma_densidade_px: float
-) -> tuple:
+def _orientacao_densidade_esqueleto(esqueleto: np.ndarray, sigma_tensor_px: float, sigma_densidade_px: float) -> tuple:
     """Tangente [rad] e densidade [0,1] do esqueleto (contrato do roteador).
 
     Orientação: tensor de estrutura J = Gaussiana([∇f∇fᵀ]) dos gradientes
@@ -335,9 +313,7 @@ def detecta_fissuras(
 
     # 1) Suavização leve do ruído de sensor (opcional) e realce blackhat.
     if float(sigma_suavizacao_px) > 0.0:
-        imagem = ndimage.gaussian_filter(
-            imagem, float(sigma_suavizacao_px), mode="nearest"
-        )
+        imagem = ndimage.gaussian_filter(imagem, float(sigma_suavizacao_px), mode="nearest")
     tamanho = _tamanho_elemento_estruturante(float(raio_realce_mm), gsd)
     realce = _blackhat(imagem, tamanho)
 

@@ -94,7 +94,6 @@ class TestParserMalha:
     def test_binary_little_endian_carregado(self, tmp_path):
         # 1 triângulo + atlas, header ascii e corpo binário construído na mão.
         verts = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype="<f4")
-        idx = np.array([3, 0, 1, 2], dtype=np.uint8)  # count=3 como uchar
         corpo = verts.tobytes()
         corpo += struct.pack("<B3I", 3, 0, 1, 2)
         corpo += struct.pack("<B6f", 6, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0)
@@ -114,8 +113,7 @@ class TestParserMalha:
     def test_big_endian_recusado_pt(self, tmp_path):
         ply = tmp_path / "m.ply"
         ply.write_text(
-            "ply\nformat binary_big_endian 1.0\nelement vertex 1\n"
-            "property float x\nend_header\n",
+            "ply\nformat binary_big_endian 1.0\nelement vertex 1\n" "property float x\nend_header\n",
             encoding="ascii",
         )
         with pytest.raises(ValueError, match="big-endian"):
@@ -182,8 +180,6 @@ class TestOrtofotoDaMalha:
     def test_zbuffer_escolhe_superficie_mais_proxima(self, tmp_path):
         # Duas camadas paralelas cobrindo o mesmo domínio: a mais próxima do
         # observador (menor profundidade ao longo da normal) vence TUDO.
-        from alakoro.heritage.nuvem import ajusta_plano, projeta_para_plano
-
         _quad_ascii(tmp_path / "frente.ply", profundidades=(0.0, 0.0, 0.0, 0.0))
         _quad_ascii(tmp_path / "tras.ply", profundidades=(0.8, 0.8, 0.8, 0.8))
         atlas = np.zeros((1, 1, 3), dtype=np.uint8)
@@ -194,8 +190,7 @@ class TestOrtofotoDaMalha:
         prof_f = np.nanmean(res_f["profundidade"])
         prof_t = np.nanmean(res_t["profundidade"])
         vencedora, cor_esperada = (
-            (tmp_path / "frente.ply", (0, 200, 0)) if prof_f < prof_t
-            else (tmp_path / "tras.ply", (0, 200, 0))
+            (tmp_path / "frente.ply", (0, 200, 0)) if prof_f < prof_t else (tmp_path / "tras.ply", (0, 200, 0))
         )
         res = gera_ortofoto_da_malha(vencedora, resolucao_m_px=0.5)
         assert np.all(res["imagem"] == cor_esperada)
@@ -239,22 +234,16 @@ class TestIntegracaoFotogrametria:
         (tmp_path / "mvs").mkdir()
         _quad_ascii(tmp_path / "mvs" / "scene_dense_mesh_texture.ply")
         _atlas_duas_cores(tmp_path / "mvs" / "atlas.png")
-        cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida"
-        )
+        cfg = ConfigFotogrametria(dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida")
         # dir_saida distinto: a função deve usar <dir_saida>/mvs padrão do
         # pipeline — então colocamos a malha lá.
         (tmp_path / "saida" / "mvs").mkdir(parents=True)
         (tmp_path / "mvs" / "scene_dense_mesh_texture.ply").rename(
             tmp_path / "saida" / "mvs" / "scene_dense_mesh_texture.ply"
         )
-        (tmp_path / "mvs" / "atlas.png").rename(
-            tmp_path / "saida" / "mvs" / "atlas.png"
-        )
+        (tmp_path / "mvs" / "atlas.png").rename(tmp_path / "saida" / "mvs" / "atlas.png")
         progresso = []
-        res = gera_ortofoto_da_malha(
-            cfg, resolucao_m_px=0.5, progresso=lambda f, m: progresso.append((f, m))
-        )
+        res = gera_ortofoto_da_malha(cfg, resolucao_m_px=0.5, progresso=lambda f, m: progresso.append((f, m)))
         assert res["caminho_ortofoto"].is_file()
         assert res["metodo"] == "colmap-malha"
         assert res["gsd_m_px"] == pytest.approx(0.5)
@@ -269,9 +258,7 @@ class TestIntegracaoFotogrametria:
             gera_ortofoto_da_malha,
         )
 
-        cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida"
-        )
+        cfg = ConfigFotogrametria(dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida")
         with pytest.raises(RuntimeError, match="texturizar=True"):
             gera_ortofoto_da_malha(cfg)
 
@@ -282,9 +269,7 @@ class TestIntegracaoFotogrametria:
         )
 
         (tmp_path / "fotos").mkdir()
-        cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida"
-        )
+        cfg = ConfigFotogrametria(dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida")
         cmds = comandos_colmap(cfg)
         rec = next(c for c in cmds if c[0] == "ReconstructMesh")
         assert "--archive-type" in rec and rec[rec.index("--archive-type") + 1] == "2"
@@ -301,18 +286,16 @@ class TestIntegracaoFotogrametria:
         )
 
         (tmp_path / "fotos").mkdir()
-        cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida"
-        )
+        cfg = ConfigFotogrametria(dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida")
         mapper = next(c for c in comandos_colmap(cfg) if c[1] == "mapper")
         assert "--Mapper.multiple_models" in mapper
         assert mapper[mapper.index("--Mapper.multiple_models") + 1] == "0"
         undistort = next(c for c in comandos_colmap(cfg) if c[1] == "image_undistorter")
         # todas as etapas COLMAP usam o mesmo binário escolhido
         cmds = comandos_colmap(cfg)
-        binarios = {c[0] for c in cmds if c[1] in (
-            "feature_extractor", "exhaustive_matcher", "mapper", "image_undistorter"
-        )}
+        binarios = {
+            c[0] for c in cmds if c[1] in ("feature_extractor", "exhaustive_matcher", "mapper", "image_undistorter")
+        }
         assert len(binarios) == 1
         assert str(tmp_path / "saida" / "colmap" / "sparse" / "0") in undistort
 
@@ -323,9 +306,7 @@ class TestIntegracaoFotogrametria:
         )
 
         (tmp_path / "fotos").mkdir()
-        cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida", texturizar=True
-        )
+        cfg = ConfigFotogrametria(dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida", texturizar=True)
         tex = next(c for c in comandos_colmap(cfg) if c[0] == "TextureMesh")
         assert tex[tex.index("--global-seam-leveling") + 1] == "0"
         assert tex[tex.index("--local-seam-leveling") + 1] == "0"

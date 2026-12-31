@@ -12,7 +12,7 @@ from alakoro.io.alakoro_spool import AlakoroPatch
 from alakoro.io.streaming import KafkaStreamDriver
 
 try:
-    import kafka
+    import kafka  # noqa: F401 - sonda de disponibilidade do extra
 
     HAS_KAFKA = True
 except ImportError:
@@ -44,8 +44,10 @@ def test_kafka_driver_connect_publishes_profile():
     mock_consumer = MagicMock()
     mock_producer = MagicMock()
 
-    with patch("kafka.KafkaConsumer", return_value=mock_consumer), \
-         patch("kafka.KafkaProducer", return_value=mock_producer):
+    with (
+        patch("kafka.KafkaConsumer", return_value=mock_consumer),
+        patch("kafka.KafkaProducer", return_value=mock_producer),
+    ):
         driver.connect(profile={"well_id": "W-01", "gauge_length_m": 10.0})
 
     assert driver._consumer is mock_consumer

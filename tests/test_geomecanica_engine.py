@@ -59,8 +59,7 @@ def _geomec_evento(engine=None, **geomec_kwargs):
     engine = engine or InferenceEngine()
     geomec = dict(GEOMEC_BASE)
     geomec.update(geomec_kwargs)
-    eventos = engine.infer(
-        _dts(), sampling_rate_hz=1000.0, depth_step_m=1.0, geomec=geomec)
+    eventos = engine.infer(_dts(), sampling_rate_hz=1000.0, depth_step_m=1.0, geomec=geomec)
     geo = [e for e in eventos if isinstance(e, HydraulicFractureGrowthEvent)]
     assert len(geo) == 1, f"esperado 1 evento geomecânico, obtido {len(geo)}"
     return geo[0]
@@ -69,6 +68,7 @@ def _geomec_evento(engine=None, **geomec_kwargs):
 # =============================================================================
 # GeomecModelRule — evento aditivo da Fase 8
 # =============================================================================
+
 
 class TestGeomecModelRule:
     def test_evento_hydraulic_fracture_growth_regime_tenacidade(self):
@@ -124,29 +124,27 @@ class TestGeomecModelRule:
         meta.sampling_rate_hz = 1000.0
         meta.depth_step_m = 1.0
         geomec_invalido = dict(GEOMEC_BASE, n_passos=10)
-        resultados = engine._engine.infer(
-            _dts(), None, meta, geomec=geomec_invalido)
-        assert all(r.event_type != "hydraulic_fracture_growth"
-                   for r in resultados)
+        resultados = engine._engine.infer(_dts(), None, meta, geomec=geomec_invalido)
+        assert all(r.event_type != "hydraulic_fracture_growth" for r in resultados)
 
 
 # =============================================================================
 # Validações PT do dict geomec (wrapper Python)
 # =============================================================================
 
+
 class TestValidacaoGeomec:
     @pytest.mark.parametrize(
         "geomec, match",
         [
-            ({k: v for k, v in GEOMEC_BASE.items() if k != "e_pascal"},
-             "e_pascal"),                                   # chave ausente
+            ({k: v for k, v in GEOMEC_BASE.items() if k != "e_pascal"}, "e_pascal"),  # chave ausente
             (dict(GEOMEC_BASE, regime="banana"), "regime"),  # regime desconhecido
-            (dict(GEOMEC_BASE, n_passos=10), "n_passos"),    # n_passos < 50
-            (dict(GEOMEC_BASE, n_x=32), "n_x"),              # n_x < 64
+            (dict(GEOMEC_BASE, n_passos=10), "n_passos"),  # n_passos < 50
+            (dict(GEOMEC_BASE, n_x=32), "n_x"),  # n_x < 64
             (dict(GEOMEC_BASE, e_pascal="20e9"), "e_pascal"),  # tipo errado
             (dict(GEOMEC_BASE, vazao_m3_s=float("nan")), "finito"),
-            (dict(GEOMEC_BASE, poisson=0.6), None),          # passa no wrapper;
-                                                             # regra silencia
+            (dict(GEOMEC_BASE, poisson=0.6), None),  # passa no wrapper;
+            # regra silencia
         ],
     )
     def test_dicts_malformados(self, geomec, match):
@@ -155,10 +153,8 @@ class TestValidacaoGeomec:
             # poisson=0.6 é rejeitado pelo núcleo (ν ∈ [0, 0.5)); a regra é
             # silenciosa dentro da corrotina (quirk 21) → nenhum evento,
             # nunca terminate.
-            eventos = engine.infer(
-                _dts(), sampling_rate_hz=1000.0, geomec=geomec)
-            assert all(not isinstance(e, HydraulicFractureGrowthEvent)
-                       for e in eventos)
+            eventos = engine.infer(_dts(), sampling_rate_hz=1000.0, geomec=geomec)
+            assert all(not isinstance(e, HydraulicFractureGrowthEvent) for e in eventos)
             return
         with pytest.raises(ValueError, match=match):
             engine.infer(_dts(), sampling_rate_hz=1000.0, geomec=geomec)
@@ -173,11 +169,11 @@ class TestValidacaoGeomec:
 # Ontologia RDF
 # =============================================================================
 
+
 class TestOntologiaGeomec:
     def test_event_class_map_tem_20_entradas(self):
         assert len(_EVENT_CLASS_MAP) == 20
-        assert _EVENT_CLASS_MAP["hydraulic_fracture_growth"] is \
-            HydraulicFractureGrowthEvent
+        assert _EVENT_CLASS_MAP["hydraulic_fracture_growth"] is HydraulicFractureGrowthEvent
 
     def test_triplas_rdf_com_campos(self):
         evento = _geomec_evento()
@@ -190,18 +186,13 @@ class TestOntologiaGeomec:
             assert len(objetos) == 1, f"tripla {predicado} ausente ou duplicada"
             return objetos[0]
 
-        assert math.isclose(
-            float(_valor(ALAKORO.hasFracHalfLengthM)),
-            evento.frac_half_length_m, rel_tol=1e-6)
-        assert math.isclose(
-            float(_valor(ALAKORO.hasFracNetPressureMpa)),
-            evento.frac_net_pressure_mpa, rel_tol=1e-6)
-        assert math.isclose(
-            float(_valor(ALAKORO.hasFracMaxWidthMm)),
-            evento.frac_max_width_mm, rel_tol=1e-6)
+        assert math.isclose(float(_valor(ALAKORO.hasFracHalfLengthM)), evento.frac_half_length_m, rel_tol=1e-6)
+        assert math.isclose(float(_valor(ALAKORO.hasFracNetPressureMpa)), evento.frac_net_pressure_mpa, rel_tol=1e-6)
+        assert math.isclose(float(_valor(ALAKORO.hasFracMaxWidthMm)), evento.frac_max_width_mm, rel_tol=1e-6)
         assert str(_valor(ALAKORO.hasFracRegime)) == "tenacidade"
         # Evento registrado como classe OWL própria (Fase 8).
         from rdflib import RDF, OWL
+
         assert (ALAKORO.HydraulicFractureGrowthEvent, RDF.type, OWL.Class) in grafo
 
     def test_sem_geomec_sem_evento(self):
@@ -223,8 +214,7 @@ _Z = np.arange(_N_Z, dtype=np.float64)
 _T = np.arange(_N_T, dtype=np.float64) * _DT
 
 
-def _strain_heart(t_hit=8.0, z_hit=40.0, vel=4.0, amp=0.5, duracao=5.0,
-                  seed=11):
+def _strain_heart(t_hit=8.0, z_hit=40.0, vel=4.0, amp=0.5, duracao=5.0, seed=11):
     """Dois lóbulos gaussianos convergindo (padrão 'heart_shape', CL-09)."""
     rate = np.zeros((_N_T, _N_Z), dtype=np.float64)
     t_ini = t_hit - duracao
@@ -232,10 +222,7 @@ def _strain_heart(t_hit=8.0, z_hit=40.0, vel=4.0, amp=0.5, duracao=5.0,
         t = _T[it]
         z_sup = z_hit - vel * (t_hit - t)
         z_inf = z_hit + vel * (t_hit - t)
-        rate[it] = amp * (
-            np.exp(-0.5 * ((_Z - z_sup) / 0.8) ** 2)
-            + np.exp(-0.5 * ((_Z - z_inf) / 0.8) ** 2)
-        )
+        rate[it] = amp * (np.exp(-0.5 * ((_Z - z_sup) / 0.8) ** 2) + np.exp(-0.5 * ((_Z - z_inf) / 0.8) ** 2))
     rate[30:120, 38:43] += 0.15  # banda persistente (convergence_band)
     rng = np.random.default_rng(seed)
     return np.cumsum(rate, axis=0) * _DT + rng.normal(0.0, 0.001, rate.shape)
@@ -246,26 +233,20 @@ class TestCoexistenciaGeomecCl09:
         strain = _strain_heart()
         dts = np.zeros_like(strain)
         engine = InferenceEngine()
-        eventos = engine.infer(
-            dts, sampling_rate_hz=_FS, depth_step_m=1.0, strain=strain,
-            geomec=dict(GEOMEC_BASE))
+        eventos = engine.infer(dts, sampling_rate_hz=_FS, depth_step_m=1.0, strain=strain, geomec=dict(GEOMEC_BASE))
         tipos = {e.event_type for e in eventos}
         # CL-09 presente no mesmo infer:
         assert "frac_morphology" in tipos
-        morfologia = [e for e in eventos
-                      if isinstance(e, FractureMorphologyEvent)]
+        morfologia = [e for e in eventos if isinstance(e, FractureMorphologyEvent)]
         assert morfologia and all(e.morphology != "none" for e in morfologia)
         # Fase 8 presente e intacta:
-        geo = [e for e in eventos
-               if isinstance(e, HydraulicFractureGrowthEvent)]
+        geo = [e for e in eventos if isinstance(e, HydraulicFractureGrowthEvent)]
         assert len(geo) == 1
         assert geo[0].regime == "tenacidade"
         assert geo[0].frac_half_length_m == pytest.approx(325.6, abs=2.0)
 
     def test_infer_events_aceita_geomec(self):
-        eventos = infer_events(
-            _dts(), sampling_rate_hz=1000.0, depth_step_m=1.0,
-            geomec=dict(GEOMEC_BASE))
+        eventos = infer_events(_dts(), sampling_rate_hz=1000.0, depth_step_m=1.0, geomec=dict(GEOMEC_BASE))
         geo = [e for e in eventos if isinstance(e, HydraulicFractureGrowthEvent)]
         assert len(geo) == 1
         assert geo[0].regime == "tenacidade"

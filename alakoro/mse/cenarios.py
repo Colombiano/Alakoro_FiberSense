@@ -136,8 +136,11 @@ def aplica_cenario(gerador: GeradorAssinaturasMSE, cenario: Dict[str, Any]) -> D
     material = cenario.get("material") or {}
     gerador_cfg = dict(cenario.get("gerador") or {})
     tipo = gerador_cfg.pop("tipo", "cenario_fissura_multimodal")
-    if "coef_expansao_termica" in material and "coef_expansao_termica" not in gerador_cfg \
-            and tipo in ("fissura_dss", "cenario_fissura_multimodal"):
+    if (
+        "coef_expansao_termica" in material
+        and "coef_expansao_termica" not in gerador_cfg
+        and tipo in ("fissura_dss", "cenario_fissura_multimodal")
+    ):
         gerador_cfg["coef_expansao_termica"] = float(material["coef_expansao_termica"])
     metodos = {
         "difusao_termica_parede": gerador.difusao_termica_parede,
@@ -184,8 +187,9 @@ def configura_motor(motor: Any, dados: Dict[str, Any]) -> Dict[str, Any]:
     return aplicados
 
 
-def constroi_motor(dados: Dict[str, Any], geometria: Optional[GeometriaEstrutura] = None,
-                   acq: Optional[ConfigAquisicaoMSE] = None) -> Any:
+def constroi_motor(
+    dados: Dict[str, Any], geometria: Optional[GeometriaEstrutura] = None, acq: Optional[ConfigAquisicaoMSE] = None
+) -> Any:
     """Constrói e calibra um `MotorInferenciaMSE` a partir de um cenário/calibração Lua."""
     from .inference import MotorInferenciaMSE
 

@@ -9,13 +9,13 @@ Fecha o achado H-03 da auditoria técnica (`docs/technical_audit_das_dts_dss.md`
 - a execução real dos 5 notebooks `docs/benchmark_*.ipynb` via nbclient
   (kernel python3, timeout 300 s), um teste por notebook para falhas legíveis.
 """
+
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 from alakoro.benchmarks import (
-    SEMENTE_PADRAO,
     CasoCampo,
     FaseSurvey,
     GeradorConfig,
@@ -43,6 +43,7 @@ NOMES_ESPERADOS = {"culzean", "white_tiger", "neuquen", "trident", "montney"}
 
 # ── Módulo de casos ──────────────────────────────────────────────────────
 
+
 def test_lista_casos_tem_os_cinco_casos():
     casos = lista_casos()
     assert len(casos) == 5
@@ -65,16 +66,13 @@ def test_casos_campos_obrigatorios_preenchidos():
         assert len(caso.fases) >= 2
         assert all(isinstance(f, FaseSurvey) and f.nome for f in caso.fases)
         assert len(caso.geradores) >= 2
-        assert all(isinstance(g, GeradorConfig) and g.metodo.startswith("generate_")
-                   for g in caso.geradores)
+        assert all(isinstance(g, GeradorConfig) and g.metodo.startswith("generate_") for g in caso.geradores)
 
 
 def test_geradores_configurados_existem_no_simulador():
     for caso in lista_casos():
         for g in caso.geradores:
-            assert hasattr(SignatureGenerator, g.metodo), (
-                f"{caso.nome}: {g.metodo} não existe no SignatureGenerator"
-            )
+            assert hasattr(SignatureGenerator, g.metodo), f"{caso.nome}: {g.metodo} não existe no SignatureGenerator"
 
 
 def test_obtem_caso_valido():
@@ -128,6 +126,7 @@ def test_gera_caso_rejeita_tipo_invalido():
 
 
 # ── Execução real dos notebooks via nbclient ─────────────────────────────
+
 
 def _executa_notebook(nome: str) -> None:
     """Executa um notebook de ponta a ponta com nbclient (kernel python3)."""

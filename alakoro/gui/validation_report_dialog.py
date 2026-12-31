@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -64,6 +63,7 @@ class ValidationReportDialog(QDialog):
         layout.addWidget(QLabel("JSON completo / Full JSON:"))
         self.json_edit = QTextEdit()
         import json
+
         self.json_edit.setPlainText(json.dumps(self._result, indent=2, default=str))
         self.json_edit.setMaximumHeight(150)
         layout.addWidget(self.json_edit)

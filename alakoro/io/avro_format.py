@@ -41,10 +41,7 @@ except Exception:  # pragma: no cover
 
 def _check_fastavro() -> None:
     if not _HAS_FASTAVRO:
-        raise ImportError(
-            "fastavro is required for Avro serialization. "
-            "Install it with: pip install fastavro"
-        )
+        raise ImportError("fastavro is required for Avro serialization. " "Install it with: pip install fastavro")
 
 
 def serialize_avro(

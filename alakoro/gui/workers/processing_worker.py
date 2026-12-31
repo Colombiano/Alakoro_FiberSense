@@ -29,7 +29,7 @@ def _executar_das_reduction(patch: AlakoroPatch, **kwargs: Any) -> Any:
 class ProcessingWorker(QObject):
     """Executa processadores em thread separada com cache simples."""
 
-    finished = Signal(object)   # resultado: AlakoroPatch, np.ndarray ou dict
+    finished = Signal(object)  # resultado: AlakoroPatch, np.ndarray ou dict
     error = Signal(str)
     progress = Signal(str)
     progress_percent = Signal(int)
@@ -101,12 +101,8 @@ class ProcessingWorker(QObject):
             "butterworth_lowpass": ap.butterworth_lowpass,
             "butterworth_highpass": ap.butterworth_highpass,
             "butterworth_bandpass": ap.butterworth_bandpass,
-            "detrend": lambda p, **kw: AlakoroPatch(
-                p.patch.detrend(dim="time", type="linear"), p.well_id, p.modality
-            ),
-            "demean": lambda p, **kw: AlakoroPatch(
-                p.patch.detrend(dim="time", type="constant"), p.well_id, p.modality
-            ),
+            "detrend": lambda p, **kw: AlakoroPatch(p.patch.detrend(dim="time", type="linear"), p.well_id, p.modality),
+            "demean": lambda p, **kw: AlakoroPatch(p.patch.detrend(dim="time", type="constant"), p.well_id, p.modality),
             "taper": lambda p, **kw: p.taper(dimension="time", alpha=0.05),
             "median_filter_1d": ap.median_filter_1d,
             "svd_denoise": ap.svd_denoise,

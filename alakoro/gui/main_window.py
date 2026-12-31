@@ -14,12 +14,11 @@ import numpy as np
 import pyqtgraph as pg
 import qdarkstyle
 from PySide6.QtCore import QSettings, QThread, Qt
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QMainWindow,
-    QMenu,
     QMessageBox,
     QProgressBar,
     QSplitter,
@@ -31,7 +30,6 @@ from PySide6.QtWidgets import (
 )
 
 from alakoro.io.alakoro_spool import AlakoroPatch
-from alakoro.io.dasdae import DASDAEAdapter
 
 from .batch_dialog import BatchDialog
 from .data_loader import DataLoaderDialog, load_patch
@@ -318,9 +316,7 @@ class AlakoroMainWindow(QMainWindow):
         self._update_undo_redo_actions()
         self._update_viewers()
         self._add_recent_file(patch.source_path if hasattr(patch, "source_path") else "")
-        self.status.showMessage(
-            f"Loaded {patch.modality.upper()} {patch.shape}"
-        )
+        self.status.showMessage(f"Loaded {patch.modality.upper()} {patch.shape}")
 
     def _update_viewers(self):
         if self._display_data is None:
@@ -339,9 +335,7 @@ class AlakoroMainWindow(QMainWindow):
 
     def _on_heatmap_cursor_moved(self, t: int, c: int, amp: float):
         modality = self._patch.modality.upper() if self._patch else "—"
-        self.status.showMessage(
-            f"{modality} | t={t}, ch={c}, amp={amp:.4f}"
-        )
+        self.status.showMessage(f"{modality} | t={t}, ch={c}, amp={amp:.4f}")
 
     def _on_heatmap_cursor_clicked(self, t: int, c: int):
         """Clicar no heatmap fixa o perfil no tempo selecionado."""
@@ -352,10 +346,7 @@ class AlakoroMainWindow(QMainWindow):
 
     def _on_heatmap_roi_changed(self, x0: int, y0: int, x1: int, y1: int):
         """Atualiza status com a região selecionada pelo ROI."""
-        self.status.showMessage(
-            f"ROI: t=[{x0}:{x1}], ch=[{y0}:{y1}] "
-            f"({x1 - x0} x {y1 - y0})"
-        )
+        self.status.showMessage(f"ROI: t=[{x0}:{x1}], ch=[{y0}:{y1}] " f"({x1 - x0} x {y1 - y0})")
 
     # ── Drag-and-drop ──
     def dragEnterEvent(self, event):
@@ -533,8 +524,7 @@ class AlakoroMainWindow(QMainWindow):
                 self._display_data = result["temperature_corrected"]
                 self._update_viewers()
                 self.status.showMessage(
-                    f"DTS pipeline: {result['thermal_gradient'].shape}, "
-                    f"anomalies={int(result['anomalies'].sum())}"
+                    f"DTS pipeline: {result['thermal_gradient'].shape}, " f"anomalies={int(result['anomalies'].sum())}"
                 )
             elif "quicklook" in result and "energy_cube" in result and isinstance(result["quicklook"], AlakoroPatch):
                 # Redução edge retorna dict com cubo de energia e quicklook decimado
@@ -618,6 +608,7 @@ class AlakoroMainWindow(QMainWindow):
             QMessageBox.information(self, "Info", "Execute a validação primeiro / Run validation first")
             return
         from alakoro.gui.validation_report_dialog import ValidationReportDialog
+
         dialog = ValidationReportDialog(self._last_validation_result, self)
         dialog.exec()
 
@@ -651,9 +642,11 @@ class AlakoroMainWindow(QMainWindow):
                 np.savetxt(path, self._display_data, delimiter=",")
             elif suffix.endswith(".png"):
                 import matplotlib.pyplot as plt
+
                 plt.imsave(path, self._display_data.T, cmap="RdBu_r")
             elif suffix.endswith(".nc"):
                 import xarray as xr
+
                 xr.DataArray(self._display_data, dims=("time", "channel")).to_netcdf(path)
             elif suffix.endswith(".avro"):
                 self._save_avro(path)
@@ -669,6 +662,7 @@ class AlakoroMainWindow(QMainWindow):
         """Salva em Avro se o módulo estiver disponível."""
         try:
             from alakoro.io.avro_format import save_avro
+
             save_avro(path, self._display_data)
         except ImportError:
             QMessageBox.information(
@@ -683,6 +677,7 @@ class AlakoroMainWindow(QMainWindow):
         """Salva em Protobuf se o módulo estiver disponível."""
         try:
             from alakoro.io.protobuf_format import save_protobuf
+
             save_protobuf(path, self._display_data)
         except ImportError:
             QMessageBox.information(

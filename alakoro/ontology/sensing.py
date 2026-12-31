@@ -5,7 +5,7 @@ Sensing Classes
 Interrogator, DASMeasurement, DTSMeasurement, DSSMeasurement.
 """
 
-from rdflib import Graph, Literal, RDF, RDFS, XSD
+from rdflib import Graph, Literal, XSD
 from datetime import datetime
 from typing import Optional
 from .core import AlakoroEntity, ALAKORO
@@ -17,10 +17,15 @@ class Interrogator(AlakoroEntity):
 
     _type = ALAKORO.Interrogator
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 manufacturer: Optional[str] = None, model: Optional[str] = None,
-                 max_channels: Optional[int] = None,
-                 sampling_rate_hz: Optional[float] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        manufacturer: Optional[str] = None,
+        model: Optional[str] = None,
+        max_channels: Optional[int] = None,
+        sampling_rate_hz: Optional[float] = None,
+    ):
         super().__init__(identifier=identifier, name=name)
         self.manufacturer = manufacturer
         self.model = model
@@ -44,19 +49,23 @@ class Measurement(AlakoroEntity):
 
     _type = ALAKORO.Measurement
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 modality: Optional[str] = None,
-                 start_time: Optional[datetime] = None,
-                 end_time: Optional[datetime] = None,
-                 sampling_rate_hz: Optional[float] = None,
-                 spatial_resolution_m: Optional[float] = None,
-                 gauge_length_m: Optional[float] = None,
-                 n_channels: Optional[int] = None,
-                 n_time_samples: Optional[int] = None,
-                 brillouin_c11_mhz_per_ustrain: Optional[float] = None,
-                 brillouin_c12_mhz_per_c: Optional[float] = None,
-                 thermal_reference_modality: Optional[str] = None,
-                 dual_fiber_config: Optional[bool] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        modality: Optional[str] = None,
+        start_time: Optional[datetime] = None,
+        end_time: Optional[datetime] = None,
+        sampling_rate_hz: Optional[float] = None,
+        spatial_resolution_m: Optional[float] = None,
+        gauge_length_m: Optional[float] = None,
+        n_channels: Optional[int] = None,
+        n_time_samples: Optional[int] = None,
+        brillouin_c11_mhz_per_ustrain: Optional[float] = None,
+        brillouin_c12_mhz_per_c: Optional[float] = None,
+        thermal_reference_modality: Optional[str] = None,
+        dual_fiber_config: Optional[bool] = None,
+    ):
         super().__init__(identifier=identifier, name=name)
         self.modality = modality
         self.start_time = start_time
@@ -96,17 +105,21 @@ class Measurement(AlakoroEntity):
         if self.n_time_samples is not None:
             graph.add((self.uri, ALAKORO.hasNumberOfTimeSamples, Literal(self.n_time_samples, datatype=XSD.integer)))
         if self.brillouin_c11_mhz_per_ustrain is not None:
-            graph.add((self.uri, ALAKORO.hasBrillouinC11MhzPerUstrain,
-                       Literal(self.brillouin_c11_mhz_per_ustrain, datatype=XSD.float)))
+            graph.add(
+                (
+                    self.uri,
+                    ALAKORO.hasBrillouinC11MhzPerUstrain,
+                    Literal(self.brillouin_c11_mhz_per_ustrain, datatype=XSD.float),
+                )
+            )
         if self.brillouin_c12_mhz_per_c is not None:
-            graph.add((self.uri, ALAKORO.hasBrillouinC12MhzPerC,
-                       Literal(self.brillouin_c12_mhz_per_c, datatype=XSD.float)))
+            graph.add(
+                (self.uri, ALAKORO.hasBrillouinC12MhzPerC, Literal(self.brillouin_c12_mhz_per_c, datatype=XSD.float))
+            )
         if self.thermal_reference_modality:
-            graph.add((self.uri, ALAKORO.hasThermalReferenceModality,
-                       Literal(self.thermal_reference_modality)))
+            graph.add((self.uri, ALAKORO.hasThermalReferenceModality, Literal(self.thermal_reference_modality)))
         if self.dual_fiber_config is not None:
-            graph.add((self.uri, ALAKORO.hasDualFiberConfig,
-                       Literal(self.dual_fiber_config, datatype=XSD.boolean)))
+            graph.add((self.uri, ALAKORO.hasDualFiberConfig, Literal(self.dual_fiber_config, datatype=XSD.boolean)))
         if self.wellbore:
             graph.add((self.uri, ALAKORO.measuredIn, self.wellbore.uri))
         if self.cable:

@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import warnings
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
 import numpy as np
 
 import dascore as dc
 from dascore import Patch
 from dascore.core.attrs import PatchAttrs
+from dascore.core.spool import BaseSpool
 
 
 def _valor_positivo_finito(valor: Any) -> Optional[float]:
@@ -45,6 +46,7 @@ def _metadados_aquisicao_attrs(
     respectivamente. Omite valores nulos, nao finitos ou <= 0 para nao
     poluir o PatchAttrs com atributos extras inexistentes.
     """
+
     def _obter(campo: str) -> Any:
         if meta_dict is not None:
             valor = meta_dict.get(campo)
@@ -93,8 +95,9 @@ class AlakoroPatch:
     mais metadados do domínio Alakoro.
     """
 
-    def __init__(self, patch: Patch, well_id: Optional[str] = None,
-                 modality: str = "das", source_path: Optional[str] = None):
+    def __init__(
+        self, patch: Patch, well_id: Optional[str] = None, modality: str = "das", source_path: Optional[str] = None
+    ):
         self._patch = patch
         self.well_id = well_id
         self.modality = modality.lower()
@@ -146,8 +149,7 @@ class AlakoroPatch:
         new_patch = self._patch.pass_filter(**{dimension: (corner_hz[0], corner_hz[1])})
         return AlakoroPatch(new_patch, self.well_id, self.modality, self.source_path)
 
-    def taper(self, dimension: str = "time", type_: str = "cosine",
-              alpha: float = 0.0) -> "AlakoroPatch":
+    def taper(self, dimension: str = "time", type_: str = "cosine", alpha: float = 0.0) -> "AlakoroPatch":
         """Aplica janela de taper."""
         new_patch = self._patch.taper(**{dimension: alpha})
         return AlakoroPatch(new_patch, self.well_id, self.modality, self.source_path)
@@ -193,6 +195,7 @@ class AlakoroPatch:
     def to_dataframe(self):
         """Converte para pandas DataFrame (time x distance)."""
         import pandas as pd
+
         time = np.asarray(self.coords.get_array("time"))
         distance = np.asarray(self.coords.get_array("distance"))
         return pd.DataFrame(
@@ -204,6 +207,7 @@ class AlakoroPatch:
     def to_xarray(self):
         """Converte para xarray DataArray."""
         import xarray as xr
+
         time = np.asarray(self.coords.get_array("time"))
         distance = np.asarray(self.coords.get_array("distance"))
         return xr.DataArray(
@@ -369,8 +373,7 @@ class AlakoroSpool:
         self._patches = list(patches)
 
     @classmethod
-    def from_dascore(cls, spool: Spool, well_id: Optional[str] = None,
-                     modality: str = "das") -> "AlakoroSpool":
+    def from_dascore(cls, spool: BaseSpool, well_id: Optional[str] = None, modality: str = "das") -> "AlakoroSpool":
         """Cria AlakoroSpool a partir de um Spool DASCore."""
         patches = [AlakoroPatch(p, well_id, modality) for p in spool]
         return cls(patches)
@@ -403,10 +406,9 @@ class AlakoroSpool:
         """Seleciona sub-região em cada patch."""
         return AlakoroSpool([p.select(**kwargs) for p in self._patches])
 
-    def chunk(self, time: Optional[float] = None,
-              overlap: float = 0.0,
-              dt_s: Optional[float] = None,
-              **kwargs) -> "AlakoroSpool":
+    def chunk(
+        self, time: Optional[float] = None, overlap: float = 0.0, dt_s: Optional[float] = None, **kwargs
+    ) -> "AlakoroSpool":
         """
         Divide cada patch em janelas temporais.
 
@@ -435,10 +437,13 @@ class AlakoroSpool:
             new_patches.extend([AlakoroPatch(p, patch.well_id, patch.modality) for p in pts])
         return AlakoroSpool(new_patches)
 
-    def map(self, func: Callable[[AlakoroPatch], AlakoroPatch],
-            parallel: bool = False,
-            max_workers: Optional[int] = None,
-            use_processes: bool = False) -> "AlakoroSpool":
+    def map(
+        self,
+        func: Callable[[AlakoroPatch], AlakoroPatch],
+        parallel: bool = False,
+        max_workers: Optional[int] = None,
+        use_processes: bool = False,
+    ) -> "AlakoroSpool":
         """
         Aplica uma função a cada patch.
 
@@ -460,7 +465,7 @@ class AlakoroSpool:
         """Retorna um novo spool concatenando novos patches."""
         return AlakoroSpool(list(self._patches) + list(new_patches))
 
-    def to_dascore(self) -> Spool:
+    def to_dascore(self) -> BaseSpool:
         """Retorna um Spool DASCore puro."""
         return dc.spool([p.patch for p in self._patches])
 
@@ -533,8 +538,7 @@ def validate_deployment_metadata(
         normalized = str(deployment_type).strip().lower()
         if normalized not in VALID_DEPLOYMENT_TYPES:
             raise ValueError(
-                f"Invalid deployment_type: {deployment_type!r}. "
-                f"Expected one of {list(VALID_DEPLOYMENT_TYPES)}."
+                f"Invalid deployment_type: {deployment_type!r}. " f"Expected one of {list(VALID_DEPLOYMENT_TYPES)}."
             )
         out["deployment_type"] = normalized
     if max_tension_kn is not None:

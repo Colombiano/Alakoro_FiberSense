@@ -62,9 +62,7 @@ class ExampleVendorDriver(BaseVendorDriver):
         except Exception:
             return False
 
-    def read(
-        self, path: Union[str, Path], **kwargs: Any
-    ) -> Union[AlakoroPatch, AlakoroSpool]:
+    def read(self, path: Union[str, Path], **kwargs: Any) -> Union[AlakoroPatch, AlakoroSpool]:
         """Lê um arquivo ``.exd`` e retorna AlakoroPatch."""
         path = Path(path)
         if not HAS_H5PY:

@@ -15,9 +15,9 @@ from PySide6.QtWidgets import QWidget
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from alakoro.gui.main_window import AlakoroMainWindow
-from alakoro.io.alakoro_spool import AlakoroPatch
-from alakoro.io.dasdae import DASDAEAdapter
+from alakoro.gui.main_window import AlakoroMainWindow  # noqa: E402
+from alakoro.io.alakoro_spool import AlakoroPatch  # noqa: E402
+from alakoro.io.dasdae import DASDAEAdapter  # noqa: E402
 
 
 @pytest.fixture
@@ -100,6 +100,7 @@ def test_preset_panel_emits_pipeline(qtbot):
 
 
 # ─── Serializacao / Kafka GUI ───
+
 
 def test_serialization_panel_constructs(qtbot):
     from alakoro.gui.serialization_panel import SerializationPanel

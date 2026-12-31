@@ -49,6 +49,7 @@ from . import prodml, witsml
 @dataclass
 class WellReference:
     """Referencia semantica a um poco (Well) — comum a WITSML e ProdML."""
+
     uid: str
     name: str
     field: Optional[str] = None
@@ -78,6 +79,7 @@ class WellReference:
 @dataclass
 class WellboreReference:
     """Referencia semantica a um wellbore — comum a WITSML e ProdML."""
+
     uid: str
     name: str
     well_uid: Optional[str] = None
@@ -107,6 +109,7 @@ class WellboreReference:
 @dataclass
 class ChannelInfo:
     """Descricao semantica de um canal de aquisicao."""
+
     mnemonic: str
     unit: str
     index: int = 0
@@ -139,10 +142,7 @@ class SensingAcquisition:
         self.modality = self.modality.lower()
         if not self.channels and self.data.ndim == 2:
             n_c = self.data.shape[1]
-            self.channels = [
-                ChannelInfo(mnemonic=f"CH{i}", unit=self.units, index=i)
-                for i in range(n_c)
-            ]
+            self.channels = [ChannelInfo(mnemonic=f"CH{i}", unit=self.units, index=i) for i in range(n_c)]
 
     @property
     def shape(self) -> tuple:
@@ -202,10 +202,7 @@ class SensingAcquisition:
             "start_time": self.start_time.isoformat() if self.start_time else None,
             "well": self.well.to_dict() if self.well else None,
             "wellbore": self.wellbore.to_dict() if self.wellbore else None,
-            "channels": [
-                {"mnemonic": c.mnemonic, "unit": c.unit, "index": c.index}
-                for c in self.channels
-            ],
+            "channels": [{"mnemonic": c.mnemonic, "unit": c.unit, "index": c.index} for c in self.channels],
             "source_format": self.source_format,
             "source_path": self.source_path,
         }
@@ -221,10 +218,7 @@ def from_alakoro_patch(patch: AlakoroPatch) -> SensingAcquisition:
     units = str(attrs.data_units) if attrs.data_units else ""
 
     n_c = patch.shape[1] if len(patch.shape) >= 2 else 1
-    channels = [
-        ChannelInfo(mnemonic=f"CH{i}", unit=units, index=i)
-        for i in range(n_c)
-    ]
+    channels = [ChannelInfo(mnemonic=f"CH{i}", unit=units, index=i) for i in range(n_c)]
 
     return SensingAcquisition(
         data=patch.data.copy(),
@@ -235,11 +229,15 @@ def from_alakoro_patch(patch: AlakoroPatch) -> SensingAcquisition:
         gauge_length_m=gauge_length_m,
         start_time=None,
         well=WellReference(uid=patch.well_id, name=patch.well_id) if patch.well_id else None,
-        wellbore=WellboreReference(
-            uid=patch.wellbore_id,
-            name=patch.wellbore_id,
-            well_uid=patch.well_id,
-        ) if getattr(patch, "wellbore_id", None) else None,
+        wellbore=(
+            WellboreReference(
+                uid=patch.wellbore_id,
+                name=patch.wellbore_id,
+                well_uid=patch.well_id,
+            )
+            if getattr(patch, "wellbore_id", None)
+            else None
+        ),
         channels=channels,
         source_format="alakoro",
     )
@@ -281,8 +279,7 @@ def cross_reference(
         acquisition.wellbore = WellboreReference.from_witsml(wellbore)
         # Valida ligacao wellbore -> well
         if acquisition.well and wellbore.well_uid:
-            if wellbore.well_uid != acquisition.well.uid and \
-               wellbore.well_uid != acquisition.well.name:
+            if wellbore.well_uid != acquisition.well.uid and wellbore.well_uid != acquisition.well.name:
                 raise ValueError(
                     f"Cross-reference mismatch: WITSML wellbore references "
                     f"well_uid={wellbore.well_uid!r}, but WITSML well is "

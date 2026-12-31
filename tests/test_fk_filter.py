@@ -33,12 +33,12 @@ def _patch_de(dados: np.ndarray, dt_s: float = 0.001, dx_m: float = 1.0) -> Alak
     from dascore.core.attrs import PatchAttrs
 
     n_t, n_z = dados.shape
-    attrs = PatchAttrs(data_category="das", data_units="1/s",
-                       time_step=np.timedelta64(int(dt_s * 1e9), "ns"), distance_step=dx_m)
+    attrs = PatchAttrs(
+        data_category="das", data_units="1/s", time_step=np.timedelta64(int(dt_s * 1e9), "ns"), distance_step=dx_m
+    )
     patch = Patch(
         data=dados,
-        coords={"time": (np.arange(n_t) * dt_s * 1e9).astype("timedelta64[ns]"),
-                "distance": np.arange(n_z) * dx_m},
+        coords={"time": (np.arange(n_t) * dt_s * 1e9).astype("timedelta64[ns]"), "distance": np.arange(n_z) * dx_m},
         dims=("time", "distance"),
         attrs=attrs,
     )
@@ -48,9 +48,9 @@ def _patch_de(dados: np.ndarray, dt_s: float = 0.001, dx_m: float = 1.0) -> Alak
 class TestFisicaFkFilter:
     def test_remove_ruido_lento_e_horizontal_preservando_refratado(self):
         T, Z = _grade()
-        refratado = np.sin(2.0 * np.pi * 40.0 * (T - Z / 400.0))      # v = +400 m/s
+        refratado = np.sin(2.0 * np.pi * 40.0 * (T - Z / 400.0))  # v = +400 m/s
         ruido_lento = 0.8 * np.sin(2.0 * np.pi * 40.0 * (T - Z / 40.0))  # v = +40 m/s
-        ruido_horizontal = 0.5 * np.sin(2.0 * np.pi * 25.0 * T)       # kx = 0 (|v| = inf)
+        ruido_horizontal = 0.5 * np.sin(2.0 * np.pi * 25.0 * T)  # kx = 0 (|v| = inf)
         painel = refratado + ruido_lento + ruido_horizontal
 
         filtrado = fk_filter(_patch_de(painel), v_min=100.0, v_max=1500.0).data

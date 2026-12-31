@@ -89,9 +89,7 @@ def test_thermal_wave_matches_analytic_solution():
     a0 = 5.0
     amplitudes = np.full(n_t, a0)
 
-    saida = mse_thermal_wave_d(
-        "tijolo", profundidades, tempos, amplitudes, periodo, False
-    )
+    saida = mse_thermal_wave_d("tijolo", profundidades, tempos, amplitudes, periodo, False)
     assert saida.shape == (n_t, 3)
     assert np.all(np.isfinite(saida))
 
@@ -119,12 +117,8 @@ def test_thermal_wave_incluir_anual():
     tempos = np.arange(n_t) * 60.0
     amplitudes = np.full(n_t, 5.0)
 
-    so_diario = mse_thermal_wave_d(
-        "tijolo", profundidades, tempos, amplitudes, periodo, False
-    )
-    com_anual = mse_thermal_wave_d(
-        "tijolo", profundidades, tempos, amplitudes, periodo, True
-    )
+    so_diario = mse_thermal_wave_d("tijolo", profundidades, tempos, amplitudes, periodo, False)
+    com_anual = mse_thermal_wave_d("tijolo", profundidades, tempos, amplitudes, periodo, True)
 
     assert com_anual.shape == so_diario.shape
     assert np.all(np.isfinite(com_anual))
@@ -138,9 +132,7 @@ def test_crack_strain_profile_peak_and_width():
     posicoes = np.linspace(0.0, 2.0, 201)  # dx = 0.01 m
     w_mm = 0.2
 
-    perfil = mse_crack_strain_profile_d(
-        posicoes, np.array([1.0]), np.array([w_mm]), lt, sr
-    )
+    perfil = mse_crack_strain_profile_d(posicoes, np.array([1.0]), np.array([w_mm]), lt, sr)
 
     i_max = int(np.argmax(perfil))
     assert posicoes[i_max] == pytest.approx(1.0)
@@ -165,9 +157,7 @@ def test_crack_strain_profile_gauge_averaging():
 
     suporte_fino = posicoes[fino != 0.0]
     suporte_largo = posicoes[largo != 0.0]
-    assert (suporte_largo.max() - suporte_largo.min()) > (
-        suporte_fino.max() - suporte_fino.min()
-    )
+    assert (suporte_largo.max() - suporte_largo.min()) > (suporte_fino.max() - suporte_fino.min())
 
 
 def test_ae_impulse_determinism():
@@ -197,7 +187,7 @@ def test_ae_impulse_energy_in_band_and_permanent_step():
     assert energia_faixa / energia_total > 0.8
 
     # Degrau permanente após o evento: 0.1 * amplitude_ue, positivo
-    cauda = sig[int(0.06 * fs):]
+    cauda = sig[int(0.06 * fs) :]  # noqa: E203
     assert np.allclose(cauda, 0.1 * amplitude, rtol=1e-12)
     assert np.all(cauda > 0.0)
 

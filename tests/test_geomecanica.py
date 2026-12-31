@@ -45,9 +45,15 @@ N_X = 128
 
 def _kwargs_propagacao(**extra):
     base = dict(
-        e_pascal=E_PA, poisson=POISSON, k1c_pam_sqrt=K1C, viscosidade_pa_s=MU,
-        vazao_m3_s=VAZAO, altura_m=ALTURA, tempo_total_s=T_TOTAL,
-        n_passos=N_PASSOS, n_x=N_X,
+        e_pascal=E_PA,
+        poisson=POISSON,
+        k1c_pam_sqrt=K1C,
+        viscosidade_pa_s=MU,
+        vazao_m3_s=VAZAO,
+        altura_m=ALTURA,
+        tempo_total_s=T_TOTAL,
+        n_passos=N_PASSOS,
+        n_x=N_X,
     )
     base.update(extra)
     return base
@@ -56,7 +62,7 @@ def _kwargs_propagacao(**extra):
 class TestModuloPlanoDeformacao:
     def test_formula_e_valor(self):
         e_linha = modulo_plano_deformacao(E_PA, POISSON)
-        assert e_linha == pytest.approx(E_PA / (1.0 - POISSON ** 2), rel=1e-15)
+        assert e_linha == pytest.approx(E_PA / (1.0 - POISSON**2), rel=1e-15)
 
     def test_validacoes(self):
         with pytest.raises(ValueError, match="e_pascal"):
@@ -155,8 +161,14 @@ class TestPropagaFraturaKgd:
     def test_determinismo(self):
         r1 = propaga_fratura_kgd(**_kwargs_propagacao())
         r2 = propaga_fratura_kgd(**_kwargs_propagacao())
-        for chave in ("tempos_s", "comprimento_m", "abertura_max_m",
-                      "pressao_net_pa", "perfil_x_m", "perfil_abertura_m"):
+        for chave in (
+            "tempos_s",
+            "comprimento_m",
+            "abertura_max_m",
+            "pressao_net_pa",
+            "perfil_x_m",
+            "perfil_abertura_m",
+        ):
             np.testing.assert_array_equal(r1[chave], r2[chave])
 
     def test_estrutura_do_resultado(self):
@@ -166,20 +178,16 @@ class TestPropagaFraturaKgd:
         assert resultado["perfil_x_m"].shape == (N_X,)
         assert resultado["perfil_abertura_m"].shape == (N_X,)
         assert resultado["n_passos_efetivos"] == N_PASSOS
-        assert resultado["e_linha_pa"] == pytest.approx(E_PA / (1.0 - POISSON ** 2), rel=1e-12)
+        assert resultado["e_linha_pa"] == pytest.approx(E_PA / (1.0 - POISSON**2), rel=1e-12)
         metadados = resultado["metadados"]
         assert metadados["regime"] == "tenacidade"
         assert metadados["leakoff"] == "nenhum"
         assert metadados["backend"] in ("cpp", "numpy")
 
     def test_leakoff_carter_executa(self):
-        resultado = propaga_fratura_kgd(
-            **_kwargs_propagacao(leakoff="carter", leakoff_m_s_sqrt=1.0e-6)
-        )
+        resultado = propaga_fratura_kgd(**_kwargs_propagacao(leakoff="carter", leakoff_m_s_sqrt=1.0e-6))
         assert resultado["comprimento_m"][-1] > 0.0
-        metricas = valida_kgd(
-            resultado, _kwargs_propagacao(leakoff_m_s_sqrt=1.0e-6), leakoff="carter"
-        )
+        metricas = valida_kgd(resultado, _kwargs_propagacao(leakoff_m_s_sqrt=1.0e-6), leakoff="carter")
         assert np.isfinite(metricas["erro_volume"])
 
     def test_parametros_ausentes(self):
@@ -216,10 +224,8 @@ class TestFallbackNumpy:
         # Mesma malha temporal e espacial; comprimento com paridade ~1 ulp
         # (diferenças de libm em std::pow vs np.power na lei de potência).
         np.testing.assert_array_equal(r_cpp["tempos_s"], r_np["tempos_s"])
-        np.testing.assert_allclose(r_cpp["comprimento_m"], r_np["comprimento_m"],
-                                   rtol=1e-12, atol=1e-12)
-        for chave in ("abertura_max_m", "pressao_net_pa",
-                      "perfil_x_m", "perfil_abertura_m"):
+        np.testing.assert_allclose(r_cpp["comprimento_m"], r_np["comprimento_m"], rtol=1e-12, atol=1e-12)
+        for chave in ("abertura_max_m", "pressao_net_pa", "perfil_x_m", "perfil_abertura_m"):
             np.testing.assert_allclose(r_cpp[chave], r_np[chave], rtol=1e-12, atol=1e-15)
         assert r_cpp["e_linha_pa"] == pytest.approx(r_np["e_linha_pa"], rel=1e-15)
         assert r_cpp["w_max_analitico_m"] == pytest.approx(r_np["w_max_analitico_m"], rel=1e-12)
@@ -236,7 +242,7 @@ class TestFallbackNumpy:
         monkeypatch.setattr(geomecanica, "_CPP_GEOMEC_DISPONIVEL", False)
         e_linha = modulo_plano_deformacao(E_PA, POISSON)
         w = abertura_sneddon(50.0, 3.0e6, 150.0, e_linha)
-        esperado = (4.0 * 3.0e6 / e_linha) * np.sqrt(150.0 ** 2 - 50.0 ** 2)
+        esperado = (4.0 * 3.0e6 / e_linha) * np.sqrt(150.0**2 - 50.0**2)
         assert w == pytest.approx(esperado, rel=1e-15)
 
 
@@ -244,9 +250,19 @@ class TestConfigLua:
     def test_carrega_config_e_cfg_only(self):
         pytest.importorskip("lupa")
         cfg = carrega_config_geomecanica(str(CAMINHO_LUA))
-        for chave in ("e_pascal", "poisson", "k1c_pam_sqrt", "altura_m",
-                      "viscosidade_pa_s", "vazao_m3_s", "regime", "leakoff",
-                      "tempo_total_s", "n_passos", "n_x"):
+        for chave in (
+            "e_pascal",
+            "poisson",
+            "k1c_pam_sqrt",
+            "altura_m",
+            "viscosidade_pa_s",
+            "vazao_m3_s",
+            "regime",
+            "leakoff",
+            "tempo_total_s",
+            "n_passos",
+            "n_x",
+        ):
             assert chave in cfg, f"cfg não contém {chave}"
         assert isinstance(cfg["regime"], str) and cfg["regime"] == "tenacidade"
         assert isinstance(cfg["leakoff"], str) and cfg["leakoff"] == "nenhum"
@@ -259,8 +275,7 @@ class TestConfigLua:
     def test_cfg_kwargs_vencem(self):
         pytest.importorskip("lupa")
         cfg = carrega_config_geomecanica(str(CAMINHO_LUA))
-        resultado = propaga_fratura_kgd(cfg=cfg, regime="viscosidade",
-                                        tempo_total_s=900.0)
+        resultado = propaga_fratura_kgd(cfg=cfg, regime="viscosidade", tempo_total_s=900.0)
         assert resultado["metadados"]["regime"] == "viscosidade"
         assert resultado["metadados"]["tempo_total_s"] == 900.0
         assert resultado["tempos_s"][-1] == pytest.approx(900.0)
@@ -268,8 +283,7 @@ class TestConfigLua:
 
 class TestGeradorKgd:
     def _gerador(self, seed=42):
-        well = WellGeometry(depth_top=0.0, depth_bottom=3000.0,
-                            n_channels=1500, channel_spacing=1.0)
+        well = WellGeometry(depth_top=0.0, depth_bottom=3000.0, n_channels=1500, channel_spacing=1.0)
         acq = AcquisitionConfig(duration_s=600.0, trace_interval_s=10.0)
         return SignatureGenerator(well, acq, seed=seed)
 

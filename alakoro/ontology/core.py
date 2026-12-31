@@ -5,7 +5,7 @@ Ontology Core
 Define namespace, modelo RDF base e entidade base.
 """
 
-from rdflib import Graph, Namespace, Literal, URIRef, RDF, RDFS, XSD
+from rdflib import Graph, Namespace, Literal, RDF, RDFS, XSD
 from rdflib.namespace import OWL
 from typing import Optional
 import uuid
@@ -67,8 +67,14 @@ class OntologyModel:
             self.graph.add((classe, RDFS.label, Literal(pt, lang="pt")))
             self.graph.add((classe, RDFS.label, Literal(en, lang="en")))
         self.graph.add((ALAKORO.EdificioEclesiastico, RDFS.subClassOf, ALAKORO.Estrutura))
-        for subclasse in (ALAKORO.Alvenaria, ALAKORO.Fundacao, ALAKORO.TorreSineira,
-                          ALAKORO.Cobertura, ALAKORO.Abobada, ALAKORO.Madeira):
+        for subclasse in (
+            ALAKORO.Alvenaria,
+            ALAKORO.Fundacao,
+            ALAKORO.TorreSineira,
+            ALAKORO.Cobertura,
+            ALAKORO.Abobada,
+            ALAKORO.Madeira,
+        ):
             self.graph.add((subclasse, RDFS.subClassOf, ALAKORO.ElementoEstrutural))
         for subclasse in (ALAKORO.MadeiraConifera, ALAKORO.MadeiraTropicalDensa):
             self.graph.add((subclasse, RDFS.subClassOf, ALAKORO.Madeira))
@@ -135,14 +141,34 @@ class OntologyModel:
             (ALAKORO.GLVBellowRuptureEvent, "Evento de Fole Furado de GLV", "GLV Bellow Rupture Event"),
             (ALAKORO.ValveChatterEvent, "Evento de Chatter de Válvula", "Valve Chatter Event"),
             (ALAKORO.FracScreenoutEvent, "Evento de Screen-out de Fratura", "Fracture Screen-out Event"),
-            (ALAKORO.FracProppantDistributionEvent, "Evento de Distribuição de Propante", "Proppant Distribution Event"),
-            (ALAKORO.FracHeightGrowthEvent, "Evento de Crescimento de Altura de Fratura", "Fracture Height Growth Event"),
-            (ALAKORO.PerforationEffectivenessEvent, "Evento de Efetividade de Canhoneio", "Perforation Effectiveness Event"),
+            (
+                ALAKORO.FracProppantDistributionEvent,
+                "Evento de Distribuição de Propante",
+                "Proppant Distribution Event",
+            ),
+            (
+                ALAKORO.FracHeightGrowthEvent,
+                "Evento de Crescimento de Altura de Fratura",
+                "Fracture Height Growth Event",
+            ),
+            (
+                ALAKORO.PerforationEffectivenessEvent,
+                "Evento de Efetividade de Canhoneio",
+                "Perforation Effectiveness Event",
+            ),
             (ALAKORO.CementBondEvaluationEvent, "Evento de Avaliação de Cimentação", "Cement Bond Evaluation Event"),
-            (ALAKORO.ReCementingAssessmentEvent, "Evento de Avaliação de Recimentação", "Re-Cementing Assessment Event"),
+            (
+                ALAKORO.ReCementingAssessmentEvent,
+                "Evento de Avaliação de Recimentação",
+                "Re-Cementing Assessment Event",
+            ),
             (ALAKORO.CrossflowZonalEvent, "Evento de Fluxo Cruzado Zonal", "Zonal Crossflow Event"),
             (ALAKORO.CementChannelingEvent, "Evento de Canalização de Cimento", "Cement Channeling Event"),
-            (ALAKORO.WellboreReferenceMeasurements, "Medições de Referência do Poço", "Wellbore Reference Measurements"),
+            (
+                ALAKORO.WellboreReferenceMeasurements,
+                "Medições de Referência do Poço",
+                "Wellbore Reference Measurements",
+            ),
             (ALAKORO.PropagacaoFissuraEvento, "Propagação de Fissura", "Crack Propagation Event"),
             (ALAKORO.AberturaFissuraTermicaEvento, "Abertura Térmica de Fissura", "Thermal Crack Opening Event"),
             (ALAKORO.EventoAcusticoFissura, "Evento Acústico de Fissura", "Crack Acoustic Emission Event"),
@@ -150,12 +176,18 @@ class OntologyModel:
             (ALAKORO.DanoModalEvento, "Dano Modal", "Modal Damage Event"),
             (ALAKORO.RecalqueEvento, "Recalque Diferencial", "Differential Settlement Event"),
             # Fase 9 — CL-12: FIP e water breakthrough (F-03/F-04):
-            (ALAKORO.FractureInitiationPressureEvent,
-             "Evento de Pressão de Iniciação de Fratura", "Fracture Initiation Pressure Event"),
+            (
+                ALAKORO.FractureInitiationPressureEvent,
+                "Evento de Pressão de Iniciação de Fratura",
+                "Fracture Initiation Pressure Event",
+            ),
             (ALAKORO.WaterBreakthroughEvent, "Evento de Avanço de Água", "Water Breakthrough Event"),
             # Fase 8 — Geomecânica: crescimento de fratura hidráulica KGD:
-            (ALAKORO.HydraulicFractureGrowthEvent,
-             "Evento de Crescimento de Fratura Hidráulica", "Hydraulic Fracture Growth Event"),
+            (
+                ALAKORO.HydraulicFractureGrowthEvent,
+                "Evento de Crescimento de Fratura Hidráulica",
+                "Hydraulic Fracture Growth Event",
+            ),
         ]
         for classe, pt, en in classes_eventos:
             self.graph.add((classe, RDF.type, OWL.Class))
@@ -239,8 +271,7 @@ class AlakoroEntity:
 
     _type = ALAKORO.Entity
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None):
+    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None, description: Optional[str] = None):
         self.identifier = identifier or str(uuid.uuid4())
         self.name = name or self.__class__.__name__
         self.description = description

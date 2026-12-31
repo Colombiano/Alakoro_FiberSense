@@ -8,7 +8,7 @@ instâncias da ontologia Alakoro.
 
 from datetime import datetime
 from typing import Optional
-from ..simulation import SignatureGenerator, WellGeometry, AcquisitionConfig, EventSignatureType
+from ..simulation import EventSignatureType
 from .core import OntologyModel
 from .petroleum import Well, Wellbore, FiberOpticCable
 from .sensing import Interrogator, DASMeasurement, DTSMeasurement
@@ -21,11 +21,14 @@ class SignatureOntologyBridge:
     def __init__(self, model: Optional[OntologyModel] = None):
         self.model = model or OntologyModel()
 
-    def build_from_signature(self, signature_data: dict,
-                             well: Optional[Well] = None,
-                             wellbore: Optional[Wellbore] = None,
-                             cable: Optional[FiberOpticCable] = None,
-                             interrogator: Optional[Interrogator] = None):
+    def build_from_signature(
+        self,
+        signature_data: dict,
+        well: Optional[Well] = None,
+        wellbore: Optional[Wellbore] = None,
+        cable: Optional[FiberOpticCable] = None,
+        interrogator: Optional[Interrogator] = None,
+    ):
         """Popula a ontologia a partir de uma assinatura gerada."""
         params = signature_data.get("parameters", {})
         sig_type = signature_data.get("signature_type")
@@ -35,20 +38,18 @@ class SignatureOntologyBridge:
         if well is None:
             well = Well(name="Synthetic Well", operator="Alakoro", status="active")
         if wellbore is None:
-            wellbore = Wellbore(name="Synthetic Wellbore",
-                                measured_depth_top=0.0,
-                                measured_depth_bottom=3000.0)
+            wellbore = Wellbore(name="Synthetic Wellbore", measured_depth_top=0.0, measured_depth_bottom=3000.0)
             well.add_wellbore(wellbore)
         if cable is None:
-            cable = FiberOpticCable(name="Synthetic Fiber",
-                                    depth_top=0.0,
-                                    depth_bottom=3000.0,
-                                    n_channels=dts.shape[1] if dts is not None else None)
+            cable = FiberOpticCable(
+                name="Synthetic Fiber",
+                depth_top=0.0,
+                depth_bottom=3000.0,
+                n_channels=dts.shape[1] if dts is not None else None,
+            )
             wellbore.add_cable(cable)
         if interrogator is None:
-            interrogator = Interrogator(name="Synthetic Interrogator",
-                                        manufacturer="Alakoro",
-                                        model="Sim-1")
+            interrogator = Interrogator(name="Synthetic Interrogator", manufacturer="Alakoro", model="Sim-1")
 
         self.model.add(well)
         self.model.add(interrogator)

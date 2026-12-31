@@ -171,7 +171,7 @@ class TestStaLtaEspacialCpp:
         lta = (acum[50:] - acum[: len(media) - 49]) / 50
         esperado = sta[: len(media) - 49] / lta[: len(media) - 49]
         # No canal central (índice 5 ou 6) a janela de 12 canais cobre exatamente [0, 12).
-        np.testing.assert_allclose(razao[10:10 + len(esperado), 6], esperado)
+        np.testing.assert_allclose(razao[10 : 10 + len(esperado), 6], esperado)  # noqa: E203
 
     def test_validacao(self):
         env = np.ones((100, 10))

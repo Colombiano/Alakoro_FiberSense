@@ -90,15 +90,11 @@ class ConfigRota3D:
         ):
             if not np.isfinite(valor) or valor <= 0.0:
                 raise ValueError(f"{nome} deve ser finito e > 0 {unidade}")
-        if not np.isfinite(self.max_variancia_fora_plano) or not (
-            0.0 < self.max_variancia_fora_plano < 1.0
-        ):
+        if not np.isfinite(self.max_variancia_fora_plano) or not (0.0 < self.max_variancia_fora_plano < 1.0):
             raise ValueError("max_variancia_fora_plano deve estar em (0, 1)")
 
 
-def rota_para_geojson_3d(
-    pontos_3d: np.ndarray, sistema_referencia: str = "local"
-) -> Dict[str, Any]:
+def rota_para_geojson_3d(pontos_3d: np.ndarray, sistema_referencia: str = "local") -> Dict[str, Any]:
     """Exporta a polilinha 3D como GeoJSON (LineString Z, metros).
 
     Parameters
@@ -136,8 +132,10 @@ def rota_para_geojson_3d(
 
 
 def _criticidade_geometrica(
-    imagem_prof: np.ndarray, densidade_nuvem: np.ndarray,
-    pesos: PesosCriticidade, resolucao_m_px: float,
+    imagem_prof: np.ndarray,
+    densidade_nuvem: np.ndarray,
+    pesos: PesosCriticidade,
+    resolucao_m_px: float,
 ) -> Dict[str, np.ndarray]:
     """Proxy de criticidade do MVP 3D: anomalias de profundidade na nuvem.
 
@@ -170,9 +168,7 @@ def _criticidade_geometrica(
     return {"criticidade": criticidade, "anomalia": anomalia, "densidade": densidade}
 
 
-def _celulas_para_uv(
-    rota: np.ndarray, transformacao: Dict[str, Any]
-) -> np.ndarray:
+def _celulas_para_uv(rota: np.ndarray, transformacao: Dict[str, Any]) -> np.ndarray:
     """Converte células (linha, coluna) da grade em uv [m] (centros)."""
     umin = float(transformacao["umin"])
     vmin = float(transformacao["vmin"])
@@ -244,9 +240,7 @@ def planeja_fibra_3d(
     else:
         entrada = np.asarray(ply_ou_pontos, dtype=float)
         if entrada.ndim != 2 or entrada.shape[1] not in (3, 6) or len(entrada) < 100:
-            raise ValueError(
-                "pontos deve ter shape (N>=100, 3) ou (N>=100, 6) [m] (nuvem densa)"
-            )
+            raise ValueError("pontos deve ter shape (N>=100, 3) ou (N>=100, 6) [m] (nuvem densa)")
         if not np.all(np.isfinite(entrada)):
             raise ValueError("pontos contêm valores não finitos (NaN/inf)")
         pontos, cores = entrada[:, :3], (entrada[:, 3:6] if entrada.shape[1] == 6 else None)
@@ -272,9 +266,7 @@ def planeja_fibra_3d(
     imagem = imagem_de_profundidade(uv, profundidade, cfg.resolucao_m_px, rgb=cores_v)
 
     _reporta(0.65, "Calculando criticidade geométrica (proxy de fissura 3D)")
-    criticos = _criticidade_geometrica(
-        imagem["profundidade"], imagem["densidade"], cfg.pesos, cfg.resolucao_m_px
-    )
+    criticos = _criticidade_geometrica(imagem["profundidade"], imagem["densidade"], cfg.pesos, cfg.resolucao_m_px)
 
     _reporta(0.8, "Roteando fibra (núcleo C++20)")
     transformacao = imagem["transformacao"]
@@ -456,9 +448,7 @@ def raio_a_partir_do_pixel(
     return origem, direcao / norma
 
 
-def ponto_mais_proximo_do_raio(
-    pontos: np.ndarray, origem: np.ndarray, direcao: np.ndarray
-) -> int:
+def ponto_mais_proximo_do_raio(pontos: np.ndarray, origem: np.ndarray, direcao: np.ndarray) -> int:
     """Índice do ponto da nuvem mais próximo do raio (picking 3D).
 
     Distância pontual ao raio (perpendicular), com penalidade leve para

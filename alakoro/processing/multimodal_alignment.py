@@ -93,8 +93,7 @@ def _extract_grid(obj, name: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, s
         depth_key = _first_key(obj, _DEPTH_KEYS)
         if data_key is None or time_key is None or depth_key is None:
             raise ValueError(
-                f"{name}: dict must contain data ({_DATA_KEYS}), "
-                f"time ({_TIME_KEYS}) and depth ({_DEPTH_KEYS})"
+                f"{name}: dict must contain data ({_DATA_KEYS}), " f"time ({_TIME_KEYS}) and depth ({_DEPTH_KEYS})"
             )
         data = np.asarray(obj[data_key], dtype=np.float64)
         time = np.asarray(obj[time_key], dtype=np.float64)
@@ -108,16 +107,12 @@ def _extract_grid(obj, name: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, s
         dims = set(da.dims)
         if len(dims) != 2:
             raise ValueError(
-                f"{name}: xarray object must be 2D with (time, depth|distance) "
-                f"dims, got {tuple(da.dims)}"
+                f"{name}: xarray object must be 2D with (time, depth|distance) " f"dims, got {tuple(da.dims)}"
             )
         t_dim = "time" if "time" in dims else next(iter(dims))
         d_dim = "depth" if "depth" in dims else ("distance" if "distance" in dims else None)
         if d_dim is None:
-            raise ValueError(
-                f"{name}: xarray object needs a 'depth' or 'distance' dim, "
-                f"got {tuple(da.dims)}"
-            )
+            raise ValueError(f"{name}: xarray object needs a 'depth' or 'distance' dim, " f"got {tuple(da.dims)}")
         time = np.asarray(da[t_dim].values, dtype=np.float64)
         depth = np.asarray(da[d_dim].values, dtype=np.float64)
         units = str(da.attrs.get("units", ""))
@@ -127,12 +122,10 @@ def _extract_grid(obj, name: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, s
     arr = np.asarray(obj, dtype=np.float64)
     if arr.ndim == 2:
         # Sem coordenadas: grade inteira implícita / implicit integer grid.
-        return arr, np.arange(arr.shape[0], dtype=np.float64), \
-            np.arange(arr.shape[1], dtype=np.float64), "", {}
+        return arr, np.arange(arr.shape[0], dtype=np.float64), np.arange(arr.shape[1], dtype=np.float64), "", {}
 
     raise ValueError(
-        f"{name}: unsupported type {type(obj).__name__}; expected dict, "
-        "xarray.Dataset/DataArray or 2D np.ndarray"
+        f"{name}: unsupported type {type(obj).__name__}; expected dict, " "xarray.Dataset/DataArray or 2D np.ndarray"
     )
 
 
@@ -144,8 +137,7 @@ def _validate_grid(data: np.ndarray, time: np.ndarray, depth: np.ndarray, name: 
         raise ValueError(f"{name}: time and depth must be 1D arrays")
     if data.shape != (time.size, depth.size):
         raise ValueError(
-            f"{name}: data shape {data.shape} does not match "
-            f"(len(time)={time.size}, len(depth)={depth.size})"
+            f"{name}: data shape {data.shape} does not match " f"(len(time)={time.size}, len(depth)={depth.size})"
         )
 
 
@@ -178,18 +170,14 @@ def _common_axis(a: np.ndarray, b: np.ndarray, axis_name: str) -> np.ndarray:
     lo = max(float(a.min()), float(b.min()))
     hi = min(float(a.max()), float(b.max()))
     if not np.isfinite(lo) or not np.isfinite(hi) or hi < lo:
-        raise ValueError(
-            f"no overlap on {axis_name} axis "
-            f"([{a.min()}, {a.max()}] vs [{b.min()}, {b.max()}])"
-        )
+        raise ValueError(f"no overlap on {axis_name} axis " f"([{a.min()}, {a.max()}] vs [{b.min()}, {b.max()}])")
     spacing_a = float(np.median(np.diff(a))) if a.size > 1 else np.inf
     spacing_b = float(np.median(np.diff(b))) if b.size > 1 else np.inf
     src = a if spacing_a >= spacing_b else b
     grid = src[(src >= lo) & (src <= hi)]
     if grid.size < 2:
         raise ValueError(
-            f"{axis_name} axes are irrecoverably incompatible: fewer than 2 "
-            f"grid points in the overlap [{lo}, {hi}]"
+            f"{axis_name} axes are irrecoverably incompatible: fewer than 2 " f"grid points in the overlap [{lo}, {hi}]"
         )
     return grid
 
@@ -335,9 +323,6 @@ def regrid_to_common(
         if values.ndim != 1 or coords.ndim != 1:
             raise ValueError(f"{name}: values and coords must be 1D arrays")
         if values.shape != coords.shape:
-            raise ValueError(
-                f"{name}: values and coords shapes differ "
-                f"({values.shape} vs {coords.shape})"
-            )
+            raise ValueError(f"{name}: values and coords shapes differ " f"({values.shape} vs {coords.shape})")
         out[name] = np.interp(target, coords, values)
     return out

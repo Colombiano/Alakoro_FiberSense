@@ -67,8 +67,10 @@ class TestPesosEUniao:
             mascara_com_peso(mascara, 1.7)
 
     def test_uniao_clip_sobreposicao(self):
-        a = np.zeros((6, 6)); a[1:4, 1:4] = 1.0
-        b = np.zeros((6, 6)); b[3:5, 3:5] = 0.5
+        a = np.zeros((6, 6))
+        a[1:4, 1:4] = 1.0
+        b = np.zeros((6, 6))
+        b[3:5, 3:5] = 0.5
         uniao = une_mascaras([a, b])
         assert uniao.max() <= 1.0
         assert uniao[1, 1] == pytest.approx(1.0)
@@ -110,9 +112,7 @@ class TestPersistenciaGeoTIFF:
         mascara[3:8, 4:9] = 0.5
         mascara[15:20, 20:28] = 1.0
         transformacao = {"umin": -0.3, "vmin": -0.1, "resolucao_m_px": 0.02}
-        caminho = grava_mascara_geotiff(
-            mascara, transformacao, "EPSG:31983", tmp_path / "m.tif"
-        )
+        caminho = grava_mascara_geotiff(mascara, transformacao, "EPSG:31983", tmp_path / "m.tif")
         carregada, transf = carrega_mascara_geotiff(caminho)
         assert np.array_equal(carregada, mascara)  # float32: exato
         assert transf["resolucao_m_px"] == pytest.approx(0.02)
@@ -126,8 +126,10 @@ class TestPersistenciaGeoTIFF:
         monkeypatch.setattr(regioes, "HAS_GDAL", False)
         with pytest.raises(RuntimeError, match="GDAL"):
             grava_mascara_geotiff(
-                np.zeros((4, 4)), {"umin": 0.0, "vmin": 0.0, "resolucao_m_px": 0.1},
-                "EPSG:31983", tmp_path / "m.tif",
+                np.zeros((4, 4)),
+                {"umin": 0.0, "vmin": 0.0, "resolucao_m_px": 0.1},
+                "EPSG:31983",
+                tmp_path / "m.tif",
             )
 
 
@@ -137,13 +139,15 @@ class TestIntegracaoCriticidade:
         densidade = rng.uniform(0.0, 0.3, (40, 50))
         orientacao = np.full((40, 50), np.pi / 4)
         base = combina_criticidade(
-            densidade=densidade, orientacao_rad=orientacao,
+            densidade=densidade,
+            orientacao_rad=orientacao,
             pesos=PesosCriticidade(peso_regiao=0.2),
         )
         mascara = np.zeros((40, 50))
         mascara[10:20, 10:30] = 0.5  # região de peso 1,0 (normalizado /2)
         com_regiao = combina_criticidade(
-            densidade=densidade, orientacao_rad=orientacao,
+            densidade=densidade,
+            orientacao_rad=orientacao,
             regioes_prioritarias=mascara,
             pesos=PesosCriticidade(peso_regiao=0.2),
         )

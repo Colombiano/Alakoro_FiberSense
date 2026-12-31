@@ -17,14 +17,13 @@ Requer o extra `gui` (PySide6 + PyQtGraph): pip install alakoro-fibersense[gui]
 
 from __future__ import annotations
 
-from typing import Dict, Optional, Sequence
+from typing import Dict, Sequence
 
 import numpy as np
 
 try:
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import (
-        QHBoxLayout,
         QListWidget,
         QMainWindow,
         QSplitter,
@@ -92,10 +91,7 @@ class JanelaAnaliseFluxo(QMainWindow):
 
     # ─── API pública / public API ───
 
-    def atualizar(self,
-                  dts: np.ndarray,
-                  das: np.ndarray,
-                  resultados: Sequence[Dict]) -> None:
+    def atualizar(self, dts: np.ndarray, das: np.ndarray, resultados: Sequence[Dict]) -> None:
         """
         Atualiza os três viewers e a lista de resultados.
 
@@ -171,10 +167,8 @@ def main() -> None:  # pragma: no cover - demonstração interativa
     dts[:, 24:40] += 6.0
 
     resultados = [
-        {"tipo": "slope_velocity", "profundidade_m": 1450.0,
-         "velocidade_ms": 25.0, "discriminacao": "hydraulic"},
-        {"tipo": "joule_thomson", "profundidade_m": 1200.0,
-         "velocidade_ms": None, "discriminacao": "thermal"},
+        {"tipo": "slope_velocity", "profundidade_m": 1450.0, "velocidade_ms": 25.0, "discriminacao": "hydraulic"},
+        {"tipo": "joule_thomson", "profundidade_m": 1200.0, "velocidade_ms": None, "discriminacao": "thermal"},
     ]
 
     janela = JanelaAnaliseFluxo(fs_hz=fs)

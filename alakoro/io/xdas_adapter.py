@@ -57,9 +57,7 @@ def array_to_dataarray(
     time_coord = xdas.SampledCoordinate(
         {"tie_values": [time_start], "tie_lengths": [n_t], "sampling_interval": time_step}
     )
-    distance_coord = xdas.SampledCoordinate(
-        {"tie_values": [0.0], "tie_lengths": [n_z], "sampling_interval": dx_m}
-    )
+    distance_coord = xdas.SampledCoordinate({"tie_values": [0.0], "tie_lengths": [n_z], "sampling_interval": dx_m})
 
     final_attrs = dict(attrs) if attrs else {}
     final_attrs.setdefault("data_category", modality.lower())
@@ -111,16 +109,20 @@ def alakoro_to_xdas(patch: AlakoroPatch) -> xdas.DataArray:
     distance_first = float(patch.coords.get_array("distance")[0])
     distance_step = _coord_step(patch.coords.get_array("distance"))
 
-    time_coord = xdas.SampledCoordinate({
-        "tie_values": [time_first],
-        "tie_lengths": [n_t],
-        "sampling_interval": np.timedelta64(int(time_step * 1_000_000_000), "ns"),
-    })
-    distance_coord = xdas.SampledCoordinate({
-        "tie_values": [distance_first],
-        "tie_lengths": [n_z],
-        "sampling_interval": distance_step,
-    })
+    time_coord = xdas.SampledCoordinate(
+        {
+            "tie_values": [time_first],
+            "tie_lengths": [n_t],
+            "sampling_interval": np.timedelta64(int(time_step * 1_000_000_000), "ns"),
+        }
+    )
+    distance_coord = xdas.SampledCoordinate(
+        {
+            "tie_values": [distance_first],
+            "tie_lengths": [n_z],
+            "sampling_interval": distance_step,
+        }
+    )
 
     attrs = dict(patch.attrs)
     attrs["well_id"] = patch.well_id

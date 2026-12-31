@@ -48,52 +48,78 @@ class PropriedadesMaterial:
 
 CATALOGO_MATERIAIS: Dict[str, PropriedadesMaterial] = {
     "tijolo": PropriedadesMaterial(
-        nome="tijolo", rotulo_pt="Tijolo cerâmico com argamassa de cal",
-        difusividade_m2_s=5.0e-7, coef_dilatacao_1_c=5.6e-6,
-        difusividade_transversal_m2_s=5.0e-7, difusividade_longitudinal_m2_s=5.0e-7,
+        nome="tijolo",
+        rotulo_pt="Tijolo cerâmico com argamassa de cal",
+        difusividade_m2_s=5.0e-7,
+        coef_dilatacao_1_c=5.6e-6,
+        difusividade_transversal_m2_s=5.0e-7,
+        difusividade_longitudinal_m2_s=5.0e-7,
         coef_dilatacao_transv_1_c=5.6e-6,
-        coef_higro_long_ue_pct_uc=0.0, coef_higro_transv_ue_pct_uc=0.0,
+        coef_higro_long_ue_pct_uc=0.0,
+        coef_higro_transv_ue_pct_uc=0.0,
         is_ortotropico=False,
     ),
     "pedra": PropriedadesMaterial(
-        nome="pedra", rotulo_pt="Alvenaria de pedra aparente",
-        difusividade_m2_s=1.2e-6, coef_dilatacao_1_c=6.5e-6,
-        difusividade_transversal_m2_s=1.2e-6, difusividade_longitudinal_m2_s=1.2e-6,
+        nome="pedra",
+        rotulo_pt="Alvenaria de pedra aparente",
+        difusividade_m2_s=1.2e-6,
+        coef_dilatacao_1_c=6.5e-6,
+        difusividade_transversal_m2_s=1.2e-6,
+        difusividade_longitudinal_m2_s=1.2e-6,
         coef_dilatacao_transv_1_c=6.5e-6,
-        coef_higro_long_ue_pct_uc=0.0, coef_higro_transv_ue_pct_uc=0.0,
+        coef_higro_long_ue_pct_uc=0.0,
+        coef_higro_transv_ue_pct_uc=0.0,
         is_ortotropico=False,
     ),
     "argamassa": PropriedadesMaterial(
-        nome="argamassa", rotulo_pt="Argamassa de cal e areia",
-        difusividade_m2_s=3.0e-7, coef_dilatacao_1_c=4.5e-6,
-        difusividade_transversal_m2_s=3.0e-7, difusividade_longitudinal_m2_s=3.0e-7,
+        nome="argamassa",
+        rotulo_pt="Argamassa de cal e areia",
+        difusividade_m2_s=3.0e-7,
+        coef_dilatacao_1_c=4.5e-6,
+        difusividade_transversal_m2_s=3.0e-7,
+        difusividade_longitudinal_m2_s=3.0e-7,
         coef_dilatacao_transv_1_c=4.5e-6,
-        coef_higro_long_ue_pct_uc=0.0, coef_higro_transv_ue_pct_uc=0.0,
+        coef_higro_long_ue_pct_uc=0.0,
+        coef_higro_transv_ue_pct_uc=0.0,
         is_ortotropico=False,
     ),
     "concreto": PropriedadesMaterial(
-        nome="concreto", rotulo_pt="Concreto (reforços/etapas modernas)",
-        difusividade_m2_s=5.0e-6, coef_dilatacao_1_c=10.0e-6,
-        difusividade_transversal_m2_s=5.0e-6, difusividade_longitudinal_m2_s=5.0e-6,
+        nome="concreto",
+        rotulo_pt="Concreto (reforços/etapas modernas)",
+        difusividade_m2_s=5.0e-6,
+        coef_dilatacao_1_c=10.0e-6,
+        difusividade_transversal_m2_s=5.0e-6,
+        difusividade_longitudinal_m2_s=5.0e-6,
         coef_dilatacao_transv_1_c=10.0e-6,
-        coef_higro_long_ue_pct_uc=0.0, coef_higro_transv_ue_pct_uc=0.0,
+        coef_higro_long_ue_pct_uc=0.0,
+        coef_higro_transv_ue_pct_uc=0.0,
         is_ortotropico=False,
     ),
     "madeira_conifera": PropriedadesMaterial(
-        nome="madeira_conifera", rotulo_pt="Madeira de conífera ou densidade leve (cedro, pinho, peroba)",
-        difusividade_m2_s=1.6e-7, coef_dilatacao_1_c=3.8e-6,
-        difusividade_transversal_m2_s=1.6e-7, difusividade_longitudinal_m2_s=2.9e-7,
+        nome="madeira_conifera",
+        rotulo_pt="Madeira de conífera ou densidade leve (cedro, pinho, peroba)",
+        difusividade_m2_s=1.6e-7,
+        coef_dilatacao_1_c=3.8e-6,
+        difusividade_transversal_m2_s=1.6e-7,
+        difusividade_longitudinal_m2_s=2.9e-7,
         coef_dilatacao_transv_1_c=33.0e-6,
-        coef_higro_long_ue_pct_uc=50.0, coef_higro_transv_ue_pct_uc=2000.0,
-        is_ortotropico=True, tau_higro_padrao_s=TAU_HIGRO_CONIFERA_S,
+        coef_higro_long_ue_pct_uc=50.0,
+        coef_higro_transv_ue_pct_uc=2000.0,
+        is_ortotropico=True,
+        tau_higro_padrao_s=TAU_HIGRO_CONIFERA_S,
     ),
     "madeira_tropical": PropriedadesMaterial(
-        nome="madeira_tropical", rotulo_pt="Madeira tropical densa (ipê, maçaranduba, jatobá)",
-        difusividade_m2_s=1.4e-7, coef_dilatacao_1_c=3.8e-6,
-        difusividade_transversal_m2_s=1.4e-7, difusividade_longitudinal_m2_s=2.5e-7,
+        nome="madeira_tropical",
+        rotulo_pt="Madeira tropical densa (ipê, maçaranduba, jatobá)",
+        difusividade_m2_s=1.4e-7,
+        coef_dilatacao_1_c=3.8e-6,
+        difusividade_transversal_m2_s=1.4e-7,
+        difusividade_longitudinal_m2_s=2.5e-7,
         coef_dilatacao_transv_1_c=46.0e-6,
-        coef_higro_long_ue_pct_uc=50.0, coef_higro_transv_ue_pct_uc=2900.0,
-        is_ortotropico=True, tau_higro_padrao_s=TAU_HIGRO_TROPICAL_S,
+        coef_higro_long_ue_pct_uc=50.0,
+        coef_higro_transv_ue_pct_uc=2900.0,
+        is_ortotropico=True,
+        tau_higro_padrao_s=TAU_HIGRO_TROPICAL_S,
     ),
 }
 
@@ -125,9 +151,7 @@ def normaliza_nome_material(nome: Optional[str]) -> str:
     chave = str(nome).strip().lower()
     chave = ALIAS_MATERIAIS.get(chave, chave)
     if chave not in CATALOGO_MATERIAIS:
-        raise ValueError(
-            f"material desconhecido: {nome!r}; opções: {sorted(CATALOGO_MATERIAIS)}"
-        )
+        raise ValueError(f"material desconhecido: {nome!r}; opções: {sorted(CATALOGO_MATERIAIS)}")
     return chave
 
 
@@ -138,6 +162,7 @@ def resolver_material(nome: Optional[str], usar_cpp: bool = True) -> Propriedade
     if usar_cpp:
         try:
             from alakoro_core import mse_material_hygro_traits_d
+
             d = mse_material_hygro_traits_d(chave)
             return PropriedadesMaterial(
                 nome=chave,
@@ -175,23 +200,27 @@ def cte_por_orientacao(props: PropriedadesMaterial, orientacao: str = "longitudi
     return props.coef_dilatacao_transv_1_c
 
 
-def beta_higro_ue_rh(props: PropriedadesMaterial, orientacao: str = "longitudinal",
-                     d_emc_d_ur: float = D_EMC_D_UR_PADRAO) -> float:
+def beta_higro_ue_rh(
+    props: PropriedadesMaterial, orientacao: str = "longitudinal", d_emc_d_ur: float = D_EMC_D_UR_PADRAO
+) -> float:
     """Coeficiente higroscópico efetivo [µε / %UR] para a orientação da fibra."""
     if not props.is_ortotropico:
         return 0.0
-    beta_mc = (props.coef_higro_long_ue_pct_uc if orientacao == "longitudinal"
-               else props.coef_higro_transv_ue_pct_uc)
+    beta_mc = props.coef_higro_long_ue_pct_uc if orientacao == "longitudinal" else props.coef_higro_transv_ue_pct_uc
     return float(beta_mc * d_emc_d_ur)
 
 
-def constroi_serie_ur(n_t: int, fs_hz: float, ur_base_pct: float = 65.0,
-                      amplitude_diaria_pct: float = 8.0,
-                      amplitude_semanal_pct: float = 12.0,
-                      fase_diaria_rad: float = 0.0,
-                      frentes_umidade: Optional[np.ndarray] = None,
-                      rng: Optional[np.random.Generator] = None,
-                      ruido_pct: float = 0.5) -> np.ndarray:
+def constroi_serie_ur(
+    n_t: int,
+    fs_hz: float,
+    ur_base_pct: float = 65.0,
+    amplitude_diaria_pct: float = 8.0,
+    amplitude_semanal_pct: float = 12.0,
+    fase_diaria_rad: float = 0.0,
+    frentes_umidade: Optional[np.ndarray] = None,
+    rng: Optional[np.random.Generator] = None,
+    ruido_pct: float = 0.5,
+) -> np.ndarray:
     """Gera série temporal sintética de UR [%] com ciclo diário, semanal e frentes úmidas.
 
     Em igrejas coloniais sem barreira de vapor, o sótão/cobertura de madeira
@@ -203,9 +232,11 @@ def constroi_serie_ur(n_t: int, fs_hz: float, ur_base_pct: float = 65.0,
     t = np.arange(n_t, dtype=float) / fs_hz
     omega_d = 2.0 * np.pi / 86400.0
     omega_sem = 2.0 * np.pi / (7.0 * 86400.0)
-    ur = (ur_base_pct
-          + amplitude_diaria_pct * np.sin(omega_d * t + fase_diaria_rad)
-          + amplitude_semanal_pct * np.sin(omega_sem * t))
+    ur = (
+        ur_base_pct
+        + amplitude_diaria_pct * np.sin(omega_d * t + fase_diaria_rad)
+        + amplitude_semanal_pct * np.sin(omega_sem * t)
+    )
     if frentes_umidade is not None:
         ur = ur + np.asarray(frentes_umidade, dtype=float) * np.ones(n_t)
     if rng is not None and ruido_pct > 0.0:
@@ -213,15 +244,16 @@ def constroi_serie_ur(n_t: int, fs_hz: float, ur_base_pct: float = 65.0,
     return np.clip(ur, 5.0, 100.0)
 
 
-def calcular_strain_higroscopico(ur_pct: np.ndarray, dt_s: float, tau_s: float,
-                                 beta_ue_rh: float,
-                                 ur_referencia_pct: float = np.nan) -> np.ndarray:
+def calcular_strain_higroscopico(
+    ur_pct: np.ndarray, dt_s: float, tau_s: float, beta_ue_rh: float, ur_referencia_pct: float = np.nan
+) -> np.ndarray:
     """Calcula ε_hig(t) [µε] via núcleo C++20 (`mse_hygro_strain_d`) ou fallback NumPy."""
     ur = np.asarray(ur_pct, dtype=float)
     if ur.ndim != 1 or ur.size == 0:
         raise ValueError("calcular_strain_higroscopico: ur_pct deve ser um array 1D não vazio")
     try:
         from alakoro_core import mse_hygro_strain_d
+
         return np.asarray(
             mse_hygro_strain_d(ur, float(dt_s), float(tau_s), float(beta_ue_rh), float(ur_referencia_pct)),
             dtype=float,

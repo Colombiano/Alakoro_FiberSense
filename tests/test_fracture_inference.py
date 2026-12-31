@@ -165,44 +165,45 @@ class TestValidacaoESanitizacaoStrain:
         with pytest.raises(ValueError, match="strain"):
             InferenceEngine().infer(dts, None, sampling_rate_hz=2.0, strain=np.zeros(shape_ruim))
 
-    @pytest.mark.parametrize("kwargs", [
-        {"sampling_rate_hz": 0.0},
-        {"sampling_rate_hz": -1.0},
-        {"sampling_rate_hz": float("nan")},
-        {"depth_step_m": 0.0},
-        {"depth_step_m": -1.0},
-        {"depth_step_m": float("nan")},
-        {"gauge_length_m": 0.0},
-        {"gauge_length_m": -2.0},
-        {"gauge_length_m": float("nan")},
-        {"gauge_length_m": float("inf")},
-        {"shutin_time_s": -1.0},
-        {"shutin_time_s": float("nan")},
-        {"shutin_time_s": float("inf")},
-        {"shutin_time_s": True},
-    ])
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"sampling_rate_hz": 0.0},
+            {"sampling_rate_hz": -1.0},
+            {"sampling_rate_hz": float("nan")},
+            {"depth_step_m": 0.0},
+            {"depth_step_m": -1.0},
+            {"depth_step_m": float("nan")},
+            {"gauge_length_m": 0.0},
+            {"gauge_length_m": -2.0},
+            {"gauge_length_m": float("nan")},
+            {"gauge_length_m": float("inf")},
+            {"shutin_time_s": -1.0},
+            {"shutin_time_s": float("nan")},
+            {"shutin_time_s": float("inf")},
+            {"shutin_time_s": True},
+        ],
+    )
     def test_parametros_fisicos_invalidos_rejeitados(self, kwargs):
         gen = _gerador()
         sig = gen.generate_frac_interference()
         params = {"sampling_rate_hz": 2.0, "depth_step_m": 1.0, **kwargs}
         with pytest.raises(ValueError):
-            InferenceEngine().infer(
-                sig["dts"], sig["das"], strain=sig["strain"], **params
-            )
+            InferenceEngine().infer(sig["dts"], sig["das"], strain=sig["strain"], **params)
 
     def test_quality_flags_e_sanitizacao_de_strain(self):
         gen = _gerador()
         sig = gen.generate_frac_interference()
         strain = np.array(sig["strain"], dtype=np.float64, copy=True)
-        strain[10, 3] = np.nan   # amostra NaN isolada (canal inválido, não morto)
-        strain[20, 5] = np.inf   # amostra Inf isolada (canal inválido, não morto)
-        strain[:, 8] = 7.5       # canal morto (constante)
-        strain[:, 9] = 0.0       # canal morto (zeros)
+        strain[10, 3] = np.nan  # amostra NaN isolada (canal inválido, não morto)
+        strain[20, 5] = np.inf  # amostra Inf isolada (canal inválido, não morto)
+        strain[:, 8] = 7.5  # canal morto (constante)
+        strain[:, 9] = 0.0  # canal morto (zeros)
         original = strain.copy()
 
         dts = np.array(sig["dts"], dtype=np.float64, copy=True)
         das = np.array(sig["das"], dtype=np.float64, copy=True)
-        dts[10, 10] = np.nan     # amostra NaN isolada em DTS (inválido, não morto)
+        dts[10, 10] = np.nan  # amostra NaN isolada em DTS (inválido, não morto)
 
         eng = InferenceEngine()
         eventos = eng.infer(dts, das, sampling_rate_hz=2.0, depth_step_m=1.0, strain=strain)
@@ -230,13 +231,17 @@ class TestIntegracaoPontaAPontaFracInterference:
         morf = [e for e in eventos if isinstance(e, FractureMorphologyEvent)]
         padroes = {e.morphology for e in morf}
         esperados = set(sig["ground_truth"]["expected_patterns"])
-        assert padroes == esperados == {
-            "heart_shape",
-            "convergence_band",
-            "blue_wings",
-            "break_line",
-            "post_shutin_reversal",
-        }
+        assert (
+            padroes
+            == esperados
+            == {
+                "heart_shape",
+                "convergence_band",
+                "blue_wings",
+                "break_line",
+                "post_shutin_reversal",
+            }
+        )
 
         for ev in morf:
             assert ev.event_type == "frac_morphology"
@@ -281,8 +286,7 @@ class TestIntegracaoPontaAPontaFracInterference:
         gen = _gerador()
         sig = gen.generate_frac_interference()
         sig["parameters"] = {
-            k: v for k, v in sig["parameters"].items()
-            if k not in ("sampling_rate_hz", "dt_s", "trace_interval_s")
+            k: v for k, v in sig["parameters"].items() if k not in ("sampling_rate_hz", "dt_s", "trace_interval_s")
         }
         assert _resolve_sampling_rate_hz(sig) == pytest.approx(1.0 / sig["metadata"]["dt_s"])
         eventos = InferenceEngine().infer_from_signature(sig)

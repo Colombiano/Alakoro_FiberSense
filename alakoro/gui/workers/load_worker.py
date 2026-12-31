@@ -5,11 +5,8 @@ Worker de carregamento de arquivos DFOS em background.
 from __future__ import annotations
 
 import traceback
-from typing import Optional
 
 from PySide6.QtCore import QObject, Signal
-
-from alakoro.io.alakoro_spool import AlakoroPatch
 
 
 class LoadWorker(QObject):
@@ -27,6 +24,7 @@ class LoadWorker(QObject):
     def run(self):
         try:
             from alakoro.gui.data_loader import load_patch
+
             self.progress.emit("Carregando arquivo... / Loading file...")
             patch = load_patch(self.path, modality=self.modality)
             if patch is not None:

@@ -10,7 +10,6 @@ import pytest
 import numpy as np
 
 from alakoro_core import (
-    InferenceResult,
     InferenceMetadata,
     CanonicalInferenceEngine,
 )
@@ -207,11 +206,21 @@ class TestEngineRobustness:
             detected.update(e.event_type for e in events)
 
         expected = {
-            "joule_thomson", "slope_velocity", "warm_back", "valve_chatter",
-            "slugging_cycle", "leak_path", "glv_bellow_rupture",
-            "perforation_effectiveness", "frac_screenout", "frac_proppant_distribution",
-            "frac_height_growth", "cement_bond_evaluation", "re_cementing_assessment",
-            "crossflow_zonal", "cement_channeling",
+            "joule_thomson",
+            "slope_velocity",
+            "warm_back",
+            "valve_chatter",
+            "slugging_cycle",
+            "leak_path",
+            "glv_bellow_rupture",
+            "perforation_effectiveness",
+            "frac_screenout",
+            "frac_proppant_distribution",
+            "frac_height_growth",
+            "cement_bond_evaluation",
+            "re_cementing_assessment",
+            "crossflow_zonal",
+            "cement_channeling",
         }
         missing = expected - detected
         assert not missing, f"Eventos nao detectados em nenhuma assinatura: {missing}"
@@ -220,6 +229,7 @@ class TestEngineRobustness:
 # =============================================================================
 # CL-11 — Validações e placeholders do motor de inferência
 # =============================================================================
+
 
 class TestSamplingRateValidation:
     """IE:A-04: sampling_rate_hz <= 0 deve ser rejeitado (Python e C++)."""
@@ -250,20 +260,16 @@ class TestSamplingRateDerivation:
 
     def test_from_parameters_sampling_rate(self, generator):
         signature = generator.generate_joule_thomson()
-        signature["parameters"] = dict(
-            signature["parameters"], sampling_rate_hz=500.0
-        )
+        signature["parameters"] = dict(signature["parameters"], sampling_rate_hz=500.0)
         engine = InferenceEngine()
         events = engine.infer_from_signature(signature)
         assert isinstance(events, list)
 
     def test_resolve_from_parameters(self):
-        assert _resolve_sampling_rate_hz(
-            {"parameters": {"sampling_rate_hz": 500.0}}) == 500.0
+        assert _resolve_sampling_rate_hz({"parameters": {"sampling_rate_hz": 500.0}}) == 500.0
 
     def test_resolve_from_trace_interval(self):
-        assert _resolve_sampling_rate_hz(
-            {"parameters": {"trace_interval_s": 4.0}}) == 0.25
+        assert _resolve_sampling_rate_hz({"parameters": {"trace_interval_s": 4.0}}) == 0.25
 
     def test_resolve_from_acq_object(self):
         acq = AcquisitionConfig(sampling_rate_hz=250.0)
@@ -301,10 +307,10 @@ class TestFlowEventNoFakeFlowRate:
 # CL-03 wrapper de desacoplamento
 # =============================================================================
 
-from types import SimpleNamespace
+from types import SimpleNamespace  # noqa: E402
 
-from alakoro.ontology.events import SlopeVelocityEvent
-from alakoro.ontology.inference_engine import (
+from alakoro.ontology.events import SlopeVelocityEvent  # noqa: E402
+from alakoro.ontology.inference_engine import (  # noqa: E402
     _decouple_fallback,
     _result_to_event,
 )
@@ -358,14 +364,17 @@ class TestBandParametersCL08:
                 captured["apply"] = meta.apply_band_filter
                 return super().infer(dts, das, meta)
 
-        monkeypatch.setattr(
-            "alakoro.ontology.inference_engine.CanonicalInferenceEngine", _SpyEngine)
+        monkeypatch.setattr("alakoro.ontology.inference_engine.CanonicalInferenceEngine", _SpyEngine)
         signature = generator.generate_joule_thomson()
         engine = InferenceEngine()
         events = engine.infer(
-            signature["dts"], signature["das"], sampling_rate_hz=1000.0,
-            low_freq_band_hz=0.1, high_freq_band_hz=0.5,
-            discrim_low_freq_hz=20.0, discrim_high_freq_hz=80.0,
+            signature["dts"],
+            signature["das"],
+            sampling_rate_hz=1000.0,
+            low_freq_band_hz=0.1,
+            high_freq_band_hz=0.5,
+            discrim_low_freq_hz=20.0,
+            discrim_high_freq_hz=80.0,
             apply_band_filter=False,
         )
         assert captured["low"] == 0.1
@@ -380,30 +389,29 @@ class TestBandParametersCL08:
 
         class _SpyEngine(CanonicalInferenceEngine):
             def infer(self, dts, das, meta):
-                captured.update(low=meta.low_freq_band_hz, high=meta.high_freq_band_hz,
-                                dlow=meta.discrim_low_freq_hz,
-                                dhigh=meta.discrim_high_freq_hz,
-                                apply=meta.apply_band_filter)
+                captured.update(
+                    low=meta.low_freq_band_hz,
+                    high=meta.high_freq_band_hz,
+                    dlow=meta.discrim_low_freq_hz,
+                    dhigh=meta.discrim_high_freq_hz,
+                    apply=meta.apply_band_filter,
+                )
                 return super().infer(dts, das, meta)
 
-        monkeypatch.setattr(
-            "alakoro.ontology.inference_engine.CanonicalInferenceEngine", _SpyEngine)
+        monkeypatch.setattr("alakoro.ontology.inference_engine.CanonicalInferenceEngine", _SpyEngine)
         signature = generator.generate_joule_thomson()
         engine = InferenceEngine()
         engine.infer(signature["dts"], sampling_rate_hz=1000.0)
         # Defaults do contrato C++ (InferenceMetadata).
-        assert captured == {"low": 0.05, "high": 1.0, "dlow": 15.0,
-                            "dhigh": 100.0, "apply": True}
+        assert captured == {"low": 0.05, "high": 1.0, "dlow": 15.0, "dhigh": 100.0, "apply": True}
 
     def test_bandas_invalidas_rejeitadas(self, generator):
         signature = generator.generate_joule_thomson()
         engine = InferenceEngine()
         with pytest.raises(ValueError, match="LF band"):
-            engine.infer(signature["dts"], sampling_rate_hz=1000.0,
-                         high_freq_band_hz=0.01)  # high <= low
+            engine.infer(signature["dts"], sampling_rate_hz=1000.0, high_freq_band_hz=0.01)  # high <= low
         with pytest.raises(ValueError, match="discrimination band"):
-            engine.infer(signature["dts"], sampling_rate_hz=1000.0,
-                         discrim_low_freq_hz=-1.0)
+            engine.infer(signature["dts"], sampling_rate_hz=1000.0, discrim_low_freq_hz=-1.0)
 
     def test_apply_band_filter_muda_resultado(self):
         """O condicionamento LF (CL-08) altera a estimativa de velocidade."""
@@ -411,10 +419,8 @@ class TestBandParametersCL08:
         dts = np.zeros((_LF_N_T, _LF_N_Z))
         das = _lf_moving_field()
 
-        off = {e.event_type: e for e in engine.infer(
-            dts, das, sampling_rate_hz=_LF_FS, apply_band_filter=False)}
-        on = {e.event_type: e for e in engine.infer(
-            dts, das, sampling_rate_hz=_LF_FS, apply_band_filter=True)}
+        off = {e.event_type: e for e in engine.infer(dts, das, sampling_rate_hz=_LF_FS, apply_band_filter=False)}
+        on = {e.event_type: e for e in engine.infer(dts, das, sampling_rate_hz=_LF_FS, apply_band_filter=True)}
 
         sv_off = off.get("slope_velocity")
         assert sv_off is not None, "sem filtro LF o evento móvel deve ser detectado"
@@ -424,9 +430,9 @@ class TestBandParametersCL08:
         sv_on = on.get("slope_velocity")
         # O filtro altera o resultado: suprime o evento ou muda a velocidade.
         if sv_on is not None:
-            assert (not np.isfinite(sv_on.apparent_velocity_ms)
-                    or sv_on.apparent_velocity_ms != pytest.approx(
-                        sv_off.apparent_velocity_ms))
+            assert not np.isfinite(sv_on.apparent_velocity_ms) or sv_on.apparent_velocity_ms != pytest.approx(
+                sv_off.apparent_velocity_ms
+            )
 
 
 class TestKinematicFieldsCL04:
@@ -435,8 +441,7 @@ class TestKinematicFieldsCL04:
     def test_slope_velocity_event_campos(self):
         engine = InferenceEngine()
         dts = np.zeros((_LF_N_T, _LF_N_Z))
-        events = engine.infer(dts, _lf_moving_field(),
-                              sampling_rate_hz=_LF_FS, apply_band_filter=False)
+        events = engine.infer(dts, _lf_moving_field(), sampling_rate_hz=_LF_FS, apply_band_filter=False)
         sv = next(e for e in events if e.event_type == "slope_velocity")
         assert isinstance(sv, SlopeVelocityEvent)
         assert isinstance(sv, FlowEvent)
@@ -448,8 +453,7 @@ class TestKinematicFieldsCL04:
     def test_flow_discrimination_mapeado_para_flow_event(self):
         engine = InferenceEngine()
         dts, das, fs = _das_hydraulic_case()
-        events = engine.infer(dts, das, sampling_rate_hz=fs,
-                              apply_band_filter=False)
+        events = engine.infer(dts, das, sampling_rate_hz=fs, apply_band_filter=False)
         fd = next(e for e in events if e.event_type == "flow_discrimination")
         assert type(fd) is FlowEvent  # código flow_discrimination → FlowEvent
         assert fd.discrimination == "hydraulic"
@@ -458,10 +462,15 @@ class TestKinematicFieldsCL04:
 
     def test_nan_vira_none_em_result_to_event(self):
         stub = SimpleNamespace(
-            event_type="slope_velocity", event_label_pt="Rastreamento",
-            event_label_en="Slope Tracking", confidence=0.9, depth_md=100.0,
-            severity="Medium", recommendation="Investigar",
-            apparent_velocity_ms=float("nan"), flow_direction="undetermined",
+            event_type="slope_velocity",
+            event_label_pt="Rastreamento",
+            event_label_en="Slope Tracking",
+            confidence=0.9,
+            depth_md=100.0,
+            severity="Medium",
+            recommendation="Investigar",
+            apparent_velocity_ms=float("nan"),
+            flow_direction="undetermined",
             discrimination="none",
         )
         event = _result_to_event(stub)
@@ -474,8 +483,7 @@ class TestKinematicFieldsCL04:
         # Regras térmicas não são FlowEvent: campos cinemáticos ausentes.
         engine = InferenceEngine()
         dts, das, fs = _das_hydraulic_case()
-        events = engine.infer(dts, das, sampling_rate_hz=fs,
-                              apply_band_filter=False)
+        events = engine.infer(dts, das, sampling_rate_hz=fs, apply_band_filter=False)
         jt = next(e for e in events if e.event_type == "joule_thomson")
         assert type(jt) is not FlowEvent
         assert not hasattr(jt, "apparent_velocity_ms")
@@ -538,8 +546,7 @@ class TestDecoupleWrapperCL03:
         strain, T, sinal = self._campo_acoplado()
         engine = InferenceEngine()
         out = engine.decouple_strain_temperature(strain, T, 24, 12, True)
-        assert set(out) == {"decoupled", "coefficient_map",
-                            "global_coefficient", "constrained"}
+        assert set(out) == {"decoupled", "coefficient_map", "global_coefficient", "constrained"}
         assert np.asarray(out["decoupled"]).shape == strain.shape
         # O binding C++ devolve coefficient_map achatado; o wrapper reshapeia.
         assert np.asarray(out["coefficient_map"]).shape == strain.shape
@@ -557,10 +564,8 @@ class TestDecoupleWrapperCL03:
         assert np.asarray(out_fb["decoupled"]).shape == strain.shape
         assert np.asarray(out_fb["coefficient_map"]).shape == strain.shape
         assert out_fb["global_coefficient"] == pytest.approx(-2800.0, rel=0.10)
-        assert out_fb["global_coefficient"] == pytest.approx(
-            out_cpp["global_coefficient"], rel=0.10)
-        corr = np.corrcoef(np.asarray(out_cpp["decoupled"]).ravel(),
-                           np.asarray(out_fb["decoupled"]).ravel())[0, 1]
+        assert out_fb["global_coefficient"] == pytest.approx(out_cpp["global_coefficient"], rel=0.10)
+        corr = np.corrcoef(np.asarray(out_cpp["decoupled"]).ravel(), np.asarray(out_fb["decoupled"]).ravel())[0, 1]
         assert corr > 0.99
 
     def test_fallback_restricao_cs(self):

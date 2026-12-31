@@ -33,8 +33,9 @@ class TestVelocidadeAparente:
 
     @staticmethod
     def _extrator():
-        return DASFeatureExtractor(stats=False, spectral=False, wavelet=False,
-                                   das_specific=True, fs_hz=100.0, channel_spacing_m=2.0)
+        return DASFeatureExtractor(
+            stats=False, spectral=False, wavelet=False, das_specific=True, fs_hz=100.0, channel_spacing_m=2.0
+        )
 
     def test_velocidade_descendente_positiva(self):
         data = _rampa_evento(lag=5)  # v = 2.0 m · 100 Hz / 5 = +40 m/s
@@ -48,8 +49,7 @@ class TestVelocidadeAparente:
 
     def test_sem_unidades_canais_por_amostra(self):
         data = _rampa_evento(lag=5)
-        ext = DASFeatureExtractor(stats=False, spectral=False, wavelet=False,
-                                  das_specific=True)
+        ext = DASFeatureExtractor(stats=False, spectral=False, wavelet=False, das_specific=True)
         feats = ext(data)
         assert feats[1] == pytest.approx(0.2, rel=0.05)  # 1/5 com sinal
 
@@ -84,8 +84,7 @@ class TestDTSFeatures:
         fs = 64.0
         t = np.arange(128) / fs
         patch = np.tile(np.sin(2.0 * np.pi * 8.0 * t)[:, None], (1, 4))
-        ext = DTSFeatureExtractor(stats=False, spectral=True, thermal=False,
-                                  anomaly=False, fs_hz=fs)
+        ext = DTSFeatureExtractor(stats=False, spectral=True, thermal=False, anomaly=False, fs_hz=fs)
         feats = ext(patch)
         assert feats[3] == pytest.approx(8.0, abs=1.0)  # frequência de pico da PSD
 
@@ -93,8 +92,7 @@ class TestDTSFeatures:
         fs = 64.0
         t = np.arange(128) / fs
         patch = np.tile(np.sin(2.0 * np.pi * 8.0 * t)[:, None], (1, 4))
-        ext = DASFeatureExtractor(stats=False, spectral=True, wavelet=False,
-                                  das_specific=False, fs_hz=fs)
+        ext = DASFeatureExtractor(stats=False, spectral=True, wavelet=False, das_specific=False, fs_hz=fs)
         feats = ext(patch)
         assert feats[3] == pytest.approx(8.0, abs=1.0)
 
@@ -108,42 +106,50 @@ class TestInferenciaFisica:
 
     def test_caso_hidraulico(self):
         m = self._modelo()
-        out = m.physical_inference({
-            "apparent_velocity_ms": 40.0,
-            "band_energy_ratio": 0.6,
-            "thermal_anomaly": True,
-        })
+        out = m.physical_inference(
+            {
+                "apparent_velocity_ms": 40.0,
+                "band_energy_ratio": 0.6,
+                "thermal_anomaly": True,
+            }
+        )
         assert out["discrimination"] == "hydraulic"
         assert out["direction"] == "down"
         assert out["velocity_ms"] == pytest.approx(40.0)
 
     def test_caso_termico(self):
         m = self._modelo()
-        out = m.physical_inference({
-            "apparent_velocity_ms": float("nan"),
-            "band_energy_ratio": 0.0,
-            "thermal_anomaly": True,
-        })
+        out = m.physical_inference(
+            {
+                "apparent_velocity_ms": float("nan"),
+                "band_energy_ratio": 0.0,
+                "thermal_anomaly": True,
+            }
+        )
         assert out["discrimination"] == "thermal"
         assert out["direction"] == "none"
         assert out["velocity_ms"] is None
 
     def test_caso_inconclusivo(self):
         m = self._modelo()
-        out = m.physical_inference({
-            "apparent_velocity_ms": 40.0,
-            "band_energy_ratio": 0.6,
-            "thermal_anomaly": False,
-        })
+        out = m.physical_inference(
+            {
+                "apparent_velocity_ms": 40.0,
+                "band_energy_ratio": 0.6,
+                "thermal_anomaly": False,
+            }
+        )
         assert out["discrimination"] == "inconclusive"
 
     def test_anomalia_por_sigma(self):
         m = self._modelo()
-        out = m.physical_inference({
-            "apparent_velocity_ms": float("nan"),
-            "band_energy_ratio": 0.0,
-            "thermal_anomaly_sigma": 4.0,  # >= anomalia_sigma (3.0)
-        })
+        out = m.physical_inference(
+            {
+                "apparent_velocity_ms": float("nan"),
+                "band_energy_ratio": 0.0,
+                "thermal_anomaly_sigma": 4.0,  # >= anomalia_sigma (3.0)
+            }
+        )
         assert out["discrimination"] == "thermal"
 
     def test_limiares_sao_atributos_de_classe(self):
@@ -191,8 +197,7 @@ class TestDecouplingPipeline:
 
     def test_mascara_de_ponta_aplicada(self):
         strain, temp, _ = self._campo_acoplado()
-        out = decouple_for_pipeline(strain, temp, win_t=24, win_z=12,
-                                    mask_end_meters=10.0, step_m=1.0)
+        out = decouple_for_pipeline(strain, temp, win_t=24, win_z=12, mask_end_meters=10.0, step_m=1.0)
         assert out["end_mask_m"] == pytest.approx(10.0)
         assert out["decoupled"].shape == strain.shape
 
@@ -231,7 +236,8 @@ class TestPredictFlowDecoupling:
 
         model = FlowRegressor(input_shape=(32, 16), n_zones=3)
         rng = np.random.default_rng(0)
-        result = predict_flow(model, rng.normal(size=(32, 16)).astype(np.float32),
-                              rng.normal(size=(32, 16)).astype(np.float32))
+        result = predict_flow(
+            model, rng.normal(size=(32, 16)).astype(np.float32), rng.normal(size=(32, 16)).astype(np.float32)
+        )
         assert len(result["zones"]) == 3
         assert "decoupling" not in result

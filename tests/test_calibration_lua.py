@@ -13,12 +13,10 @@ import pytest
 
 pytest.importorskip("lupa")
 
-from alakoro.processing.calibration import aplica_calibracao, carrega_calibracao_lua
-from alakoro.processing.lfdas_processor import LFDASProcessor
+from alakoro.processing.calibration import aplica_calibracao, carrega_calibracao_lua  # noqa: E402
+from alakoro.processing.lfdas_processor import LFDASProcessor  # noqa: E402
 
-EXEMPLO_LUA = (
-    Path(__file__).resolve().parents[1] / "examples" / "calibracao_decoupling.lua"
-)
+EXEMPLO_LUA = Path(__file__).resolve().parents[1] / "examples" / "calibracao_decoupling.lua"
 
 
 class TestCarregaCalibracao:
@@ -42,7 +40,7 @@ class TestCarregaCalibracao:
         assert thresholds["banda_discriminacao_hz"] == [pytest.approx(15.0), pytest.approx(100.0)]
 
     def test_lua_inline(self):
-        cal = carrega_calibracao_lua(lua='return { priors = { coeficiente_acoplamento_c_por_rad = 0.004 } }')
+        cal = carrega_calibracao_lua(lua="return { priors = { coeficiente_acoplamento_c_por_rad = 0.004 } }")
         assert cal["priors"]["coeficiente_acoplamento_c_por_rad"] == pytest.approx(0.004)
         assert cal["thresholds"] == {}
         assert cal["zonas_calibracao"] == []

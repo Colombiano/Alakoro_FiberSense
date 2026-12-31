@@ -70,9 +70,7 @@ def test_prodml_write_read():
 
 def test_prodml_preserves_metadata():
     data = np.random.randn(10, 4)
-    dc_patch = DASDAEAdapter.array_to_patch(
-        data, modality="das", dt_s=0.002, dx_m=2.5, units="1/s"
-    )
+    dc_patch = DASDAEAdapter.array_to_patch(data, modality="das", dt_s=0.002, dx_m=2.5, units="1/s")
     patch = AlakoroPatch(dc_patch, well_id="W-99", modality="das")
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -112,9 +110,7 @@ def test_witsml_write_read():
 
 def test_witsml_preserves_metadata():
     data = np.random.randn(8, 3)
-    dc_patch = DASDAEAdapter.array_to_patch(
-        data, modality="das", dt_s=0.001, dx_m=1.0, units="strain"
-    )
+    dc_patch = DASDAEAdapter.array_to_patch(data, modality="das", dt_s=0.001, dx_m=1.0, units="strain")
     patch = AlakoroPatch(dc_patch, well_id="W-02", modality="das")
 
     with tempfile.TemporaryDirectory() as tmp:

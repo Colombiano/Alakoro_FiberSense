@@ -26,7 +26,7 @@ def _polilinha_em_l():
 def _mapa_material_misto():
     """Metade esquerda 'tijolo', metade direita 'pedra' (corte em x = 2 m)."""
     mapa = np.full((200, 200), "tijolo", dtype="<U8")
-    mapa[:, int(2.0 / GSD):] = "pedra"
+    mapa[:, int(2.0 / GSD) :] = "pedra"  # noqa: E203
     return mapa
 
 
@@ -64,16 +64,18 @@ class TestRotaParaGeometria:
 
     def test_classificacao_de_orientacao_por_octante(self):
         casos = [
-            ((0.0, 0.0), (2.0, 0.0), "longitudinal"),     # 0°
-            ((0.0, 0.0), (0.0, 2.0), "transversal"),      # 90°
-            ((0.0, 0.0), (2.0, 2.0), "diagonal"),         # 45°
-            ((0.0, 0.0), (2.0, 0.9), "diagonal"),         # ~24°
-            ((0.0, 0.0), (-2.0, 0.1), "longitudinal"),    # ~177° → 3°
+            ((0.0, 0.0), (2.0, 0.0), "longitudinal"),  # 0°
+            ((0.0, 0.0), (0.0, 2.0), "transversal"),  # 90°
+            ((0.0, 0.0), (2.0, 2.0), "diagonal"),  # 45°
+            ((0.0, 0.0), (2.0, 0.9), "diagonal"),  # ~24°
+            ((0.0, 0.0), (-2.0, 0.1), "longitudinal"),  # ~177° → 3°
         ]
         for p0, p1, esperado in casos:
             (trecho,) = rota_para_geometria(
-                np.array([p0, p1]), mapa_material=None,
-                gsd_m_px=GSD, passo_m=0.5,
+                np.array([p0, p1]),
+                mapa_material=None,
+                gsd_m_px=GSD,
+                passo_m=0.5,
             ).trechos
             assert trecho.orientacao == esperado, f"{p0}->{p1}: {trecho.orientacao}"
 
@@ -81,7 +83,7 @@ class TestRotaParaGeometria:
         criticidade = np.zeros((200, 200))
         # Alta criticidade cobrindo só o braço vertical (x em [3, 4) m); o
         # braço horizontal (x < 3 m, amostras até 2,875 m) fica zerado.
-        criticidade[:, int(3.0 / GSD):int(4.0 / GSD)] = 0.8
+        criticidade[:, int(3.0 / GSD) : int(4.0 / GSD)] = 0.8  # noqa: E203
         geometria = rota_para_geometria(
             _polilinha_em_l(),
             mapa_material=_mapa_material_misto(),
@@ -90,41 +92,53 @@ class TestRotaParaGeometria:
             mapa_criticidade=criticidade,
         )
         t0, t1 = geometria.trechos
-        assert t0.exposicao == pytest.approx(1.0, abs=1e-9)          # sem criticidade
-        assert t1.exposicao == pytest.approx(1.0 + 0.8, abs=0.1)     # zona crítica
+        assert t0.exposicao == pytest.approx(1.0, abs=1e-9)  # sem criticidade
+        assert t1.exposicao == pytest.approx(1.0 + 0.8, abs=0.1)  # zona crítica
         assert t1.exposicao > 1.0
 
     def test_ganho_de_exposicao_escala_a_contribuicao(self):
         criticidade = np.ones((200, 200)) * 0.5
         suave = rota_para_geometria(
-            _polilinha_em_l(), mapa_material=None, gsd_m_px=GSD,
-            passo_m=0.5, mapa_criticidade=criticidade, ganho_exposicao=1.0,
+            _polilinha_em_l(),
+            mapa_material=None,
+            gsd_m_px=GSD,
+            passo_m=0.5,
+            mapa_criticidade=criticidade,
+            ganho_exposicao=1.0,
         )
         forte = rota_para_geometria(
-            _polilinha_em_l(), mapa_material=None, gsd_m_px=GSD,
-            passo_m=0.5, mapa_criticidade=criticidade, ganho_exposicao=2.0,
+            _polilinha_em_l(),
+            mapa_material=None,
+            gsd_m_px=GSD,
+            passo_m=0.5,
+            mapa_criticidade=criticidade,
+            ganho_exposicao=2.0,
         )
         assert suave.trechos[0].exposicao == pytest.approx(1.5, abs=1e-9)
         assert forte.trechos[0].exposicao == pytest.approx(2.0, abs=1e-9)
 
     def test_sem_mapa_de_material_usa_material_padrao(self):
         geometria = rota_para_geometria(
-            _polilinha_em_l(), mapa_material=None, gsd_m_px=GSD,
-            passo_m=0.5, material_padrao="madeira_tropical",
+            _polilinha_em_l(),
+            mapa_material=None,
+            gsd_m_px=GSD,
+            passo_m=0.5,
+            material_padrao="madeira_tropical",
         )
         assert all(t.material == "madeira_tropical" for t in geometria.trechos)
 
     def test_sem_mapas_tem_exposicao_unitica(self):
-        geometria = rota_para_geometria(
-            _polilinha_em_l(), mapa_material=None, gsd_m_px=GSD, passo_m=0.5
-        )
+        geometria = rota_para_geometria(_polilinha_em_l(), mapa_material=None, gsd_m_px=GSD, passo_m=0.5)
         assert all(t.exposicao == pytest.approx(1.0) for t in geometria.trechos)
         assert all(t.material is None for t in geometria.trechos)
 
     def test_profundidade_posicoes_e_preenchida(self):
         profundidade = np.linspace(0.01, 0.05, 70)
         geometria = rota_para_geometria(
-            _polilinha_em_l(), mapa_material=None, gsd_m_px=GSD, passo_m=0.5,
+            _polilinha_em_l(),
+            mapa_material=None,
+            gsd_m_px=GSD,
+            passo_m=0.5,
             profundidade_posicoes=profundidade,
         )
         assert geometria.profundidade_posicoes is not None
@@ -133,7 +147,10 @@ class TestRotaParaGeometria:
     def test_muitos_segmentos_mesmo_material_e_agrupados(self):
         pontos = np.array([[float(i), 0.0] for i in range(11)])  # 10 colinear
         geometria = rota_para_geometria(
-            pontos, mapa_material=None, gsd_m_px=GSD, passo_m=0.5,
+            pontos,
+            mapa_material=None,
+            gsd_m_px=GSD,
+            passo_m=0.5,
             material_padrao="tijolo",
         )
         assert len(geometria.trechos) == 1
@@ -143,11 +160,11 @@ class TestRotaParaGeometria:
     @pytest.mark.parametrize(
         "pontos,gsd,passo",
         [
-            (np.array([[0.0, 0.0]]), GSD, 0.5),          # ponto único
-            (np.zeros((4, 3)), GSD, 0.5),                # 3 colunas
+            (np.array([[0.0, 0.0]]), GSD, 0.5),  # ponto único
+            (np.zeros((4, 3)), GSD, 0.5),  # 3 colunas
             (np.array([[0.0, 0.0], [np.nan, 1.0]]), GSD, 0.5),  # NaN (CL-01)
-            (_polilinha_em_l(), 0.0, 0.5),               # GSD inválido
-            (_polilinha_em_l(), GSD, -0.5),              # passo inválido
+            (_polilinha_em_l(), 0.0, 0.5),  # GSD inválido
+            (_polilinha_em_l(), GSD, -0.5),  # passo inválido
         ],
     )
     def test_entradas_invalidas_rejeitadas(self, pontos, gsd, passo):
@@ -157,8 +174,10 @@ class TestRotaParaGeometria:
     def test_mapa_3d_rejeitado(self):
         with pytest.raises(ValueError, match="2D"):
             rota_para_geometria(
-                _polilinha_em_l(), mapa_material=np.zeros((10, 10, 2)),
-                gsd_m_px=GSD, passo_m=0.5,
+                _polilinha_em_l(),
+                mapa_material=np.zeros((10, 10, 2)),
+                gsd_m_px=GSD,
+                passo_m=0.5,
             )
 
 
@@ -183,9 +202,7 @@ class TestGeraCenarioLua:
         assert set(cenario) >= {"geometria", "aquisicao", "material", "fissuras", "gerador"}
 
         reconstruida = constroi_geometria(cenario["geometria"])
-        assert reconstruida.comprimento_fibra_m == pytest.approx(
-            geometria.comprimento_fibra_m
-        )
+        assert reconstruida.comprimento_fibra_m == pytest.approx(geometria.comprimento_fibra_m)
         assert len(reconstruida.trechos) == len(geometria.trechos)
         for esperado, obtido in zip(geometria.trechos, reconstruida.trechos):
             assert obtido.inicio_m == pytest.approx(esperado.inicio_m)
@@ -193,9 +210,7 @@ class TestGeraCenarioLua:
             assert obtido.exposicao == pytest.approx(esperado.exposicao)
             assert obtido.material == esperado.material
             assert obtido.orientacao == esperado.orientacao
-        assert np.allclose(
-            reconstruida.profundidade_posicoes, geometria.profundidade_posicoes
-        )
+        assert np.allclose(reconstruida.profundidade_posicoes, geometria.profundidade_posicoes)
         assert cenario["aquisicao"]["n_posicoes"] == 28
 
     def test_aquisicao_default_e_blocos_opcionais(self):
@@ -256,16 +271,12 @@ class TestPipelineEtapa2PontaAPonta:
         assert deteccao["mascara"][20, 40]
 
         # Criticidade = densidade (fissura dominante); rota C++20 sobre ela.
-        criticidade = combina_criticidade(
-            densidade=deteccao["densidade"], orientacao_rad=deteccao["orientacao_rad"]
-        )
+        criticidade = combina_criticidade(densidade=deteccao["densidade"], orientacao_rad=deteccao["orientacao_rad"])
         resposta = planejar_instalacao(
             criticidade,
             origem=(20, 2),
             destino=(20, 57),
-            config=ConfigPlanejamentoHeranca(
-                passo_m=gsd_m_px, peso_criticidade=0.9, comprimento_max_m=10.0
-            ),
+            config=ConfigPlanejamentoHeranca(passo_m=gsd_m_px, peso_criticidade=0.9, comprimento_max_m=10.0),
         )
 
         # Rota [m] → GeometriaEstrutura → cenário Lua → de volta.
@@ -277,21 +288,18 @@ class TestPipelineEtapa2PontaAPonta:
             dtype="<U8",
         )
         geometria = rota_para_geometria(
-            pontos_m, mapa_material=mapa, gsd_m_px=gsd_m_px, passo_m=0.05,
+            pontos_m,
+            mapa_material=mapa,
+            gsd_m_px=gsd_m_px,
+            passo_m=0.05,
             mapa_criticidade=criticidade,
         )
-        assert geometria.comprimento_fibra_m == pytest.approx(
-            resposta["comprimento_m"], rel=0.01
-        )
+        assert geometria.comprimento_fibra_m == pytest.approx(resposta["comprimento_m"], rel=0.01)
         assert geometria.trechos[0].inicio_m == pytest.approx(0.0)
-        assert geometria.trechos[-1].fim_m == pytest.approx(
-            geometria.comprimento_fibra_m, rel=0.01
-        )
+        assert geometria.trechos[-1].fim_m == pytest.approx(geometria.comprimento_fibra_m, rel=0.01)
 
         codigo = gera_cenario_lua(geometria)
         cenario = carrega_cenario_lua(lua=codigo)
         reconstruida = constroi_geometria(cenario["geometria"])
         assert len(reconstruida.trechos) == len(geometria.trechos)
-        assert reconstruida.comprimento_fibra_m == pytest.approx(
-            geometria.comprimento_fibra_m
-        )
+        assert reconstruida.comprimento_fibra_m == pytest.approx(geometria.comprimento_fibra_m)

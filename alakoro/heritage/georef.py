@@ -52,9 +52,7 @@ def _sistema_referencia(crs: str) -> Any:
     """Constrói osr.SpatialReference a partir de 'EPSG:nnnn' (ou string WKT)."""
     sistema = osr.SpatialReference()
     if sistema.SetFromUserInput(str(crs)) != 0:
-        raise ValueError(
-            f"CRS inválido: {crs!r} (use o formato 'EPSG:31983' ou WKT)"
-        )
+        raise ValueError(f"CRS inválido: {crs!r} (use o formato 'EPSG:31983' ou WKT)")
     return sistema
 
 
@@ -66,8 +64,7 @@ def _transformacao_valida(transformacao: Dict[str, Any]) -> tuple:
         res = float(transformacao["resolucao_m_px"])
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(
-            "transformacao deve conter umin/vmin/resolucao_m_px numéricos "
-            f"[m] (recebido: {transformacao!r})"
+            "transformacao deve conter umin/vmin/resolucao_m_px numéricos " f"[m] (recebido: {transformacao!r})"
         ) from exc
     if not (np.isfinite(umin) and np.isfinite(vmin) and np.isfinite(res)):
         raise ValueError("transformacao com valores não finitos [m]")
@@ -132,9 +129,7 @@ def grava_geotiff(
     caminho.parent.mkdir(parents=True, exist_ok=True)
     driver = gdal.GetDriverByName("GTiff")
     n_linhas, n_colunas = dados.shape
-    dataset = driver.Create(
-        str(caminho), n_colunas, n_linhas, bands=1, eType=gdal.GDT_Byte
-    )
+    dataset = driver.Create(str(caminho), n_colunas, n_linhas, bands=1, eType=gdal.GDT_Byte)
     if dataset is None:
         raise RuntimeError(f"GDAL não criou o dataset: {caminho}")
     # GeoTransform: origem (u min, v max), pixel (res, −res) — norte para cima.
@@ -186,10 +181,7 @@ def grava_geopackage(
         raise ValueError("geojson deve conter ao menos uma feature (rota)")
     geometria = features[0].get("geometry") or {}
     if geometria.get("type") != "LineString":
-        raise ValueError(
-            f"geometria da rota deve ser LineString (recebido: "
-            f"{geometria.get('type')!r})"
-        )
+        raise ValueError(f"geometria da rota deve ser LineString (recebido: " f"{geometria.get('type')!r})")
     coordenadas = geometria.get("coordinates") or []
     if not coordenadas or len(coordenadas[0]) not in (2, 3):
         raise ValueError("coordenadas da rota devem ser 2D [x, y] ou 3D [x, y, z] [m]")
@@ -205,9 +197,7 @@ def grava_geopackage(
     fonte = driver.CreateDataSource(str(caminho))
     if fonte is None:
         raise RuntimeError(f"GDAL não criou o GeoPackage: {caminho}")
-    tipo_geometria = (
-        ogr.wkbLineString25D if len(coordenadas[0]) == 3 else ogr.wkbLineString
-    )
+    tipo_geometria = ogr.wkbLineString25D if len(coordenadas[0]) == 3 else ogr.wkbLineString
     camada = fonte.CreateLayer("rota_fibra", sistema, geom_type=tipo_geometria)
     if camada is None:
         raise RuntimeError(f"falha ao criar a camada 'rota_fibra' em {caminho}")
@@ -229,7 +219,7 @@ def grava_geopackage(
     for indice, feature in enumerate(features):
         props = feature.get("properties") or {}
         if indice == 0:
-            campos = _define_campos(props)
+            _define_campos(props)
         geometria_json = json.dumps(feature.get("geometry") or {})
         objeto = ogr.CreateGeometryFromJson(geometria_json)
         if objeto is None:

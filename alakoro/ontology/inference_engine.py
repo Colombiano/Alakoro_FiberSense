@@ -49,7 +49,6 @@ from .events import (
     FlowEvent,
     WarmBackEvent,
     SlopeVelocityEvent,
-    GasLiftValveEvent,
     GLVBellowRuptureEvent,
     ValveChatterEvent,
     FracScreenoutEvent,
@@ -240,8 +239,7 @@ def _result_to_event(result, timestamp: Optional[datetime] = None) -> Event:
         # depth_md ∓ cluster_width_m/2 quando ambos são finitos; senão None.
         profundidade = _finite_or_none(getattr(result, "depth_md", None))
         if profundidade is not None and largura is not None:
-            kwargs["cluster_depth_range_m"] = (
-                profundidade - largura / 2.0, profundidade + largura / 2.0)
+            kwargs["cluster_depth_range_m"] = (profundidade - largura / 2.0, profundidade + largura / 2.0)
         else:
             kwargs["cluster_depth_range_m"] = None
     elif event_cls is HydraulicFractureGrowthEvent:
@@ -293,8 +291,8 @@ class InferenceEngine:
     # Python; o motor C++ embute os defaults, então calibrar aqui afeta o
     # pós-processo (ex.: DetectorFIP.confianca_minima) sem reescrever o C++.
     # calibrável (inclusive via Lua, CL-12).
-    limiar_delta_t_xf = 0.1       # °C/m — WaterBreakthroughRule
-    fip_confianca_minima = 0.3    # adimensional — FIPRule
+    limiar_delta_t_xf = 0.1  # °C/m — WaterBreakthroughRule
+    fip_confianca_minima = 0.3  # adimensional — FIPRule
 
     def __init__(self):
         self._engine = CanonicalInferenceEngine()
@@ -417,7 +415,11 @@ class InferenceEngine:
             )
         if isinstance(depth_step_m, (bool, np.bool_)) or not math.isfinite(float(depth_step_m)) or depth_step_m <= 0:
             raise ValueError(f"depth_step_m deve ser finito e > 0, recebido {depth_step_m!r}")
-        if isinstance(gauge_length_m, (bool, np.bool_)) or not math.isfinite(float(gauge_length_m)) or gauge_length_m <= 0:
+        if (
+            isinstance(gauge_length_m, (bool, np.bool_))
+            or not math.isfinite(float(gauge_length_m))
+            or gauge_length_m <= 0
+        ):
             raise ValueError(f"gauge_length_m deve ser finito e > 0, recebido {gauge_length_m!r}")
         if shutin_time_s is not None:
             if isinstance(shutin_time_s, (bool, np.bool_)):
@@ -430,8 +432,7 @@ class InferenceEngine:
 
         if low_freq_band_hz < 0 or high_freq_band_hz <= low_freq_band_hz:
             raise ValueError(
-                f"Invalid LF band: expected 0 <= low < high, got "
-                f"[{low_freq_band_hz}, {high_freq_band_hz}] Hz"
+                f"Invalid LF band: expected 0 <= low < high, got " f"[{low_freq_band_hz}, {high_freq_band_hz}] Hz"
             )
         if discrim_low_freq_hz < 0 or discrim_high_freq_hz <= discrim_low_freq_hz:
             raise ValueError(
@@ -452,9 +453,7 @@ class InferenceEngine:
                 if strain.ndim != 2:
                     raise ValueError("strain must be a 2D array (time, channel)")
                 if strain.shape != dts.shape:
-                    raise ValueError(
-                        f"strain must have the same shape as dts {dts.shape}; got {strain.shape}"
-                    )
+                    raise ValueError(f"strain must have the same shape as dts {dts.shape}; got {strain.shape}")
 
         # IE:J-03 — validação de entrada DTS/DAS: assinatura de retorno de
         # `_sanitize_and_flag` e chaves de `self.quality_flags` preservadas.
@@ -533,35 +532,35 @@ class InferenceEngine:
             return None, None
         if pressao_mpa is None or vazao_m3_min is None:
             raise ValueError(
-                "pressao_mpa e vazao_m3_min devem ser fornecidos juntos "
-                "(séries P × Q da regra FIP, Fase 9/CL-12)"
+                "pressao_mpa e vazao_m3_min devem ser fornecidos juntos " "(séries P × Q da regra FIP, Fase 9/CL-12)"
             )
         pressao = np.asarray(pressao_mpa, dtype=np.float64)
         vazao = np.asarray(vazao_m3_min, dtype=np.float64)
         if pressao.ndim != 1 or vazao.ndim != 1:
             raise ValueError(
-                f"pressao_mpa e vazao_m3_min devem ser sequências 1D; "
-                f"recebidos ndim={pressao.ndim} e {vazao.ndim}"
+                f"pressao_mpa e vazao_m3_min devem ser sequências 1D; " f"recebidos ndim={pressao.ndim} e {vazao.ndim}"
             )
         if pressao.shape != vazao.shape:
             raise ValueError(
-                f"pressao_mpa e vazao_m3_min devem ter o mesmo tamanho; "
-                f"recebidos {pressao.size} e {vazao.size}"
+                f"pressao_mpa e vazao_m3_min devem ter o mesmo tamanho; " f"recebidos {pressao.size} e {vazao.size}"
             )
         if not np.all(np.isfinite(pressao)) or not np.all(np.isfinite(vazao)):
             raise ValueError(
-                "pressao_mpa e vazao_m3_min devem conter apenas valores "
-                "finitos (sem NaN/Inf, validação CL-01)"
+                "pressao_mpa e vazao_m3_min devem conter apenas valores " "finitos (sem NaN/Inf, validação CL-01)"
             )
         return pressao.tolist(), vazao.tolist()
 
     # Chaves numéricas obrigatórias do dict `geomec` (Fase 8, unidades SI).
     _CHAVES_GEOMEC_NUMERICAS = (
-        "e_pascal", "poisson", "k1c_pam_sqrt", "viscosidade_pa_s",
-        "vazao_m3_s", "altura_m", "tempo_total_s",
+        "e_pascal",
+        "poisson",
+        "k1c_pam_sqrt",
+        "viscosidade_pa_s",
+        "vazao_m3_s",
+        "altura_m",
+        "tempo_total_s",
     )
-    _REGIMES_GEOMEC = {"tenacidade", "toughness", "k",
-                       "viscosidade", "viscosity", "m"}
+    _REGIMES_GEOMEC = {"tenacidade", "toughness", "k", "viscosidade", "viscosity", "m"}
     _LEAKOFFS_GEOMEC = {"nenhum", "none", "off", "carter"}
 
     @classmethod
@@ -585,71 +584,46 @@ class InferenceEngine:
                 f"vazao_m3_s, altura_m, tempo_total_s, n_passos, n_x); "
                 f"recebido {type(geomec).__name__}"
             )
-        faltantes = [k for k in cls._CHAVES_GEOMEC_NUMERICAS
-                     if k not in geomec]
+        faltantes = [k for k in cls._CHAVES_GEOMEC_NUMERICAS if k not in geomec]
         for k in ("n_passos", "n_x"):
             if k not in geomec:
                 faltantes.append(k)
         if faltantes:
-            raise ValueError(
-                "geomec: chave(s) obrigatória(s) ausente(s): "
-                + ", ".join(sorted(faltantes))
-            )
+            raise ValueError("geomec: chave(s) obrigatória(s) ausente(s): " + ", ".join(sorted(faltantes)))
         for chave in cls._CHAVES_GEOMEC_NUMERICAS:
             valor = geomec[chave]
-            if isinstance(valor, (bool, np.bool_)) or not isinstance(
-                    valor, (int, float, np.integer, np.floating)):
-                raise ValueError(
-                    f"geomec: '{chave}' deve ser um número real, "
-                    f"recebido {type(valor).__name__}"
-                )
+            if isinstance(valor, (bool, np.bool_)) or not isinstance(valor, (int, float, np.integer, np.floating)):
+                raise ValueError(f"geomec: '{chave}' deve ser um número real, " f"recebido {type(valor).__name__}")
             if not math.isfinite(float(valor)):
-                raise ValueError(
-                    f"geomec: '{chave}' deve ser finito (sem NaN/Inf)"
-                )
+                raise ValueError(f"geomec: '{chave}' deve ser finito (sem NaN/Inf)")
         for chave in ("n_passos", "n_x"):
             valor = geomec[chave]
-            if isinstance(valor, (bool, np.bool_)) or not isinstance(
-                    valor, (int, np.integer)):
-                raise ValueError(
-                    f"geomec: '{chave}' deve ser um inteiro, "
-                    f"recebido {type(valor).__name__}"
-                )
+            if isinstance(valor, (bool, np.bool_)) or not isinstance(valor, (int, np.integer)):
+                raise ValueError(f"geomec: '{chave}' deve ser um inteiro, " f"recebido {type(valor).__name__}")
         if geomec["n_passos"] < 50:
             raise ValueError("geomec: 'n_passos' deve ser >= 50")
         if geomec["n_x"] < 64:
             raise ValueError("geomec: 'n_x' deve ser >= 64")
         if "leakoff_m_s_sqrt" in geomec:
             valor = geomec["leakoff_m_s_sqrt"]
-            if isinstance(valor, (bool, np.bool_)) or not isinstance(
-                    valor, (int, float, np.integer, np.floating)):
+            if isinstance(valor, (bool, np.bool_)) or not isinstance(valor, (int, float, np.integer, np.floating)):
                 raise ValueError(
-                    "geomec: 'leakoff_m_s_sqrt' deve ser um número real, "
-                    f"recebido {type(valor).__name__}"
+                    "geomec: 'leakoff_m_s_sqrt' deve ser um número real, " f"recebido {type(valor).__name__}"
                 )
             if not math.isfinite(float(valor)) or float(valor) < 0.0:
-                raise ValueError(
-                    "geomec: 'leakoff_m_s_sqrt' deve ser finito e >= 0"
-                )
+                raise ValueError("geomec: 'leakoff_m_s_sqrt' deve ser finito e >= 0")
         if "regime" in geomec:
             regime = geomec["regime"]
             if not isinstance(regime, str) or regime.lower() not in cls._REGIMES_GEOMEC:
-                raise ValueError(
-                    "geomec: 'regime' desconhecido "
-                    f"{regime!r} (use 'tenacidade' ou 'viscosidade')"
-                )
+                raise ValueError("geomec: 'regime' desconhecido " f"{regime!r} (use 'tenacidade' ou 'viscosidade')")
         if "leakoff" in geomec:
             leakoff = geomec["leakoff"]
             if not isinstance(leakoff, str) or leakoff.lower() not in cls._LEAKOFFS_GEOMEC:
-                raise ValueError(
-                    "geomec: 'leakoff' desconhecido "
-                    f"{leakoff!r} (use 'nenhum' ou 'carter')"
-                )
+                raise ValueError("geomec: 'leakoff' desconhecido " f"{leakoff!r} (use 'nenhum' ou 'carter')")
         return dict(geomec)
 
     @staticmethod
-    def _sanitize_and_flag(dts: np.ndarray, das: Optional[np.ndarray]
-                           ) -> tuple[np.ndarray, Optional[np.ndarray], dict]:
+    def _sanitize_and_flag(dts: np.ndarray, das: Optional[np.ndarray]) -> tuple[np.ndarray, Optional[np.ndarray], dict]:
         """Sanitiza Inf → NaN e computa quality_flags (IE:J-03).
 
         ``canais_invalidos``: canais (de dts e das) com ao menos uma
@@ -716,9 +690,9 @@ class InferenceEngine:
         dead = int(np.count_nonzero(dead_mask))
         return strain, invalid, dead
 
-    def decouple_strain_temperature(self, strain: np.ndarray, temp: np.ndarray,
-                                    win_t: int = 24, win_z: int = 12,
-                                    constrain_cs: bool = True) -> dict:
+    def decouple_strain_temperature(
+        self, strain: np.ndarray, temp: np.ndarray, win_t: int = 24, win_z: int = 12, constrain_cs: bool = True
+    ) -> dict:
         """Desacoplamento tensão-temperatura (CL-03) sobre campos 2D.
 
         Usa o binding C++ ``alakoro_core.decouple_strain_temperature_d``
@@ -900,9 +874,9 @@ def _robust_slope(x: np.ndarray, y: np.ndarray) -> float:
     return float(theilslopes(y, x).slope)
 
 
-def _decouple_fallback(strain: np.ndarray, temp: np.ndarray,
-                       win_t: int = 24, win_z: int = 12,
-                       constrain_cs: bool = True) -> dict:
+def _decouple_fallback(
+    strain: np.ndarray, temp: np.ndarray, win_t: int = 24, win_z: int = 12, constrain_cs: bool = True
+) -> dict:
     """Fallback NumPy puro do desacoplamento tensão-temperatura (CL-03).
 
     Simplificações em relação ao núcleo C++ (documentado): janelas

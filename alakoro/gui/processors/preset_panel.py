@@ -137,9 +137,7 @@ class PresetPanel(QWidget):
             QMessageBox.warning(self, "Aviso / Warning", "Pipeline vazio / Empty pipeline")
             return
 
-        name, ok = QInputDialog.getText(
-            self, "Salvar preset / Save preset", "Nome / Name:"
-        )
+        name, ok = QInputDialog.getText(self, "Salvar preset / Save preset", "Nome / Name:")
         if not ok or not name:
             return
 

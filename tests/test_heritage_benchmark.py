@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import sys
 import time
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -44,23 +43,21 @@ precisa_bindings = pytest.mark.skipif(
 
 # ─── Item 1 — ODM com GPU (flag --gpus all) ──────────────────────────────────
 
+
 class TestOdmGpu:
     def test_gpus_all_quando_usar_gpu(self, tmp_path):
-        cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida", usar_gpu=True
-        )
+        cfg = ConfigFotogrametria(dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida", usar_gpu=True)
         cmd = comandos_odm(cfg)[0]
         assert "--gpus" in cmd and cmd[cmd.index("--gpus") + 1] == "all"
 
     def test_sem_gpu_sem_gpus_all(self, tmp_path):
-        cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida", usar_gpu=False
-        )
+        cfg = ConfigFotogrametria(dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida", usar_gpu=False)
         cmd = comandos_odm(cfg)[0]
         assert "--gpus" not in cmd
 
 
 # ─── Item 2 — binário COLMAP com CUDA ─────────────────────────────────────────
+
 
 class TestBinarioColmap:
     @staticmethod
@@ -76,9 +73,7 @@ class TestBinarioColmap:
         class _Proc:
             stdout = saida
 
-        monkeypatch.setattr(
-            fotogrametria.subprocess, "run", lambda *a, **k: _Proc()
-        )
+        monkeypatch.setattr(fotogrametria.subprocess, "run", lambda *a, **k: _Proc())
 
     def test_detecta_cuda_por_ldd(self, tmp_path, monkeypatch):
         binario = tmp_path / "colmap_fake"
@@ -95,11 +90,8 @@ class TestBinarioColmap:
         cuda = tmp_path / "colmap-cuda"
         cuda.write_bytes(b"fake build")
         self._mock_ldd(monkeypatch, com_cuda=True)
-        monkeypatch.setattr(fotogrametria.shutil, "which",
-                            lambda nome: str(cuda) if nome == "colmap-cuda" else None)
-        binario, cuda_ok = escolhe_binario_colmap(
-            ConfigFotogrametria(dir_fotos=".", dir_saida=".")
-        )
+        monkeypatch.setattr(fotogrametria.shutil, "which", lambda nome: str(cuda) if nome == "colmap-cuda" else None)
+        binario, cuda_ok = escolhe_binario_colmap(ConfigFotogrametria(dir_fotos=".", dir_saida="."))
         assert binario == str(cuda) and cuda_ok
 
     def test_caminho_padrao_fora_do_path(self, tmp_path, monkeypatch):
@@ -110,27 +102,21 @@ class TestBinarioColmap:
         self._mock_ldd(monkeypatch, com_cuda=True)
         monkeypatch.setattr(fotogrametria.shutil, "which", lambda nome: None)
         monkeypatch.setattr(fotogrametria.Path, "is_file", lambda self: True)
-        binario, cuda_ok = escolhe_binario_colmap(
-            ConfigFotogrametria(dir_fotos=".", dir_saida=".")
-        )
+        binario, cuda_ok = escolhe_binario_colmap(ConfigFotogrametria(dir_fotos=".", dir_saida="."))
         assert binario.endswith("/usr/local/colmap-cuda/bin/colmap") and cuda_ok
 
     def test_caminho_padrao_sem_cuda_cai_no_cpu(self, tmp_path, monkeypatch):
         self._mock_ldd(monkeypatch, com_cuda=False)
         monkeypatch.setattr(fotogrametria.shutil, "which", lambda nome: None)
         monkeypatch.setattr(fotogrametria.Path, "is_file", lambda self: True)
-        binario, cuda_ok = escolhe_binario_colmap(
-            ConfigFotogrametria(dir_fotos=".", dir_saida=".")
-        )
+        binario, cuda_ok = escolhe_binario_colmap(ConfigFotogrametria(dir_fotos=".", dir_saida="."))
         assert binario == "colmap" and cuda_ok is False
 
     def test_colmap_bin_explicito_vence(self, tmp_path, monkeypatch):
         meu = tmp_path / "meu_colmap"
         meu.write_bytes(b"custom build")
         self._mock_ldd(monkeypatch, com_cuda=True)
-        cfg = ConfigFotogrametria(
-            dir_fotos=".", dir_saida=".", colmap_bin=str(meu)
-        )
+        cfg = ConfigFotogrametria(dir_fotos=".", dir_saida=".", colmap_bin=str(meu))
         binario, cuda_ok = escolhe_binario_colmap(cfg)
         assert binario == str(meu) and cuda_ok
 
@@ -140,12 +126,11 @@ class TestBinarioColmap:
         falso.write_bytes(b"fake cpu")
         self._mock_ldd(monkeypatch, com_cuda=False)
         monkeypatch.setattr(
-            fotogrametria.shutil, "which",
+            fotogrametria.shutil,
+            "which",
             lambda nome: str(falso) if nome == "colmap-cuda" else None,
         )
-        binario, cuda_ok = escolhe_binario_colmap(
-            ConfigFotogrametria(dir_fotos=".", dir_saida=".")
-        )
+        binario, cuda_ok = escolhe_binario_colmap(ConfigFotogrametria(dir_fotos=".", dir_saida="."))
         assert binario == "colmap" and cuda_ok is False
 
     def test_comandos_colmap_usam_binario_alternativo(self, tmp_path, monkeypatch):
@@ -153,13 +138,23 @@ class TestBinarioColmap:
         meu.write_bytes(b"custom")
         self._mock_ldd(monkeypatch, com_cuda=True)
         cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida",
-            colmap_bin=str(meu), usar_gpu=True,
+            dir_fotos=tmp_path / "fotos",
+            dir_saida=tmp_path / "saida",
+            colmap_bin=str(meu),
+            usar_gpu=True,
         )
         cmds = fotogrametria.comandos_colmap(cfg)
-        etapas_colmap = [c for c in cmds if c[1] in (
-            "feature_extractor", "exhaustive_matcher", "mapper", "image_undistorter",
-        )]
+        etapas_colmap = [
+            c
+            for c in cmds
+            if c[1]
+            in (
+                "feature_extractor",
+                "exhaustive_matcher",
+                "mapper",
+                "image_undistorter",
+            )
+        ]
         assert etapas_colmap and all(c[0] == str(meu) for c in etapas_colmap)
         # GPU ligada no SIFT porque o binário tem CUDA
         fe = next(c for c in cmds if c[1] == "feature_extractor")
@@ -171,8 +166,10 @@ class TestBinarioColmap:
         meu.write_bytes(b"cpu")
         self._mock_ldd(monkeypatch, com_cuda=False)
         cfg = ConfigFotogrametria(
-            dir_fotos=tmp_path / "fotos", dir_saida=tmp_path / "saida",
-            colmap_bin=str(meu), usar_gpu=True,
+            dir_fotos=tmp_path / "fotos",
+            dir_saida=tmp_path / "saida",
+            colmap_bin=str(meu),
+            usar_gpu=True,
         )
         cmds = fotogrametria.comandos_colmap(cfg)
         fe = next(c for c in cmds if c[1] == "feature_extractor")
@@ -180,6 +177,7 @@ class TestBinarioColmap:
 
 
 # ─── Item 3a — cronômetro C++20 (bindings) ────────────────────────────────────
+
 
 @precisa_bindings
 class TestCronometroCpp:
@@ -237,17 +235,18 @@ class TestCronometroCpp:
 
 # ─── Item 3b — config Lua + módulo de benchmark ──────────────────────────────
 
+
 class TestConfigLua:
     def test_parse_lua(self, tmp_path):
         script = tmp_path / "bench.lua"
         script.write_text(
-            'return {\n'
+            "return {\n"
             '  dataset = "fotos",\n'
-            '  repeticoes = 2,\n'
+            "  repeticoes = 2,\n"
             '  metodos = { "colmap-cpu", "colmap-cuda" },\n'
             '  saida = "saida_bench",\n'
-            '  usar_gpu_odm = true,\n'
-            '}\n',
+            "  usar_gpu_odm = true,\n"
+            "}\n",
             encoding="utf-8",
         )
         cfg = bench.carrega_config_benchmark(str(script))
@@ -258,7 +257,7 @@ class TestConfigLua:
 
     def test_sem_tabela_rejeitado(self, tmp_path):
         script = tmp_path / "bench.lua"
-        script.write_text('return 42\n', encoding="utf-8")
+        script.write_text("return 42\n", encoding="utf-8")
         with pytest.raises(ValueError, match="tabela"):
             bench.carrega_config_benchmark(str(script))
 
@@ -294,11 +293,14 @@ class TestMedeEtapa:
 class TestBenchmarkReconstrucao:
     def test_metodos_pulados_sem_deps(self, tmp_path, monkeypatch):
         monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis",
+            fotogrametria,
+            "dependencias_disponiveis",
             lambda: {"docker": False, "colmap": False, "openmvs": False},
         )
         rel = bench.benchmark_reconstrucao(
-            str(tmp_path / "fotos"), repeticoes=1, dir_saida=str(tmp_path / "s"),
+            str(tmp_path / "fotos"),
+            repeticoes=1,
+            dir_saida=str(tmp_path / "s"),
             metodos=("colmap-cpu", "colmap-cuda", "odm-cpu", "odm-gpu"),
         )
         assert rel["metodos"] == {}
@@ -316,12 +318,8 @@ class TestBenchmarkReconstrucao:
         for nome in ("a.jpg", "b.jpg", "c.jpg"):
             (fotos / nome).write_bytes(b"")
         deps = {"docker": False, "colmap": True, "openmvs": True}
-        monkeypatch.setattr(
-            fotogrametria, "dependencias_disponiveis", lambda: deps
-        )
-        monkeypatch.setattr(
-            fotogrametria, "detecta_cuda_no_binario", lambda exe: False
-        )
+        monkeypatch.setattr(fotogrametria, "dependencias_disponiveis", lambda: deps)
+        monkeypatch.setattr(fotogrametria, "detecta_cuda_no_binario", lambda exe: False)
         chamadas = []
 
         def fake_reconstrucao(cfg, executar=True):
@@ -329,10 +327,20 @@ class TestBenchmarkReconstrucao:
             return cfg.dir_saida / "mvs" / "scene_dense.ply"
 
         monkeypatch.setattr(fotogrametria, "gerar_reconstrucao_colmap", fake_reconstrucao)
-        medidas = iter([
-            {"tempos": [10.0], "media": 10.0, "desvio_padrao": 0.0, "minimo": 10.0,
-             "maximo": 10.0, "n": 1, "unidade": "s"},
-        ])
+        medidas = iter(
+            [
+                {
+                    "tempos": [10.0],
+                    "media": 10.0,
+                    "desvio_padrao": 0.0,
+                    "minimo": 10.0,
+                    "maximo": 10.0,
+                    "n": 1,
+                    "unidade": "s",
+                },
+            ]
+        )
+
         def _mede_fake(tarefa, repeticoes=1, unidade="s"):
             tarefa()  # executa para exercitar o runner
             return next(medidas)

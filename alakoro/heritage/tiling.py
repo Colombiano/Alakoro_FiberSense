@@ -104,24 +104,16 @@ def constroi_piramide(
         n_linhas = int(np.ceil(corrente.shape[0] / TAMANHO_TILE))
         n_colunas = int(np.ceil(corrente.shape[1] / TAMANHO_TILE))
         for linha in range(n_linhas):
-            faixa = corrente[
-                linha * TAMANHO_TILE:(linha + 1) * TAMANHO_TILE, :
-            ]
+            faixa = corrente[linha * TAMANHO_TILE : (linha + 1) * TAMANHO_TILE, :]  # noqa: E203
             for coluna in range(n_colunas):
-                tile = faixa[:, coluna * TAMANHO_TILE:(coluna + 1) * TAMANHO_TILE]
-                Image.fromarray(tile).save(
-                    dir_nivel / f"tile_{linha}_{coluna}.png", optimize=False
-                )
+                tile = faixa[:, coluna * TAMANHO_TILE : (coluna + 1) * TAMANHO_TILE]  # noqa: E203
+                Image.fromarray(tile).save(dir_nivel / f"tile_{linha}_{coluna}.png", optimize=False)
         tiles_por_nivel.append((n_linhas, n_colunas))
         tiles_total += n_linhas * n_colunas
         if nivel < niveis:
             nova_largura = max(1, int(np.ceil(corrente.shape[1] / 2)))
             nova_altura = max(1, int(np.ceil(corrente.shape[0] / 2)))
-            corrente = np.asarray(
-                Image.fromarray(corrente).resize(
-                    (nova_largura, nova_altura), Image.BILINEAR
-                )
-            )
+            corrente = np.asarray(Image.fromarray(corrente).resize((nova_largura, nova_altura), Image.BILINEAR))
     meta = {
         "nome": nome,
         "shape_original": [int(raster.shape[0]), int(raster.shape[1])],
@@ -172,16 +164,12 @@ def tiles_visiveis(
         escala_px_por_unidade = 1e-9
     # Nível alvo: telas de < TAMANHO_TILE//2 px por tile usam nível mais grosseiro.
     alvo = 0
-    while (
-        alvo < meta["niveis"]
-        and escala_px_por_unidade * (2 ** (alvo + 1)) * (TAMANHO_TILE // 2)
-        < TAMANHO_TILE
-    ):
+    while alvo < meta["niveis"] and escala_px_por_unidade * (2 ** (alvo + 1)) * (TAMANHO_TILE // 2) < TAMANHO_TILE:
         alvo += 1
-    fator = 2 ** alvo
+    fator = 2**alvo
     n_linhas, n_colunas = meta["tiles_por_nivel"][alvo]
     c0 = max(0, int(np.floor(min(x0, x1) / fator / TAMANHO_TILE)))
     c1 = min(n_colunas - 1, int(np.floor(max(x0, x1) / fator / TAMANHO_TILE)))
     l0 = max(0, int(np.floor(min(y0, y1) / fator / TAMANHO_TILE)))
     l1 = min(n_linhas - 1, int(np.floor(max(y0, y1) / fator / TAMANHO_TILE)))
-    return [(alvo, l, c) for l in range(l0, l1 + 1) for c in range(c0, c1 + 1)]
+    return [(alvo, lin, c) for lin in range(l0, l1 + 1) for c in range(c0, c1 + 1)]

@@ -25,9 +25,15 @@ class Estrutura(AlakoroEntity):
 
     _type = ALAKORO.Estrutura
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, localizacao: Optional[str] = None,
-                 ano_construcao: Optional[int] = None, estado_conservacao: Optional[str] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        localizacao: Optional[str] = None,
+        ano_construcao: Optional[int] = None,
+        estado_conservacao: Optional[str] = None,
+    ):
         super().__init__(identifier=identifier, name=name, description=description)
         self.localizacao = localizacao
         self.ano_construcao = ano_construcao
@@ -64,14 +70,26 @@ class EdificioEclesiastico(Estrutura):
 
     _type = ALAKORO.EdificioEclesiastico
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, localizacao: Optional[str] = None,
-                 ano_construcao: Optional[int] = None, estado_conservacao: Optional[str] = None,
-                 estilo_arquitetonico: Optional[str] = None, diocese: Optional[str] = None,
-                 paroquia: Optional[str] = None):
-        super().__init__(identifier=identifier, name=name, description=description,
-                         localizacao=localizacao, ano_construcao=ano_construcao,
-                         estado_conservacao=estado_conservacao)
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        localizacao: Optional[str] = None,
+        ano_construcao: Optional[int] = None,
+        estado_conservacao: Optional[str] = None,
+        estilo_arquitetonico: Optional[str] = None,
+        diocese: Optional[str] = None,
+        paroquia: Optional[str] = None,
+    ):
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            localizacao=localizacao,
+            ano_construcao=ano_construcao,
+            estado_conservacao=estado_conservacao,
+        )
         self.estilo_arquitetonico = estilo_arquitetonico
         self.diocese = diocese
         self.paroquia = paroquia
@@ -91,9 +109,14 @@ class ElementoEstrutural(AlakoroEntity):
 
     _type = ALAKORO.ElementoEstrutural
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+    ):
         super().__init__(identifier=identifier, name=name, description=description)
         self.material = material
         self.data_ultima_inspecao = data_ultima_inspecao
@@ -109,8 +132,13 @@ class ElementoEstrutural(AlakoroEntity):
         if self.material:
             graph.add((self.uri, ALAKORO.hasMaterial, Literal(self.material)))
         if self.data_ultima_inspecao:
-            graph.add((self.uri, ALAKORO.hasDataUltimaInspecao,
-                       Literal(self.data_ultima_inspecao.isoformat(), datatype=XSD.dateTime)))
+            graph.add(
+                (
+                    self.uri,
+                    ALAKORO.hasDataUltimaInspecao,
+                    Literal(self.data_ultima_inspecao.isoformat(), datatype=XSD.dateTime),
+                )
+            )
         if self.estrutura is not None:
             graph.add((self.uri, ALAKORO.isElementoOf, self.estrutura.uri))
         for fissura in self.fissuras:
@@ -123,12 +151,22 @@ class Alvenaria(ElementoEstrutural):
 
     _type = ALAKORO.Alvenaria
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None,
-                 tipo_alvenaria: Optional[str] = None):
-        super().__init__(identifier=identifier, name=name, description=description,
-                         material=material, data_ultima_inspecao=data_ultima_inspecao)
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+        tipo_alvenaria: Optional[str] = None,
+    ):
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            material=material,
+            data_ultima_inspecao=data_ultima_inspecao,
+        )
         self.tipo_alvenaria = tipo_alvenaria
 
     def _attach(self, graph: Graph):
@@ -142,12 +180,22 @@ class Fundacao(ElementoEstrutural):
 
     _type = ALAKORO.Fundacao
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None,
-                 tipo_fundacao: Optional[str] = None):
-        super().__init__(identifier=identifier, name=name, description=description,
-                         material=material, data_ultima_inspecao=data_ultima_inspecao)
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+        tipo_fundacao: Optional[str] = None,
+    ):
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            material=material,
+            data_ultima_inspecao=data_ultima_inspecao,
+        )
         self.tipo_fundacao = tipo_fundacao
 
     def _attach(self, graph: Graph):
@@ -161,12 +209,23 @@ class TorreSineira(ElementoEstrutural):
 
     _type = ALAKORO.TorreSineira
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None,
-                 altura_m: Optional[float] = None, n_sinos: Optional[int] = None):
-        super().__init__(identifier=identifier, name=name, description=description,
-                         material=material, data_ultima_inspecao=data_ultima_inspecao)
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+        altura_m: Optional[float] = None,
+        n_sinos: Optional[int] = None,
+    ):
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            material=material,
+            data_ultima_inspecao=data_ultima_inspecao,
+        )
         self.altura_m = altura_m
         self.n_sinos = n_sinos
 
@@ -183,12 +242,23 @@ class Cobertura(ElementoEstrutural):
 
     _type = ALAKORO.Cobertura
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None,
-                 tipo_cobertura: Optional[str] = None, inclinacao_graus: Optional[float] = None):
-        super().__init__(identifier=identifier, name=name, description=description,
-                         material=material, data_ultima_inspecao=data_ultima_inspecao)
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+        tipo_cobertura: Optional[str] = None,
+        inclinacao_graus: Optional[float] = None,
+    ):
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            material=material,
+            data_ultima_inspecao=data_ultima_inspecao,
+        )
         self.tipo_cobertura = tipo_cobertura
         self.inclinacao_graus = inclinacao_graus
 
@@ -197,8 +267,7 @@ class Cobertura(ElementoEstrutural):
         if self.tipo_cobertura:
             graph.add((self.uri, ALAKORO.hasTipoCobertura, Literal(self.tipo_cobertura)))
         if self.inclinacao_graus is not None:
-            graph.add((self.uri, ALAKORO.hasInclinacaoGraus,
-                       Literal(self.inclinacao_graus, datatype=XSD.float)))
+            graph.add((self.uri, ALAKORO.hasInclinacaoGraus, Literal(self.inclinacao_graus, datatype=XSD.float)))
 
 
 class Abobada(ElementoEstrutural):
@@ -206,12 +275,23 @@ class Abobada(ElementoEstrutural):
 
     _type = ALAKORO.Abobada
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None,
-                 tipo_abobada: Optional[str] = None, luz_m: Optional[float] = None):
-        super().__init__(identifier=identifier, name=name, description=description,
-                         material=material, data_ultima_inspecao=data_ultima_inspecao)
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+        tipo_abobada: Optional[str] = None,
+        luz_m: Optional[float] = None,
+    ):
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            material=material,
+            data_ultima_inspecao=data_ultima_inspecao,
+        )
         self.tipo_abobada = tipo_abobada
         self.luz_m = luz_m
 
@@ -236,15 +316,25 @@ class Madeira(ElementoEstrutural):
 
     _type = ALAKORO.Madeira
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None,
-                 especie: Optional[str] = None,
-                 orientacao_fibra: str = "longitudinal",
-                 umidade_referencia_pct: Optional[float] = None,
-                 coef_higroscopico_ue_rh: Optional[float] = None):
-        super().__init__(identifier=identifier, name=name, description=description,
-                         material=material, data_ultima_inspecao=data_ultima_inspecao)
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+        especie: Optional[str] = None,
+        orientacao_fibra: str = "longitudinal",
+        umidade_referencia_pct: Optional[float] = None,
+        coef_higroscopico_ue_rh: Optional[float] = None,
+    ):
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            material=material,
+            data_ultima_inspecao=data_ultima_inspecao,
+        )
         self.especie = especie
         self.orientacao_fibra = orientacao_fibra  # "longitudinal" | "radial" | "tangencial"
         self.umidade_referencia_pct = umidade_referencia_pct
@@ -257,11 +347,13 @@ class Madeira(ElementoEstrutural):
         if self.orientacao_fibra:
             graph.add((self.uri, ALAKORO.hasOrientacaoFibra, Literal(self.orientacao_fibra)))
         if self.umidade_referencia_pct is not None:
-            graph.add((self.uri, ALAKORO.hasUmidadeRelativaPct,
-                       Literal(self.umidade_referencia_pct, datatype=XSD.float)))
+            graph.add(
+                (self.uri, ALAKORO.hasUmidadeRelativaPct, Literal(self.umidade_referencia_pct, datatype=XSD.float))
+            )
         if self.coef_higroscopico_ue_rh is not None:
-            graph.add((self.uri, ALAKORO.hasCoefHigroscopicoUeRh,
-                       Literal(self.coef_higroscopico_ue_rh, datatype=XSD.float)))
+            graph.add(
+                (self.uri, ALAKORO.hasCoefHigroscopicoUeRh, Literal(self.coef_higroscopico_ue_rh, datatype=XSD.float))
+            )
 
 
 class MadeiraConifera(Madeira):
@@ -269,20 +361,31 @@ class MadeiraConifera(Madeira):
 
     _type = ALAKORO.MadeiraConifera
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None,
-                 especie: Optional[str] = None,
-                 orientacao_fibra: str = "longitudinal",
-                 umidade_referencia_pct: Optional[float] = None,
-                 coef_higroscopico_ue_rh: Optional[float] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+        especie: Optional[str] = None,
+        orientacao_fibra: str = "longitudinal",
+        umidade_referencia_pct: Optional[float] = None,
+        coef_higroscopico_ue_rh: Optional[float] = None,
+    ):
         if material is None:
             material = "madeira_conifera"
-        super().__init__(identifier=identifier, name=name, description=description,
-                         material=material, data_ultima_inspecao=data_ultima_inspecao,
-                         especie=especie, orientacao_fibra=orientacao_fibra,
-                         umidade_referencia_pct=umidade_referencia_pct,
-                         coef_higroscopico_ue_rh=coef_higroscopico_ue_rh)
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            material=material,
+            data_ultima_inspecao=data_ultima_inspecao,
+            especie=especie,
+            orientacao_fibra=orientacao_fibra,
+            umidade_referencia_pct=umidade_referencia_pct,
+            coef_higroscopico_ue_rh=coef_higroscopico_ue_rh,
+        )
 
 
 class MadeiraTropicalDensa(Madeira):
@@ -290,20 +393,31 @@ class MadeiraTropicalDensa(Madeira):
 
     _type = ALAKORO.MadeiraTropicalDensa
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, material: Optional[str] = None,
-                 data_ultima_inspecao: Optional[datetime] = None,
-                 especie: Optional[str] = None,
-                 orientacao_fibra: str = "longitudinal",
-                 umidade_referencia_pct: Optional[float] = None,
-                 coef_higroscopico_ue_rh: Optional[float] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        material: Optional[str] = None,
+        data_ultima_inspecao: Optional[datetime] = None,
+        especie: Optional[str] = None,
+        orientacao_fibra: str = "longitudinal",
+        umidade_referencia_pct: Optional[float] = None,
+        coef_higroscopico_ue_rh: Optional[float] = None,
+    ):
         if material is None:
             material = "madeira_tropical"
-        super().__init__(identifier=identifier, name=name, description=description,
-                         material=material, data_ultima_inspecao=data_ultima_inspecao,
-                         especie=especie, orientacao_fibra=orientacao_fibra,
-                         umidade_referencia_pct=umidade_referencia_pct,
-                         coef_higroscopico_ue_rh=coef_higroscopico_ue_rh)
+        super().__init__(
+            identifier=identifier,
+            name=name,
+            description=description,
+            material=material,
+            data_ultima_inspecao=data_ultima_inspecao,
+            especie=especie,
+            orientacao_fibra=orientacao_fibra,
+            umidade_referencia_pct=umidade_referencia_pct,
+            coef_higroscopico_ue_rh=coef_higroscopico_ue_rh,
+        )
 
 
 class Fissura(AlakoroEntity):
@@ -311,10 +425,16 @@ class Fissura(AlakoroEntity):
 
     _type = ALAKORO.Fissura
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, posicao_m: Optional[float] = None,
-                 largura_mm: Optional[float] = None, tipo: Optional[str] = None,
-                 atividade: Optional[str] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        posicao_m: Optional[float] = None,
+        largura_mm: Optional[float] = None,
+        tipo: Optional[str] = None,
+        atividade: Optional[str] = None,
+    ):
         super().__init__(identifier=identifier, name=name, description=description)
         self.posicao_m = posicao_m
         self.largura_mm = largura_mm
@@ -341,9 +461,15 @@ class InstalacaoFibra(AlakoroEntity):
 
     _type = ALAKORO.InstalacaoFibra
 
-    def __init__(self, identifier: Optional[str] = None, name: Optional[str] = None,
-                 description: Optional[str] = None, comprimento_m: Optional[float] = None,
-                 tecnica: Optional[str] = None, data_instalacao: Optional[datetime] = None):
+    def __init__(
+        self,
+        identifier: Optional[str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        comprimento_m: Optional[float] = None,
+        tecnica: Optional[str] = None,
+        data_instalacao: Optional[datetime] = None,
+    ):
         super().__init__(identifier=identifier, name=name, description=description)
         self.comprimento_m = comprimento_m
         self.tecnica = tecnica  # "colada" | "embutida_junta" | "ranhura"
@@ -358,8 +484,9 @@ class InstalacaoFibra(AlakoroEntity):
         if self.tecnica:
             graph.add((self.uri, ALAKORO.hasTecnica, Literal(self.tecnica)))
         if self.data_instalacao:
-            graph.add((self.uri, ALAKORO.hasDataInstalacao,
-                       Literal(self.data_instalacao.isoformat(), datatype=XSD.dateTime)))
+            graph.add(
+                (self.uri, ALAKORO.hasDataInstalacao, Literal(self.data_instalacao.isoformat(), datatype=XSD.dateTime))
+            )
         if self.estrutura is not None:
             graph.add((self.uri, ALAKORO.isInstalacaoOf, self.estrutura.uri))
         if self.interrogador is not None:

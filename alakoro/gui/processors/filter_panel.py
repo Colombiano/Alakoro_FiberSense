@@ -162,10 +162,13 @@ class FilterPanel(QWidget):
         self.process_requested.emit("svd_denoise", {"n_components": self.svd_spin.value()})
 
     def _request_sta_lta(self):
-        self.process_requested.emit("sta_lta", {
-            "n_sta": self.n_sta_spin.value(),
-            "n_lta": self.n_lta_spin.value(),
-        })
+        self.process_requested.emit(
+            "sta_lta",
+            {
+                "n_sta": self.n_sta_spin.value(),
+                "n_lta": self.n_lta_spin.value(),
+            },
+        )
 
     def _request_simple(self, action: str):
         if action == "psd":

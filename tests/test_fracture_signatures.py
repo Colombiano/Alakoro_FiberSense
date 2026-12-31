@@ -288,7 +288,9 @@ class TestGeracaoFracInterference:
             gen.generate_frac_interference(perf_depth=900.0)
         with pytest.raises(ValueError, match="Instantes"):
             gen.generate_frac_interference(hit_time_s=100.0, shutin_time_s=50.0)
-        gen_curto = SignatureGenerator(WellGeometry(1200, 1400, 50), AcquisitionConfig(duration_s=4.0, trace_interval_s=0.5))
+        gen_curto = SignatureGenerator(
+            WellGeometry(1200, 1400, 50), AcquisitionConfig(duration_s=4.0, trace_interval_s=0.5)
+        )
         with pytest.raises(ValueError, match="n_t"):
             gen_curto.generate_frac_interference()
 
@@ -397,9 +399,7 @@ class TestCalibracaoLuaFracInterference:
             assert rel["by_pattern"][codigo], f"{codigo} ausente após calibração Lua padrão"
 
         # Apertar a razão máxima de largura via Lua rejeita a banda de 5 m (máx = 0,5·5 = 2,5 m).
-        cal_estrita = carrega_calibracao_lua(
-            lua="return { thresholds = { convergence_width_max_ratio = 0.5 } }"
-        )
+        cal_estrita = carrega_calibracao_lua(lua="return { thresholds = { convergence_width_max_ratio = 0.5 } }")
         aplica_calibracao(det, cal_estrita)
         rel_estrito = fracture_signature_detection(sig["strain"], detector=det, **meta)
         assert rel_estrito["by_pattern"]["convergence_band"] == []

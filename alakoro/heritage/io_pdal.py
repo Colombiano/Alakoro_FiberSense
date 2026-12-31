@@ -81,13 +81,8 @@ def carrega_nuvem_pdal(caminho: Union[str, Path]) -> np.ndarray:
     caminho = Path(caminho)
     leitor = _LEITORES.get(caminho.suffix.lower())
     if leitor is None:
-        raise ValueError(
-            f"extensão '{caminho.suffix}' não suportada; opções: "
-            f"{sorted(_LEITORES)}"
-        )
-    pipeline = pdal.Pipeline(
-        '[{"type": "%s", "filename": "%s"}]' % (leitor, caminho)
-    )
+        raise ValueError(f"extensão '{caminho.suffix}' não suportada; opções: " f"{sorted(_LEITORES)}")
+    pipeline = pdal.Pipeline('[{"type": "%s", "filename": "%s"}]' % (leitor, caminho))
     try:
         pipeline.execute()
     except Exception as exc:  # noqa: BLE001 - relatado em PT
@@ -95,9 +90,7 @@ def carrega_nuvem_pdal(caminho: Union[str, Path]) -> np.ndarray:
     arrays = pipeline.arrays
     if not arrays:
         raise ValueError(f"PDAL não retornou pontos de '{caminho}' (arquivo vazio?)")
-    pontos = np.concatenate(
-        [np.column_stack([a["X"], a["Y"], a["Z"]]) for a in arrays]
-    )
+    pontos = np.concatenate([np.column_stack([a["X"], a["Y"], a["Z"]]) for a in arrays])
     finitos = np.all(np.isfinite(pontos), axis=1)
     return pontos[finitos]
 

@@ -75,9 +75,7 @@ def carrega_termal(
     return dn * escala + float(offset_c)
 
 
-def mapa_anomalia_termal(
-    temperatura_c: np.ndarray, percentile: float = 95.0
-) -> np.ndarray:
+def mapa_anomalia_termal(temperatura_c: np.ndarray, percentile: float = 95.0) -> np.ndarray:
     """Normaliza desvios térmicos em anomalia [0,1] com estatística robusta.
 
     Física: infiltração/umidade e desagregações internas mudam a emissividade

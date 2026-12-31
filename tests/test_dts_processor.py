@@ -5,13 +5,7 @@ Testes do processador térmico DTS e integração com C++20.
 import numpy as np
 import pytest
 
-from alakoro_core import (
-    DTSData,
-    geothermal_baseline_correction,
-    spatial_median_filter,
-    thermal_anomaly_detection,
-    thermal_gradient,
-)
+from alakoro_core import DTSData
 
 from alakoro.io.alakoro_spool import AlakoroPatch
 from alakoro.io.dasdae import DASDAEAdapter
@@ -28,7 +22,6 @@ from alakoro.processing.dts_processor import DTSThermalProcessor
 def _make_dts(n_t=128, n_c=16):
     """Cria DTSData sintético com gradiente geotérmico e anomalia."""
     depth = np.arange(n_c, dtype=np.float64)
-    time = np.arange(n_t, dtype=np.float64)
     # baseline geotérmico: 20 + 0.03 * depth
     baseline = 20.0 + 0.03 * depth[np.newaxis, :]
     # anomalia localizada aproximadamente no meio do perfil
@@ -77,9 +70,7 @@ def test_thermal_gradient_cpp():
 
 def test_geothermal_baseline_correction_cpp():
     patch = _make_dts_patch(128, 16)
-    corrected = py_geothermal_baseline(
-        patch, depth_step_m=1.0, surface_temp=20.0, gradient=0.03
-    )
+    corrected = py_geothermal_baseline(patch, depth_step_m=1.0, surface_temp=20.0, gradient=0.03)
     assert isinstance(corrected, AlakoroPatch)
     assert corrected.modality == "dts"
     # Resíduo médio por canal deve ser pequeno, exceto no canal com anomalia
@@ -150,8 +141,6 @@ def test_dts_thermal_front_velocity():
     proc = DTSThermalProcessor()
     depth = np.arange(16, dtype=np.float64)
     time_s = np.arange(64, dtype=np.float64)
-    front_depth, velocity = proc.compute_thermal_front_velocity(
-        data, depth, time_s, threshold=0.5
-    )
+    front_depth, velocity = proc.compute_thermal_front_velocity(data, depth, time_s, threshold=0.5)
     assert front_depth.shape == (64,)
     assert velocity.shape == (63,)

@@ -26,7 +26,7 @@ este módulo informa como instalar.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import numpy as np
 
@@ -88,7 +88,7 @@ def preprocessar_tiles(
     pad_w = (tw - w % tw) % tw
     padded = np.pad(cinza, ((0, pad_h), (0, pad_w)), mode="reflect").astype(np.float32) / 255.0
     tiles = [
-        padded[y:y + th, x:x + tw]
+        padded[y : y + th, x : x + tw]  # noqa: E203
         for y in range(0, padded.shape[0], th)
         for x in range(0, padded.shape[1], tw)
     ]
@@ -125,7 +125,8 @@ class InferenciaFissurasONNX:
         opcoes = ort.SessionOptions()
         opcoes.log_severity_level = 3
         self.sessao = ort.InferenceSession(
-            str(caminho_modelo), sess_options=opcoes,
+            str(caminho_modelo),
+            sess_options=opcoes,
             providers=provedores or ["CPUExecutionProvider"],
         )
         self.entrada = self.sessao.get_inputs()[0].name
@@ -168,15 +169,17 @@ def exportar_unet_torch_para_onnx(
     try:
         import torch
     except ImportError as exc:
-        raise ImportError(
-            "torch é necessário para exportar o modelo (extra 'ml'): pip install torch"
-        ) from exc
+        raise ImportError("torch é necessário para exportar o modelo (extra 'ml'): pip install torch") from exc
     caminho = Path(caminho_saida)
     exemplo = torch.randn(*tamanho_entrada)
     torch.onnx.export(
-        modelo, exemplo, str(caminho),
-        input_names=["entrada"], output_names=["logits"],
-        opset_version=17, dynamo=False,
+        modelo,
+        exemplo,
+        str(caminho),
+        input_names=["entrada"],
+        output_names=["logits"],
+        opset_version=17,
+        dynamo=False,
     )
     return caminho
 

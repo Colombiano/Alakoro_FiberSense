@@ -57,11 +57,11 @@ class SignatureValidator:
     LF_DAS_MIN_AMP: float = 0.0
 
     # ─── CL-09: tolerâncias de validação morfológica (FRAC_INTERFERENCE) ───
-    MORPH_MIN_CONFIDENCE: float = 0.40       # Confiança mínima [0, 1] por padrão morfológico esperado
-    MORPH_HIT_TIME_TOL_S: float = 8.0        # Tolerância temporal do hit (s; ou 4·dt_s)
-    MORPH_HIT_DEPTH_TOL_M: float = 5.0       # Tolerância de profundidade do hit (m; ou 3·dx_m)
-    MORPH_BAND_WIDTH_REL_TOL: float = 0.45   # Tolerância relativa da largura da banda (±45%)
-    MORPH_EVENT_TIME_TOL_S: float = 10.0     # Tolerância temporal de antena/asas (s; ou 5·dt_s)
+    MORPH_MIN_CONFIDENCE: float = 0.40  # Confiança mínima [0, 1] por padrão morfológico esperado
+    MORPH_HIT_TIME_TOL_S: float = 8.0  # Tolerância temporal do hit (s; ou 4·dt_s)
+    MORPH_HIT_DEPTH_TOL_M: float = 5.0  # Tolerância de profundidade do hit (m; ou 3·dx_m)
+    MORPH_BAND_WIDTH_REL_TOL: float = 0.45  # Tolerância relativa da largura da banda (±45%)
+    MORPH_EVENT_TIME_TOL_S: float = 10.0  # Tolerância temporal de antena/asas (s; ou 5·dt_s)
 
     # ─── CL-10: diagnóstico de resolução espacial do gauge (SP:B-03 / ST:B-03) ───
     # Fração típica de energia espacial acima de k_gauge em campos coerentes filtrados.
@@ -186,8 +186,9 @@ class SignatureValidator:
             return True, f"{name}: Gradiente = {gradient:.4f} °C/m ✓"
         return False, f"{name}: Gradiente = {gradient:.4f} °C/m (fora do esperado)"
 
-    def _detect_interface_by_gradient(self, data: np.ndarray,
-                                       pressure_events: Optional[List[float]] = None) -> Tuple[int, float]:
+    def _detect_interface_by_gradient(
+        self, data: np.ndarray, pressure_events: Optional[List[float]] = None
+    ) -> Tuple[int, float]:
         """Localiza a profundidade de interface pelo máximo gradiente espacial da perturbação.
 
         Quando `pressure_events` é informado, restringe a análise à janela de ±400 s
@@ -221,7 +222,7 @@ class SignatureValidator:
                 mask = np.ones(n_t, dtype=bool)
             perturbation_data = data[mask, :]
         else:
-            baseline = np.mean(data[:min(10, n_t), :], axis=0)
+            baseline = np.mean(data[: min(10, n_t), :], axis=0)
             perturbation_data = data - baseline
 
         mean_perturbation = np.mean(perturbation_data, axis=0)
@@ -231,8 +232,9 @@ class SignatureValidator:
         peak_depth = self.depth[peak_idx]
         return peak_idx, peak_depth
 
-    def _detect_peak_by_perturbation(self, data: np.ndarray,
-                                      pressure_events: Optional[List[float]] = None) -> Tuple[int, float]:
+    def _detect_peak_by_perturbation(
+        self, data: np.ndarray, pressure_events: Optional[List[float]] = None
+    ) -> Tuple[int, float]:
         """Localiza a profundidade do pico máximo de perturbação absoluta ao longo do poço.
 
         Aplica a mesma seleção temporal de ±400 s (`|t - pe_t| < 400` s) em torno de
@@ -263,7 +265,7 @@ class SignatureValidator:
                 mask = np.ones(n_t, dtype=bool)
             perturbation_data = data[mask, :]
         else:
-            baseline = np.mean(data[:min(10, n_t), :], axis=0)
+            baseline = np.mean(data[: min(10, n_t), :], axis=0)
             perturbation_data = data - baseline
 
         perturbation_profile = np.max(np.abs(perturbation_data), axis=0)
@@ -271,9 +273,14 @@ class SignatureValidator:
         peak_depth = self.depth[peak_idx]
         return peak_idx, peak_depth
 
-    def _detect_multiple_peaks(self, data: np.ndarray, expected_depths: List[float],
-                                tolerance_m: float = None, name: str = "",
-                                pressure_events: Optional[List[float]] = None) -> Tuple[bool, str]:
+    def _detect_multiple_peaks(
+        self,
+        data: np.ndarray,
+        expected_depths: List[float],
+        tolerance_m: float = None,
+        name: str = "",
+        pressure_events: Optional[List[float]] = None,
+    ) -> Tuple[bool, str]:
         """Detecta múltiplos picos correspondentes a zonas de fluxo cruzado ou canais de cimentação.
 
         Usa a janela de ±400 s (`|t - pe_t| < 400` s) em torno de `pressure_events`
@@ -316,7 +323,7 @@ class SignatureValidator:
                 mask = np.ones(n_t, dtype=bool)
             perturbation_data = data[mask, :]
         else:
-            baseline = np.mean(data[:min(10, n_t), :], axis=0)
+            baseline = np.mean(data[: min(10, n_t), :], axis=0)
             perturbation_data = data - baseline
 
         mean_perturbation = np.mean(perturbation_data, axis=0)
@@ -343,10 +350,15 @@ class SignatureValidator:
         else:
             return False, f"{name}: 0/{len(expected_depths)} zonas detectadas (esperado: {expected_depths})"
 
-    def _check_signature_localization(self, data: np.ndarray, expected_depth: float,
-                                       tolerance_m: float = None, name: str = "",
-                                       pressure_events: Optional[List[float]] = None,
-                                       is_interface: bool = False) -> Tuple[bool, str]:
+    def _check_signature_localization(
+        self,
+        data: np.ndarray,
+        expected_depth: float,
+        tolerance_m: float = None,
+        name: str = "",
+        pressure_events: Optional[List[float]] = None,
+        is_interface: bool = False,
+    ) -> Tuple[bool, str]:
         """Verifica se o pico detectado coincide com a profundidade física esperada.
 
         Delega a detecção a `_detect_interface_by_gradient` (quando `is_interface=True`,
@@ -414,12 +426,12 @@ class SignatureValidator:
             `LF_DAS_MIN_AMP` (°C) com piso positivo configurado; `(True, mensagem)`
             caso contrário.
         """
-        temp = lfdas_result['temperature']
+        temp = lfdas_result["temperature"]
 
         if temp.shape[1] != self.well.n_channels:
             return False, f"{name}: LF-DAS n_channels mismatch"
 
-        refresh = lfdas_result.get('refresh_rate_s', 0)
+        refresh = lfdas_result.get("refresh_rate_s", 0)
         if refresh > 15.0:
             return False, f"{name}: Refresh rate muito lento ({refresh:.1f}s)"
 
@@ -432,11 +444,14 @@ class SignatureValidator:
 
         return True, f"{name}: LF-DAS OK (refresh={refresh:.2f}s, pertΔT={temp_range:.2e}°C) ✓"
 
-    def _check_frequency_content(self, das: np.ndarray,
-                                  sample_rate_hz: float = 1000.0,
-                                  min_freq_hz: float = 1.0,
-                                  max_freq_hz: float = 100.0,
-                                  name: str = "DAS") -> Tuple[bool, str]:
+    def _check_frequency_content(
+        self,
+        das: np.ndarray,
+        sample_rate_hz: float = 1000.0,
+        min_freq_hz: float = 1.0,
+        max_freq_hz: float = 100.0,
+        name: str = "DAS",
+    ) -> Tuple[bool, str]:
         """Verifica a fração de energia espectral DAS na banda de frequência esperada.
 
         Calcula a PSD pelo núcleo C++20 (`cpp_psd`) e integra a energia na banda
@@ -483,15 +498,14 @@ class SignatureValidator:
                 return True, f"{name}: PSD sem energia significativa"
             ratio = band_energy / total_energy
             if ratio > 0.1:
-                return True, f"{name}: {ratio*100:.1f}% da energia na banda {min_freq_hz}-{max_freq_hz}Hz ✓"
-            return False, f"{name}: apenas {ratio*100:.1f}% da energia na banda esperada"
+                return True, f"{name}: {ratio * 100:.1f}% da energia na banda {min_freq_hz}-{max_freq_hz}Hz ✓"
+            return False, f"{name}: apenas {ratio * 100:.1f}% da energia na banda esperada"
         except Exception as e:
             return False, f"{name}: falha no cálculo de PSD ({e})"
 
-    def _check_transient_presence(self, das: np.ndarray,
-                                   sample_rate_hz: float = 1000.0,
-                                   scales: List[float] = None,
-                                   name: str = "DAS") -> Tuple[bool, str]:
+    def _check_transient_presence(
+        self, das: np.ndarray, sample_rate_hz: float = 1000.0, scales: List[float] = None, name: str = "DAS"
+    ) -> Tuple[bool, str]:
         """Detecta transientes localizados no tempo via transformada wavelet contínua (CWT).
 
         Aplica CWT com wavelet de Morlet (`cpp_cwt` C++20), adequada a assinaturas
@@ -533,12 +547,15 @@ class SignatureValidator:
         except Exception as e:
             return False, f"{name}: falha no cálculo de CWT ({e})"
 
-    def _check_event_onset(self, das: np.ndarray,
-                            sample_rate_hz: float = 1000.0,
-                            n_sta: int = 10,
-                            n_lta: int = 50,
-                            threshold: float = 3.0,
-                            name: str = "DAS") -> Tuple[bool, str]:
+    def _check_event_onset(
+        self,
+        das: np.ndarray,
+        sample_rate_hz: float = 1000.0,
+        n_sta: int = 10,
+        n_lta: int = 50,
+        threshold: float = 3.0,
+        name: str = "DAS",
+    ) -> Tuple[bool, str]:
         """Detecta o início abrupto de eventos no DAS pelo razão STA/LTA.
 
         Executa o detector STA/LTA do núcleo C++20 (`cpp_sta_lta`), que compara a
@@ -577,10 +594,13 @@ class SignatureValidator:
         except Exception as e:
             return False, f"{name}: falha no cálculo de STA/LTA ({e})"
 
-    def _check_thermal_gradient_cpp(self, dts: np.ndarray,
-                                     depth_step_m: float = 1.0,
-                                     expected_range: Tuple[float, float] = (0.015, 0.045),
-                                     name: str = "DTS") -> Tuple[bool, str]:
+    def _check_thermal_gradient_cpp(
+        self,
+        dts: np.ndarray,
+        depth_step_m: float = 1.0,
+        expected_range: Tuple[float, float] = (0.015, 0.045),
+        name: str = "DTS",
+    ) -> Tuple[bool, str]:
         """Verifica o gradiente térmico médio do DTS usando o processador C++20.
 
         Calcula o perfil de gradiente térmico via `cpp_thermal_gradient` e compara
@@ -615,10 +635,9 @@ class SignatureValidator:
         except Exception as e:
             return False, f"{name}: falha no gradiente térmico C++ ({e})"
 
-    def _check_thermal_anomalies_cpp(self, dts: np.ndarray,
-                                      depth_step_m: float = 1.0,
-                                      threshold_sigma: float = 3.0,
-                                      name: str = "DTS") -> Tuple[bool, str]:
+    def _check_thermal_anomalies_cpp(
+        self, dts: np.ndarray, depth_step_m: float = 1.0, threshold_sigma: float = 3.0, name: str = "DTS"
+    ) -> Tuple[bool, str]:
         """Detecta anomalias térmicas no DTS pelo detector estatístico C++20.
 
         Executa `cpp_thermal_anomaly`, que sinaliza amostras cujo desvio em relação
@@ -648,16 +667,19 @@ class SignatureValidator:
             anomalies = cpp_thermal_anomaly(patch, threshold_sigma=threshold_sigma)
             anomaly_ratio = np.mean(anomalies)
             if anomaly_ratio > 0.01:
-                return True, f"{name}: anomalias térmicas C++ = {anomaly_ratio*100:.1f}% ✓"
-            return False, f"{name}: poucas anomalias térmicas C++ = {anomaly_ratio*100:.1f}%"
+                return True, f"{name}: anomalias térmicas C++ = {anomaly_ratio * 100:.1f}% ✓"
+            return False, f"{name}: poucas anomalias térmicas C++ = {anomaly_ratio * 100:.1f}%"
         except Exception as e:
             return False, f"{name}: falha na detecção de anomalias C++ ({e})"
 
-    def _check_geothermal_baseline_cpp(self, dts: np.ndarray,
-                                        depth_step_m: float = 1.0,
-                                        surface_temp: float = 20.0,
-                                        gradient: float = 0.03,
-                                        name: str = "DTS") -> Tuple[bool, str]:
+    def _check_geothermal_baseline_cpp(
+        self,
+        dts: np.ndarray,
+        depth_step_m: float = 1.0,
+        surface_temp: float = 20.0,
+        gradient: float = 0.03,
+        name: str = "DTS",
+    ) -> Tuple[bool, str]:
         """Verifica se a remoção do baseline geotérmico C++20 deixa resíduo térmico pequeno.
 
         Subtrai o modelo geotérmico linear `T(z) = surface_temp + gradient * z` via
@@ -698,9 +720,9 @@ class SignatureValidator:
         except Exception as e:
             return False, f"{name}: falha na correção de baseline C++ ({e})"
 
-    def _check_channel_coherence(self, das: np.ndarray,
-                                  sample_rate_hz: float = 1000.0,
-                                  name: str = "DAS") -> Tuple[bool, str]:
+    def _check_channel_coherence(
+        self, das: np.ndarray, sample_rate_hz: float = 1000.0, name: str = "DAS"
+    ) -> Tuple[bool, str]:
         """Mede a coerência espectral entre canais DAS adjacentes via núcleo C++20.
 
         Estima a *magnitude squared coherence* (adimensional, em `[0, 1]`) entre
@@ -763,7 +785,7 @@ class SignatureValidator:
     def _escolher_deteccao(cands: List[Dict[str, Any]], **alvos: float) -> Dict[str, Any]:
         """Escolhe a detecção mais próxima dos alvos dados (ou a de maior confiança)."""
         if not alvos:
-            return max(cands, key=lambda d: d['confidence'])
+            return max(cands, key=lambda d: d["confidence"])
         return min(
             cands,
             key=lambda d: sum((float(d.get(k, 0.0)) - v) ** 2 for k, v in alvos.items()),
@@ -779,14 +801,14 @@ class SignatureValidator:
         entre *break line* durante a injeção e reversão pós-shut-in.
         """
         prefixo = "FRAC_INTERFERENCE"
-        strain = sig_data.get('strain')
+        strain = sig_data.get("strain")
         if strain is None:
             return [(False, f"{prefixo} (strain): campo 'strain' ausente na assinatura")]
 
-        gt = sig_data.get('ground_truth') or {}
-        meta = sig_data.get('metadata') or {}
-        params = sig_data.get('parameters') or {}
-        dts = sig_data.get('dts')
+        gt = sig_data.get("ground_truth") or {}
+        meta = sig_data.get("metadata") or {}
+        params = sig_data.get("parameters") or {}
+        dts = sig_data.get("dts")
 
         try:
             strain_arr = np.asarray(strain, dtype=np.float64)
@@ -806,13 +828,13 @@ class SignatureValidator:
             checks.append((False, f"{prefixo} (strain): contém NaN ou Inf"))
             return checks
 
-        dt_s = float(meta.get('dt_s', params.get('dt_s', self.acq.trace_interval_s)))
-        dx_m = float(meta.get('dx_m', params.get('dx_m', np.mean(np.diff(self.depth)))))
-        gauge = float(meta.get('gauge_length_m', params.get('gauge_length_m', self.acq.gauge_length_m)))
-        shutin = meta.get('shutin_time_s', params.get('shutin_time_s', None))
+        dt_s = float(meta.get("dt_s", params.get("dt_s", self.acq.trace_interval_s)))
+        dx_m = float(meta.get("dx_m", params.get("dx_m", np.mean(np.diff(self.depth)))))
+        gauge = float(meta.get("gauge_length_m", params.get("gauge_length_m", self.acq.gauge_length_m)))
+        shutin = meta.get("shutin_time_s", params.get("shutin_time_s", None))
         shutin_f = float(shutin) if shutin is not None else None
 
-        strain_rate = sig_data.get('strain_rate')
+        strain_rate = sig_data.get("strain_rate")
         if strain_rate is not None:
             try:
                 taxa_ref = compute_strain_rate(strain_arr, dt_s=dt_s, smoothing=0)
@@ -820,12 +842,16 @@ class SignatureValidator:
                 consistente = taxa_arr.shape == strain_arr.shape and bool(
                     np.allclose(taxa_arr, taxa_ref, rtol=1e-6, atol=1e-9)
                 )
-                checks.append((
-                    consistente,
-                    f"{prefixo} (strain_rate): consistente com dε/dt de strain (dt_s={dt_s:g} s) ✓"
-                    if consistente else
-                    f"{prefixo} (strain_rate): inconsistente com dε/dt calculado de strain",
-                ))
+                checks.append(
+                    (
+                        consistente,
+                        (
+                            f"{prefixo} (strain_rate): consistente com dε/dt de strain (dt_s={dt_s:g} s) ✓"
+                            if consistente
+                            else f"{prefixo} (strain_rate): inconsistente com dε/dt calculado de strain"
+                        ),
+                    )
+                )
             except Exception as exc:
                 checks.append((False, f"{prefixo} (strain_rate): falha ao validar consistência ({exc})"))
 
@@ -842,12 +868,12 @@ class SignatureValidator:
             checks.append((False, f"{prefixo} (detector): falha na detecção morfológica ({exc})"))
             return checks
 
-        por_padrao = relatorio['by_pattern']
-        esperados: List[str] = list(gt.get('expected_patterns') or [])
-        flags = gt.get('flags') or {}
-        hit_time = gt.get('hit_time_s', params.get('hit_time_s'))
-        hit_md = gt.get('hit_depth_m', params.get('perf_depth_m'))
-        hit_rel = float(gt.get('hit_depth_rel_m', hit_md if hit_md is not None else 0.0))
+        por_padrao = relatorio["by_pattern"]
+        esperados: List[str] = list(gt.get("expected_patterns") or [])
+        flags = gt.get("flags") or {}
+        hit_time = gt.get("hit_time_s", params.get("hit_time_s"))
+        hit_md = gt.get("hit_depth_m", params.get("perf_depth_m"))
+        hit_rel = float(gt.get("hit_depth_rel_m", hit_md if hit_md is not None else 0.0))
 
         tol_t_hit = max(self.MORPH_HIT_TIME_TOL_S, 4.0 * dt_s)
         tol_z_hit = max(self.MORPH_HIT_DEPTH_TOL_M, 3.0 * dx_m)
@@ -859,156 +885,198 @@ class SignatureValidator:
             if not cands:
                 checks.append((False, f"{prefixo} ({codigo}): padrão esperado não detectado pelo núcleo C++"))
                 continue
-            if codigo in ('heart_shape', 'convergence_band', 'break_line', 'post_shutin_reversal'):
+            if codigo in ("heart_shape", "convergence_band", "break_line", "post_shutin_reversal"):
                 det = self._escolher_deteccao(cands, depth_md=hit_rel)
-            elif codigo == 'blue_wings' and hit_time is not None:
+            elif codigo == "blue_wings" and hit_time is not None:
                 det = self._escolher_deteccao(cands, time_s=float(hit_time), depth_md=hit_rel)
-            elif codigo == 'antenna' and gt.get('antenna_time_s') is not None:
-                ant_rel = float(gt.get('antenna_depth_m', 0.0))
+            elif codigo == "antenna" and gt.get("antenna_time_s") is not None:
+                ant_rel = float(gt.get("antenna_depth_m", 0.0))
                 det = min(
                     cands,
-                    key=lambda d: (d['time_s'] - float(gt['antenna_time_s'])) ** 2
-                    + (self._depth_rel_to_md(d['depth_md']) - ant_rel) ** 2,
+                    key=lambda d: (d["time_s"] - float(gt["antenna_time_s"])) ** 2
+                    + (self._depth_rel_to_md(d["depth_md"]) - ant_rel) ** 2,
                 )
             else:
                 det = self._escolher_deteccao(cands)
             escolhidos[codigo] = det
-            conf = float(det['confidence'])
+            conf = float(det["confidence"])
             ok = conf >= self.MORPH_MIN_CONFIDENCE
-            checks.append((
-                ok,
-                f"{prefixo} ({codigo}): detectado com confiança {conf:.2f} "
-                f"(mín {self.MORPH_MIN_CONFIDENCE:.2f}), t={det['time_s']:.1f} s ✓"
-                if ok else
-                f"{prefixo} ({codigo}): confiança {conf:.2f} abaixo do mínimo {self.MORPH_MIN_CONFIDENCE:.2f}",
-            ))
+            checks.append(
+                (
+                    ok,
+                    (
+                        f"{prefixo} ({codigo}): detectado com confiança {conf:.2f} "
+                        f"(mín {self.MORPH_MIN_CONFIDENCE:.2f}), t={det['time_s']:.1f} s ✓"
+                        if ok
+                        else f"{prefixo} ({codigo}): confiança {conf:.2f} abaixo do mínimo {self.MORPH_MIN_CONFIDENCE:.2f}"
+                    ),
+                )
+            )
 
         # Localização temporal e em MD do hit (heart shape)
-        if 'heart_shape' in escolhidos and hit_time is not None and hit_md is not None:
-            h = escolhidos['heart_shape']
-            erro_t = abs(float(h['time_s']) - float(hit_time))
-            checks.append((
-                erro_t <= tol_t_hit,
-                f"{prefixo} (hit/tempo): t={h['time_s']:.2f} s vs esperado {float(hit_time):.2f} s "
-                f"(erro {erro_t:.2f} s, tol {tol_t_hit:.2f} s) ✓"
-                if erro_t <= tol_t_hit else
-                f"{prefixo} (hit/tempo): t={h['time_s']:.2f} s difere de {float(hit_time):.2f} s "
-                f"(erro {erro_t:.2f} s > tol {tol_t_hit:.2f} s)",
-            ))
-            z_md = self._depth_rel_to_md(float(h['depth_md']))
+        if "heart_shape" in escolhidos and hit_time is not None and hit_md is not None:
+            h = escolhidos["heart_shape"]
+            erro_t = abs(float(h["time_s"]) - float(hit_time))
+            checks.append(
+                (
+                    erro_t <= tol_t_hit,
+                    (
+                        f"{prefixo} (hit/tempo): t={h['time_s']:.2f} s vs esperado {float(hit_time):.2f} s "
+                        f"(erro {erro_t:.2f} s, tol {tol_t_hit:.2f} s) ✓"
+                        if erro_t <= tol_t_hit
+                        else f"{prefixo} (hit/tempo): t={h['time_s']:.2f} s difere de {float(hit_time):.2f} s "
+                        f"(erro {erro_t:.2f} s > tol {tol_t_hit:.2f} s)"
+                    ),
+                )
+            )
+            z_md = self._depth_rel_to_md(float(h["depth_md"]))
             erro_z = abs(z_md - float(hit_md))
-            checks.append((
-                erro_z <= tol_z_hit,
-                f"{prefixo} (hit/profundidade): MD={z_md:.2f} m vs esperado {float(hit_md):.2f} m "
-                f"(erro {erro_z:.2f} m, tol {tol_z_hit:.2f} m) ✓"
-                if erro_z <= tol_z_hit else
-                f"{prefixo} (hit/profundidade): MD={z_md:.2f} m difere de {float(hit_md):.2f} m "
-                f"(erro {erro_z:.2f} m > tol {tol_z_hit:.2f} m)",
-            ))
+            checks.append(
+                (
+                    erro_z <= tol_z_hit,
+                    (
+                        f"{prefixo} (hit/profundidade): MD={z_md:.2f} m vs esperado {float(hit_md):.2f} m "
+                        f"(erro {erro_z:.2f} m, tol {tol_z_hit:.2f} m) ✓"
+                        if erro_z <= tol_z_hit
+                        else f"{prefixo} (hit/profundidade): MD={z_md:.2f} m difere de {float(hit_md):.2f} m "
+                        f"(erro {erro_z:.2f} m > tol {tol_z_hit:.2f} m)"
+                    ),
+                )
+            )
 
         # Largura da banda de convergência compatível com o gauge
-        if 'convergence_band' in escolhidos:
-            b = escolhidos['convergence_band']
-            largura = float(b['width_m'])
-            largura_esp = float(gt.get('band_width_m', gauge))
+        if "convergence_band" in escolhidos:
+            b = escolhidos["convergence_band"]
+            largura = float(b["width_m"])
+            largura_esp = float(gt.get("band_width_m", gauge))
             tol_w = max(self.MORPH_BAND_WIDTH_REL_TOL * largura_esp, 2.0 * dx_m)
             erro_w = abs(largura - largura_esp)
             na_faixa_gauge = (0.35 * gauge) <= largura <= (3.0 * gauge)
             ok_w = (erro_w <= tol_w) and na_faixa_gauge
-            checks.append((
-                ok_w,
-                f"{prefixo} (banda/largura): {largura:.2f} m vs esperado {largura_esp:.2f} m "
-                f"(gauge {gauge:.2f} m, tol ±{tol_w:.2f} m) ✓"
-                if ok_w else
-                f"{prefixo} (banda/largura): {largura:.2f} m incompatível com esperado {largura_esp:.2f} m "
-                f"ou fora da faixa do gauge {gauge:.2f} m",
-            ))
+            checks.append(
+                (
+                    ok_w,
+                    (
+                        f"{prefixo} (banda/largura): {largura:.2f} m vs esperado {largura_esp:.2f} m "
+                        f"(gauge {gauge:.2f} m, tol ±{tol_w:.2f} m) ✓"
+                        if ok_w
+                        else f"{prefixo} (banda/largura): {largura:.2f} m incompatível com esperado {largura_esp:.2f} m "
+                        f"ou fora da faixa do gauge {gauge:.2f} m"
+                    ),
+                )
+            )
 
         # Localização das asas compressivas em torno do hit
-        if 'blue_wings' in escolhidos and hit_time is not None and hit_md is not None:
-            w = escolhidos['blue_wings']
-            erro_t = abs(float(w['time_s']) - float(hit_time))
-            z_md = self._depth_rel_to_md(float(w['depth_md']))
+        if "blue_wings" in escolhidos and hit_time is not None and hit_md is not None:
+            w = escolhidos["blue_wings"]
+            erro_t = abs(float(w["time_s"]) - float(hit_time))
+            z_md = self._depth_rel_to_md(float(w["depth_md"]))
             erro_z = abs(z_md - float(hit_md))
             ok_w = (erro_t <= tol_t_ev) and (erro_z <= tol_z_hit)
-            checks.append((
-                ok_w,
-                f"{prefixo} (blue_wings/localização): vértice em t={w['time_s']:.2f} s, MD={z_md:.2f} m ✓"
-                if ok_w else
-                f"{prefixo} (blue_wings/localização): t={w['time_s']:.2f} s (erro {erro_t:.2f} s) ou "
-                f"MD={z_md:.2f} m (erro {erro_z:.2f} m) fora da tolerância",
-            ))
+            checks.append(
+                (
+                    ok_w,
+                    (
+                        f"{prefixo} (blue_wings/localização): vértice em t={w['time_s']:.2f} s, MD={z_md:.2f} m ✓"
+                        if ok_w
+                        else f"{prefixo} (blue_wings/localização): t={w['time_s']:.2f} s (erro {erro_t:.2f} s) ou "
+                        f"MD={z_md:.2f} m (erro {erro_z:.2f} m) fora da tolerância"
+                    ),
+                )
+            )
 
         # Distinção temporal: break line durante a injeção vs. reversão pós-shut-in
-        if 'break_line' in escolhidos:
-            br = escolhidos['break_line']
-            t_br = float(br['time_s'])
-            limite_inj = shutin_f if shutin_f is not None else (
-                float(hit_time) + 0.5 * max(float(hit_time), dt_s) if hit_time is not None else t_br + 1.0
+        if "break_line" in escolhidos:
+            br = escolhidos["break_line"]
+            t_br = float(br["time_s"])
+            limite_inj = (
+                shutin_f
+                if shutin_f is not None
+                else (float(hit_time) + 0.5 * max(float(hit_time), dt_s) if hit_time is not None else t_br + 1.0)
             )
-            z_md = self._depth_rel_to_md(float(br['depth_md']))
+            z_md = self._depth_rel_to_md(float(br["depth_md"]))
             ok_br = (t_br < limite_inj) and (hit_md is None or abs(z_md - float(hit_md)) <= tol_z_hit)
-            checks.append((
-                ok_br,
-                f"{prefixo} (break_line): inversão local em t={t_br:.2f} s < limite de injeção "
-                f"{limite_inj:.2f} s, MD={z_md:.2f} m ✓"
-                if ok_br else
-                f"{prefixo} (break_line): t={t_br:.2f} s não está na injeção (< {limite_inj:.2f} s) "
-                f"ou profundidade MD={z_md:.2f} m incorreta",
-            ))
+            checks.append(
+                (
+                    ok_br,
+                    (
+                        f"{prefixo} (break_line): inversão local em t={t_br:.2f} s < limite de injeção "
+                        f"{limite_inj:.2f} s, MD={z_md:.2f} m ✓"
+                        if ok_br
+                        else f"{prefixo} (break_line): t={t_br:.2f} s não está na injeção (< {limite_inj:.2f} s) "
+                        f"ou profundidade MD={z_md:.2f} m incorreta"
+                    ),
+                )
+            )
 
-        if 'post_shutin_reversal' in escolhidos and shutin_f is not None:
-            rv = escolhidos['post_shutin_reversal']
-            t_rv = float(rv['time_s'])
+        if "post_shutin_reversal" in escolhidos and shutin_f is not None:
+            rv = escolhidos["post_shutin_reversal"]
+            t_rv = float(rv["time_s"])
             erro_shut = abs(t_rv - shutin_f)
-            z_md = self._depth_rel_to_md(float(rv['depth_md']))
+            z_md = self._depth_rel_to_md(float(rv["depth_md"]))
             tol_shut = max(2.0 * dt_s, 1.0)
             ok_rv = (erro_shut <= tol_shut) and (hit_md is None or abs(z_md - float(hit_md)) <= tol_z_hit)
-            checks.append((
-                ok_rv,
-                f"{prefixo} (pós-shut-in): reversão do strain rate em t={t_rv:.2f} s "
-                f"(shut-in {shutin_f:.2f} s), MD={z_md:.2f} m, strain acumulado preservado ✓"
-                if ok_rv else
-                f"{prefixo} (pós-shut-in): t={t_rv:.2f} s difere do shut-in {shutin_f:.2f} s "
-                f"ou MD={z_md:.2f} m incorreta",
-            ))
+            checks.append(
+                (
+                    ok_rv,
+                    (
+                        f"{prefixo} (pós-shut-in): reversão do strain rate em t={t_rv:.2f} s "
+                        f"(shut-in {shutin_f:.2f} s), MD={z_md:.2f} m, strain acumulado preservado ✓"
+                        if ok_rv
+                        else f"{prefixo} (pós-shut-in): t={t_rv:.2f} s difere do shut-in {shutin_f:.2f} s "
+                        f"ou MD={z_md:.2f} m incorreta"
+                    ),
+                )
+            )
 
-        if 'break_line' in escolhidos and 'post_shutin_reversal' in escolhidos and shutin_f is not None:
-            t_br = float(escolhidos['break_line']['time_s'])
-            t_rv = float(escolhidos['post_shutin_reversal']['time_s'])
+        if "break_line" in escolhidos and "post_shutin_reversal" in escolhidos and shutin_f is not None:
+            t_br = float(escolhidos["break_line"]["time_s"])
+            t_rv = float(escolhidos["post_shutin_reversal"]["time_s"])
             ok_dist = t_br < shutin_f <= t_rv + max(dt_s, 1.0)
-            checks.append((
-                ok_dist,
-                f"{prefixo} (distinção temporal): break line (t={t_br:.1f} s) na injeção e "
-                f"reversão (t={t_rv:.1f} s) pós-shut-in ({shutin_f:.1f} s) ✓"
-                if ok_dist else
-                f"{prefixo} (distinção temporal): break line (t={t_br:.1f} s) e reversão "
-                f"(t={t_rv:.1f} s) não separadas pelo shut-in ({shutin_f:.1f} s)",
-            ))
+            checks.append(
+                (
+                    ok_dist,
+                    (
+                        f"{prefixo} (distinção temporal): break line (t={t_br:.1f} s) na injeção e "
+                        f"reversão (t={t_rv:.1f} s) pós-shut-in ({shutin_f:.1f} s) ✓"
+                        if ok_dist
+                        else f"{prefixo} (distinção temporal): break line (t={t_br:.1f} s) e reversão "
+                        f"(t={t_rv:.1f} s) não separadas pelo shut-in ({shutin_f:.1f} s)"
+                    ),
+                )
+            )
 
         # Antena oblíqua isolada (sem heart prévio quando include_heart=False)
-        if 'antenna' in escolhidos:
-            ant = escolhidos['antenna']
-            if gt.get('antenna_time_s') is not None and gt.get('antenna_depth_m') is not None:
-                erro_t = abs(float(ant['time_s']) - float(gt['antenna_time_s']))
-                z_md = self._depth_rel_to_md(float(ant['depth_md']))
-                erro_z = abs(z_md - float(gt['antenna_depth_m']))
+        if "antenna" in escolhidos:
+            ant = escolhidos["antenna"]
+            if gt.get("antenna_time_s") is not None and gt.get("antenna_depth_m") is not None:
+                erro_t = abs(float(ant["time_s"]) - float(gt["antenna_time_s"]))
+                z_md = self._depth_rel_to_md(float(ant["depth_md"]))
+                erro_z = abs(z_md - float(gt["antenna_depth_m"]))
                 ok_ant = (erro_t <= tol_t_ev) and (erro_z <= tol_z_hit)
-                checks.append((
-                    ok_ant,
-                    f"{prefixo} (antena): ridge oblíquo em t={ant['time_s']:.2f} s, MD={z_md:.2f} m ✓"
-                    if ok_ant else
-                    f"{prefixo} (antena): t={ant['time_s']:.2f} s (erro {erro_t:.2f} s) ou "
-                    f"MD={z_md:.2f} m (erro {erro_z:.2f} m) fora do esperado",
-                ))
-            if not flags.get('include_heart', True):
-                sem_heart = len(por_padrao.get('heart_shape', [])) == 0
-                checks.append((
-                    sem_heart,
-                    f"{prefixo} (antena sem heart): nenhum heart_shape prévio detectado ✓"
-                    if sem_heart else
-                    f"{prefixo} (antena sem heart): heart_shape espúrio detectado com include_heart=False",
-                ))
+                checks.append(
+                    (
+                        ok_ant,
+                        (
+                            f"{prefixo} (antena): ridge oblíquo em t={ant['time_s']:.2f} s, MD={z_md:.2f} m ✓"
+                            if ok_ant
+                            else f"{prefixo} (antena): t={ant['time_s']:.2f} s (erro {erro_t:.2f} s) ou "
+                            f"MD={z_md:.2f} m (erro {erro_z:.2f} m) fora do esperado"
+                        ),
+                    )
+                )
+            if not flags.get("include_heart", True):
+                sem_heart = len(por_padrao.get("heart_shape", [])) == 0
+                checks.append(
+                    (
+                        sem_heart,
+                        (
+                            f"{prefixo} (antena sem heart): nenhum heart_shape prévio detectado ✓"
+                            if sem_heart
+                            else f"{prefixo} (antena sem heart): heart_shape espúrio detectado com include_heart=False"
+                        ),
+                    )
+                )
 
         return checks
 
@@ -1042,36 +1110,33 @@ class SignatureValidator:
             **informativo** e passa independentemente de `frac_alta`, reportando
             a fração medida sem reprovar sinais não filtrados ou ruído branco.
         """
-        params = sig_data.get('parameters') or {}
-        gauge_length_m = params.get('gauge_length_m', getattr(self.acq, 'gauge_length_m', 0.0))
-        if hasattr(self.well, 'dx_m'):
+        params = sig_data.get("parameters") or {}
+        gauge_length_m = params.get("gauge_length_m", getattr(self.acq, "gauge_length_m", 0.0))
+        if hasattr(self.well, "dx_m"):
             dx_m = float(self.well.dx_m)
         elif self.well.n_channels > 1:
             dx_m = float((self.well.depth_bottom - self.well.depth_top) / (self.well.n_channels - 1))
         else:
-            dx_m = float(getattr(self.well, 'channel_spacing', 1.0))
+            dx_m = float(getattr(self.well, "channel_spacing", 1.0))
 
         try:
             gauge_f = float(gauge_length_m)
         except (TypeError, ValueError):
-            gauge_f = float('nan')
+            gauge_f = float("nan")
 
-        params_validos = (
-            bool(np.isfinite(gauge_f)) and gauge_f > 0.0
-            and bool(np.isfinite(dx_m)) and dx_m > 0.0
-        )
+        params_validos = bool(np.isfinite(gauge_f)) and gauge_f > 0.0 and bool(np.isfinite(dx_m)) and dx_m > 0.0
         if params_validos:
             check_params = {
-                'passed': True,
-                'message': (
+                "passed": True,
+                "message": (
                     f"DAS (gauge/parâmetros): L_G = {gauge_f:.3f} m, dx = {dx_m:.3f} m "
                     f"(L_G/dx = {gauge_f / dx_m:.2f}) ✓"
                 ),
             }
         else:
             check_params = {
-                'passed': False,
-                'message': (
+                "passed": False,
+                "message": (
                     f"DAS (gauge/parâmetros): inválido — requer gauge_length_m finito > 0 "
                     f"e dx_m finito > 0 (recebido L_G={gauge_length_m!r}, dx_m={dx_m!r})"
                 ),
@@ -1081,16 +1146,16 @@ class SignatureValidator:
             return [
                 check_params,
                 {
-                    'passed': False,
-                    'message': "DAS (gauge/resolução): não avaliável com L_G ou dx_m inválidos",
+                    "passed": False,
+                    "message": "DAS (gauge/resolução): não avaliável com L_G ou dx_m inválidos",
                 },
             ]
 
-        das = sig_data.get('das')
+        das = sig_data.get("das")
         if das is None:
             return [
                 check_params,
-                {'passed': False, 'message': "DAS (gauge/resolução): campo 'das' ausente na assinatura"},
+                {"passed": False, "message": "DAS (gauge/resolução): campo 'das' ausente na assinatura"},
             ]
 
         das_arr = np.asarray(das, dtype=np.float64)
@@ -1098,8 +1163,8 @@ class SignatureValidator:
             return [
                 check_params,
                 {
-                    'passed': False,
-                    'message': f"DAS (gauge/resolução): array 2D com >= 2 canais esperado, shape={das_arr.shape}",
+                    "passed": False,
+                    "message": f"DAS (gauge/resolução): array 2D com >= 2 canais esperado, shape={das_arr.shape}",
                 },
             ]
 
@@ -1109,8 +1174,8 @@ class SignatureValidator:
             return [
                 check_params,
                 {
-                    'passed': True,
-                    'message': (
+                    "passed": True,
+                    "message": (
                         f"DAS (gauge/resolução): gauge sub-amostral "
                         f"(k_gauge={k_gauge:.4f} rad/m >= k_nyq={k_nyq:.4f} rad/m, L_G <= 2·dx) ✓"
                     ),
@@ -1123,7 +1188,7 @@ class SignatureValidator:
         energia_total = float(energia.sum())
         frac_alta = float(energia[kx > k_gauge].sum() / energia_total) if energia_total > 0.0 else 0.0
 
-        filtro_aplicado = bool(params.get('gauge_filter_applied', False))
+        filtro_aplicado = bool(params.get("gauge_filter_applied", False))
         if filtro_aplicado:
             ok = frac_alta < self.GAUGE_HIGH_K_FRAC_MAX
             detalhe = (
@@ -1132,8 +1197,8 @@ class SignatureValidator:
             )
             msg = (
                 f"DAS (gauge/resolução): {detalhe} — filtro de gauge confirmado ✓"
-                if ok else
-                f"DAS (gauge/resolução): {detalhe} — gauge_filter_applied=True, mas há energia "
+                if ok
+                else f"DAS (gauge/resolução): {detalhe} — gauge_filter_applied=True, mas há energia "
                 f"espacial excessiva acima de k_gauge (filtro possivelmente não aplicado)"
             )
         else:
@@ -1144,13 +1209,17 @@ class SignatureValidator:
                 f"(referência < {self.GAUGE_HIGH_K_FRAC_REF:.2f})"
             )
 
-        return [check_params, {'passed': ok, 'message': msg}]
+        return [check_params, {"passed": ok, "message": msg}]
 
-    def validate_signature(self, sig_data: Dict, lfdas_result: Dict = None,
-                           advanced_checks: bool = False,
-                           sample_rate_hz: float = 1000.0,
-                           *,
-                           check_gauge_resolution: bool = False) -> Dict:
+    def validate_signature(
+        self,
+        sig_data: Dict,
+        lfdas_result: Dict = None,
+        advanced_checks: bool = False,
+        sample_rate_hz: float = 1000.0,
+        *,
+        check_gauge_resolution: bool = False,
+    ) -> Dict:
         """Valida uma assinatura sintética e retorna o relatório completo de checks.
 
         Executa cinco verificações básicas (ausência de `NaN`/`Inf` em DTS e DAS,
@@ -1211,18 +1280,18 @@ class SignatureValidator:
         Para análises espectrais, CWT e STA/LTA precisas, passe a taxa real de
         aquisição (`1.0 / acq.trace_interval_s`).
         """
-        sig_type = sig_data['signature_type']
-        params = sig_data['parameters']
-        dts = sig_data['dts']
-        das = sig_data['das']
+        sig_type = sig_data["signature_type"]
+        params = sig_data["parameters"]
+        dts = sig_data["dts"]
+        das = sig_data["das"]
 
         results = {
-            'signature': sig_type.code,
-            'name_pt': sig_type.pt,
-            'name_en': sig_type.en,
-            'tests': [],
-            'passed': 0,
-            'failed': 0
+            "signature": sig_type.code,
+            "name_pt": sig_type.pt,
+            "name_en": sig_type.en,
+            "tests": [],
+            "passed": 0,
+            "failed": 0,
         }
 
         tests = [
@@ -1233,70 +1302,60 @@ class SignatureValidator:
             self._check_thermal_gradient(dts, "DTS"),
         ]
 
-        pressure_events = params.get('pressure_events_s', None)
+        pressure_events = params.get("pressure_events_s", None)
 
         # CL-09: validação morfológica ANTES dos ramos genéricos por parâmetros.
         # Assinaturas antigas (sem `strain`) seguem exatamente o fluxo anterior.
         if sig_type == EventSignatureType.FRAC_INTERFERENCE:
             tests.extend(self._check_frac_interference_morphology(sig_data))
         # Mapeamento de parâmetros para localização / Parameter to localization mapping
-        elif 'interface_depth_m' in params:
-            tests.append(self._check_signature_localization(
-                dts, params['interface_depth_m'], name="DTS (interface)",
-                pressure_events=pressure_events, is_interface=True))
-        elif 'valve_depth_m' in params:
-            tests.append(self._check_signature_localization(
-                das, params['valve_depth_m'], name="DAS (válvula)"))
-        elif 'leak_depth_m' in params:
-            tests.append(self._check_signature_localization(
-                dts, params['leak_depth_m'], name="DTS (vazamento)"))
-        elif 'perf_depth_m' in params:
-            tests.append(self._check_signature_localization(
-                dts, params['perf_depth_m'], name="DTS (perfuração)"))
-        elif 'flow_start_depth_m' in params:
-            tests.append(self._check_signature_localization(
-                dts, params['flow_start_depth_m'], name="DTS (fluxo)"))
-        elif 'injection_depths_m' in params:
-            tests.append(self._check_signature_localization(
-                dts, params['injection_depths_m'][0], name="DTS (injeção)"))
-        elif 'rupture_valve_depth_m' in params:
-            tests.append(self._check_signature_localization(
-                das, params['rupture_valve_depth_m'], name="DAS (GLV)"))
-        elif 'screenout_time_s' in params:
-            tests.append(self._check_signature_localization(
-                dts, params['perf_depth_m'], name="DTS (frac)"))
-        elif 'cement_quality' in params:
+        elif "interface_depth_m" in params:
+            tests.append(
+                self._check_signature_localization(
+                    dts,
+                    params["interface_depth_m"],
+                    name="DTS (interface)",
+                    pressure_events=pressure_events,
+                    is_interface=True,
+                )
+            )
+        elif "valve_depth_m" in params:
+            tests.append(self._check_signature_localization(das, params["valve_depth_m"], name="DAS (válvula)"))
+        elif "leak_depth_m" in params:
+            tests.append(self._check_signature_localization(dts, params["leak_depth_m"], name="DTS (vazamento)"))
+        elif "perf_depth_m" in params:
+            tests.append(self._check_signature_localization(dts, params["perf_depth_m"], name="DTS (perfuração)"))
+        elif "flow_start_depth_m" in params:
+            tests.append(self._check_signature_localization(dts, params["flow_start_depth_m"], name="DTS (fluxo)"))
+        elif "injection_depths_m" in params:
+            tests.append(self._check_signature_localization(dts, params["injection_depths_m"][0], name="DTS (injeção)"))
+        elif "rupture_valve_depth_m" in params:
+            tests.append(self._check_signature_localization(das, params["rupture_valve_depth_m"], name="DAS (GLV)"))
+        elif "screenout_time_s" in params:
+            tests.append(self._check_signature_localization(dts, params["perf_depth_m"], name="DTS (frac)"))
+        elif "cement_quality" in params:
             tests.append((True, "DTS (cimentação): Variação térmica presente ✓"))
-        elif 'squeeze_zones' in params:
+        elif "squeeze_zones" in params:
             tests.append((True, "DTS (squeeze): Variação térmica presente ✓"))
-        elif 'zone_depths_m' in params:
+        elif "zone_depths_m" in params:
             # Crossflow Zonal: detectar múltiplas zonas / Detect multiple zones
-            tests.append(self._detect_multiple_peaks(
-                dts, params['zone_depths_m'], name="DTS (crossflow)"))
-        elif 'channel_depths_m' in params:
+            tests.append(self._detect_multiple_peaks(dts, params["zone_depths_m"], name="DTS (crossflow)"))
+        elif "channel_depths_m" in params:
             # Cement Channeling: detectar múltiplos canais / Detect multiple channels
-            tests.append(self._detect_multiple_peaks(
-                dts, params['channel_depths_m'], name="DTS (canal)"))
+            tests.append(self._detect_multiple_peaks(dts, params["channel_depths_m"], name="DTS (canal)"))
 
         # CL-10: checks aditivos de gauge somente quando solicitados ou aplicados.
-        if check_gauge_resolution or bool(params.get('gauge_filter_applied', False)):
-            tests.extend(
-                (item['passed'], item['message'])
-                for item in self._check_gauge_resolution(sig_data)
-            )
+        if check_gauge_resolution or bool(params.get("gauge_filter_applied", False)):
+            tests.extend((item["passed"], item["message"]) for item in self._check_gauge_resolution(sig_data))
 
         if lfdas_result is not None:
             tests.append(self._check_lfdas_output(lfdas_result, "LF-DAS"))
 
         if advanced_checks and das is not None and np.any(das != 0):
-            tests.append(self._check_frequency_content(
-                das, sample_rate_hz=sample_rate_hz, name="DAS (PSD)"))
-            tests.append(self._check_transient_presence(
-                das, sample_rate_hz=sample_rate_hz, name="DAS (CWT)"))
-            tests.append(self._check_event_onset(
-                das, sample_rate_hz=sample_rate_hz, name="DAS (STA/LTA)"))
-            tests.append(self._check_channel_coherence(
-                das, sample_rate_hz=sample_rate_hz, name="DAS (coherence)"))
+            tests.append(self._check_frequency_content(das, sample_rate_hz=sample_rate_hz, name="DAS (PSD)"))
+            tests.append(self._check_transient_presence(das, sample_rate_hz=sample_rate_hz, name="DAS (CWT)"))
+            tests.append(self._check_event_onset(das, sample_rate_hz=sample_rate_hz, name="DAS (STA/LTA)"))
+            tests.append(self._check_channel_coherence(das, sample_rate_hz=sample_rate_hz, name="DAS (coherence)"))
 
         if advanced_checks and dts is not None and np.any(dts != 0):
             tests.append(self._check_thermal_gradient_cpp(dts, name="DTS (gradiente C++)"))
@@ -1304,19 +1363,18 @@ class SignatureValidator:
             tests.append(self._check_geothermal_baseline_cpp(dts, name="DTS (baseline C++)"))
 
         for passed, msg in tests:
-            results['tests'].append({'passed': passed, 'message': msg})
+            results["tests"].append({"passed": passed, "message": msg})
             if passed:
-                results['passed'] += 1
+                results["passed"] += 1
             else:
-                results['failed'] += 1
+                results["failed"] += 1
 
-        results['total'] = len(tests)
-        results['success_rate'] = results['passed'] / results['total'] * 100
+        results["total"] = len(tests)
+        results["success_rate"] = results["passed"] / results["total"] * 100
 
         return results
 
-    def medir_falsos_positivos(self, predicoes: List[Dict], sig_data: Dict,
-                               tolerancia_m: float = 5.0) -> Dict:
+    def medir_falsos_positivos(self, predicoes: List[Dict], sig_data: Dict, tolerancia_m: float = 5.0) -> Dict:
         """Mede falsos positivos das predições contra o ground truth da assinatura.
 
         Compara a profundidade de cada predição com as profundidades de
@@ -1392,14 +1450,8 @@ class SignatureValidator:
                 )
 
         n = len(profundidades)
-        n_verdadeiras = sum(
-            any(abs(d - gt) <= tolerancia_m for gt in grounds_truth)
-            for d in profundidades
-        )
-        gts_cobertos = sum(
-            any(abs(d - gt) <= tolerancia_m for d in profundidades)
-            for gt in grounds_truth
-        )
+        n_verdadeiras = sum(any(abs(d - gt) <= tolerancia_m for gt in grounds_truth) for d in profundidades)
+        gts_cobertos = sum(any(abs(d - gt) <= tolerancia_m for d in profundidades) for gt in grounds_truth)
         n_falsos = n - n_verdadeiras
         return {
             "n_predicoes": n,
@@ -1411,12 +1463,16 @@ class SignatureValidator:
             "grounds_truth_m": grounds_truth,
         }
 
-    def comparar_guarda_fisica(self, predicoes: List[Dict], sig_data: Dict,
-                               guarda: Optional["object"] = None,
-                               dados: Optional[np.ndarray] = None,
-                               dt_s: Optional[float] = None,
-                               dz_m: Optional[float] = None,
-                               tolerancia_m: float = 5.0) -> Dict:
+    def comparar_guarda_fisica(
+        self,
+        predicoes: List[Dict],
+        sig_data: Dict,
+        guarda: Optional["object"] = None,
+        dados: Optional[np.ndarray] = None,
+        dt_s: Optional[float] = None,
+        dz_m: Optional[float] = None,
+        tolerancia_m: float = 5.0,
+    ) -> Dict:
         """Compara as métricas de falsos positivos ANTES e DEPOIS da guarda física.
 
         Sem `guarda`, mede apenas o cenário original (chave `"depois"` =
@@ -1474,13 +1530,10 @@ class SignatureValidator:
             }
         if dados is None:
             raise ValueError(
-                "comparar_guarda_fisica com guarda exige dados (patch 2D onde "
-                "as predições foram detectadas)"
+                "comparar_guarda_fisica com guarda exige dados (patch 2D onde " "as predições foram detectadas)"
             )
         if dt_s is None or dz_m is None:
-            raise ValueError(
-                "comparar_guarda_fisica com guarda exige dt_s [ s] e dz_m [m] do patch"
-            )
+            raise ValueError("comparar_guarda_fisica com guarda exige dt_s [ s] e dz_m [m] do patch")
         filtro = guarda.filtrar(list(predicoes), dados, float(dt_s), float(dz_m))
         depois = self.medir_falsos_positivos(filtro["aceitas"], sig_data, tolerancia_m)
         fp_antes = antes["n_falsos_positivos"]
@@ -1495,9 +1548,9 @@ class SignatureValidator:
             "reducao_falsos_positivos_pct": reducao,
         }
 
-    def run_full_validation(self, signatures: Dict, lfdas_processor=None,
-                            advanced_checks: bool = False,
-                            sample_rate_hz: float = 1000.0) -> List[Dict]:
+    def run_full_validation(
+        self, signatures: Dict, lfdas_processor=None, advanced_checks: bool = False, sample_rate_hz: float = 1000.0
+    ) -> List[Dict]:
         """Executa a validação de um conjunto de assinaturas e imprime o resumo geral.
 
         Para cada assinatura, opcionalmente extrai o sinal LF-DAS via
@@ -1539,42 +1592,40 @@ class SignatureValidator:
         """
         all_results = []
 
-        print("="*70)
+        print("=" * 70)
         print("🔬 TESTES DE VALIDAÇÃO — ALAKORO FIBERSENSE v1.2.1")
-        print("="*70)
+        print("=" * 70)
 
         for key, sig in signatures.items():
-            sig_type = sig['signature_type']
-            print(f"\n{'─'*70}")
+            sig_type = sig["signature_type"]
+            print(f"\n{'─' * 70}")
             print(f"📝 {sig_type.pt}")
             print(f"   {sig_type.en}")
-            print(f"{'─'*70}")
+            print(f"{'─' * 70}")
 
             lfdas_result = None
-            if lfdas_processor is not None and sig['das'] is not None and np.any(sig['das'] != 0):
+            if lfdas_processor is not None and sig["das"] is not None and np.any(sig["das"] != 0):
                 try:
-                    lfdas_result = lfdas_processor.process(sig['das'], trace_interval_s=self.acq.trace_interval_s)
+                    lfdas_result = lfdas_processor.process(sig["das"], trace_interval_s=self.acq.trace_interval_s)
                 except Exception as e:
                     print(f"   ⚠️ LF-DAS falhou: {e}")
 
             result = self.validate_signature(
-                sig, lfdas_result,
-                advanced_checks=advanced_checks,
-                sample_rate_hz=sample_rate_hz
+                sig, lfdas_result, advanced_checks=advanced_checks, sample_rate_hz=sample_rate_hz
             )
             all_results.append(result)
 
-            for test in result['tests']:
-                status = "✅" if test['passed'] else "❌"
+            for test in result["tests"]:
+                status = "✅" if test["passed"] else "❌"
                 print(f"   {status} {test['message']}")
 
             print(f"\n   📊 Resultado: {result['passed']}/{result['total']} passaram ({result['success_rate']:.0f}%)")
 
-        print(f"\n{'='*70}")
+        print(f"\n{'=' * 70}")
         print("📋 RESUMO GERAL")
-        print(f"{'='*70}")
-        total_tests = sum(r['total'] for r in all_results)
-        total_passed = sum(r['passed'] for r in all_results)
+        print(f"{'=' * 70}")
+        total_tests = sum(r["total"] for r in all_results)
+        total_passed = sum(r["passed"] for r in all_results)
         success_rate = total_passed / total_tests * 100
         print(f"   Total de testes: {total_tests}")
         print(f"   Passaram: {total_passed}")
@@ -1582,8 +1633,8 @@ class SignatureValidator:
         print(f"   Taxa de sucesso: {success_rate:.1f}%")
 
         if success_rate >= 90:
-            print(f"\n   🎉 VALIDAÇÃO APROVADA! Taxa >= 90%")
+            print("\n   🎉 VALIDAÇÃO APROVADA! Taxa >= 90%")
         else:
-            print(f"\n   ⚠️  Taxa abaixo de 90%.")
+            print("\n   ⚠️  Taxa abaixo de 90%.")
 
         return all_results, success_rate

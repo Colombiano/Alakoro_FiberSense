@@ -51,7 +51,8 @@ def ciclo_diario(acq):
 def _dss_base_com_inchamento(rng, dts, z):
     base = 20e-6 * (dts - np.median(dts)) * 1e6 + rng.normal(0.0, 3.0, dts.shape)
     inchamento = (
-        180.0 * np.exp(-0.5 * ((z - 25.0) / 0.6) ** 2)[None, :]
+        180.0
+        * np.exp(-0.5 * ((z - 25.0) / 0.6) ** 2)[None, :]
         * np.sin(OMEGA_DIURNO_RAD_S * np.arange(dts.shape[0]) * 60.0)[:, None]
     )
     return base + inchamento
@@ -170,11 +171,13 @@ class TestDanoModalMadeira:
         td = np.arange(n_d) / fs
         das = np.random.default_rng(seed).normal(0.0, 0.2, (n_d, n_z))
         if f1 is not None:
-            osc = np.concatenate([
-                np.sin(2.0 * np.pi * f1 * td[:n_d // 3]),
-                np.sin(2.0 * np.pi * f1 * td[n_d // 3:2 * n_d // 3]),
-                np.sin(2.0 * np.pi * (f1 * deriva) * td[2 * n_d // 3:]),
-            ])
+            osc = np.concatenate(
+                [
+                    np.sin(2.0 * np.pi * f1 * td[: n_d // 3]),
+                    np.sin(2.0 * np.pi * f1 * td[n_d // 3 : 2 * n_d // 3]),  # noqa: E203
+                    np.sin(2.0 * np.pi * (f1 * deriva) * td[2 * n_d // 3 :]),  # noqa: E203
+                ]
+            )
             das[:, 90:111] += osc[:, None] * 3.0
         return das
 
@@ -189,8 +192,9 @@ class TestDanoModalMadeira:
         motor = MotorInferenciaMSE(geometria=geom_mista, acq=acq)
         motor.FAIXA_MODAL_HZ = (0.2, 35.0)
         motor.JANELA_MODAL_M = (20.0, 30.0)
-        danos = [e for e in motor.inferir(das=self._das_modal(f1=0.4), fs_das_hz=1000.0)
-                 if isinstance(e, DanoModalEvento)]
+        danos = [
+            e for e in motor.inferir(das=self._das_modal(f1=0.4), fs_das_hz=1000.0) if isinstance(e, DanoModalEvento)
+        ]
         assert len(danos) == 1
         assert danos[0].variacao_relativa_pct == pytest.approx(-3.0, abs=0.3)
         assert 0.35 < danos[0].frequencia_hz < 0.42

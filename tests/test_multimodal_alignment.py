@@ -31,9 +31,7 @@ class TestAlignLfdasDts:
         dts = rng.normal(size=(30, 12))
         time = np.arange(30) * 2.0
         depth = np.arange(12) * 1.0
-        aligned = align_lfdas_dts(
-            _dict(das, time, depth), _dict(dts, time, depth)
-        )
+        aligned = align_lfdas_dts(_dict(das, time, depth), _dict(dts, time, depth))
         assert isinstance(aligned, AlignedData)
         assert aligned.shape == (30, 12)
         assert np.array_equal(aligned.time, time)
@@ -76,10 +74,8 @@ class TestAlignLfdasDts:
         meta_das = {"method": "LF-DAS Butterworth", "cutoff_hz": 1.0}
         meta_dts = {"method": "DTS calibrated", "probe": "Raman"}
         aligned = align_lfdas_dts(
-            _dict(np.ones((8, 6)), np.arange(8) * 2.0, np.arange(6),
-                  units="degC", metadata=meta_das),
-            _dict(np.ones((8, 6)) * 3, np.arange(8) * 2.0, np.arange(6),
-                  units="degC", metadata=meta_dts),
+            _dict(np.ones((8, 6)), np.arange(8) * 2.0, np.arange(6), units="degC", metadata=meta_das),
+            _dict(np.ones((8, 6)) * 3, np.arange(8) * 2.0, np.arange(6), units="degC", metadata=meta_dts),
         )
         assert aligned.units == {"lfdas": "degC", "dts": "degC"}
         assert aligned.attrs["lfdas"]["cutoff_hz"] == 1.0
@@ -98,8 +94,7 @@ class TestAlignLfdasDts:
         with pytest.raises(ValueError, match="no overlap"):
             align_lfdas_dts(
                 _dict(np.ones((10, 6)), np.arange(10) * 1.0, np.arange(6) * 1.0),
-                _dict(np.ones((10, 6)), np.arange(10) * 1.0 + 1000.0,
-                      np.arange(6) * 1.0),
+                _dict(np.ones((10, 6)), np.arange(10) * 1.0 + 1000.0, np.arange(6) * 1.0),
             )
 
     def test_unsupported_method_raises(self):
@@ -146,5 +141,4 @@ class TestRegridToCommon:
 
     def test_unsupported_method_raises(self):
         with pytest.raises(ValueError, match="method"):
-            regrid_to_common({"a": (np.ones(3), np.ones(3))}, np.ones(3),
-                             method="cubic")
+            regrid_to_common({"a": (np.ones(3), np.ones(3))}, np.ones(3), method="cubic")

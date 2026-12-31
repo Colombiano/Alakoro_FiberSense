@@ -66,8 +66,7 @@ def _detect_namespace(root: ET.Element) -> tuple[str, Dict[str, str]]:
     # Fallback: tenta cada namespace conhecido
     for candidate in _KNOWN_PRODML_NAMESPACES:
         nsmap["prodml"] = candidate
-        if root.find(".//prodml:values", nsmap) is not None or \
-           root.find(".//prodml:DASAcquisition", nsmap) is not None:
+        if root.find(".//prodml:values", nsmap) is not None or root.find(".//prodml:DASAcquisition", nsmap) is not None:
             return candidate, nsmap
 
     # Se nada der certo, assume o primeiro conhecido e permite leitura sem namespace
@@ -80,8 +79,7 @@ def _qname(ns: str, local: str) -> str:
     return f"{{{ns}}}{local}"
 
 
-def _find_text(root: ET.Element, paths: list[str], ns: Dict[str, str],
-                 default: Any = None, convert=float) -> Any:
+def _find_text(root: ET.Element, paths: list[str], ns: Dict[str, str], default: Any = None, convert=float) -> Any:
     """Procura texto em varios caminhos XPath e retorna convertido."""
     for path in paths:
         elem = root.find(path, ns)
@@ -95,8 +93,7 @@ def _find_text(root: ET.Element, paths: list[str], ns: Dict[str, str],
     return default
 
 
-def _find_attr(root: ET.Element, path: str, attr: str, ns: Dict[str, str],
-               default: str = "") -> str:
+def _find_attr(root: ET.Element, path: str, attr: str, ns: Dict[str, str], default: str = "") -> str:
     """Procura atributo em elemento."""
     elem = root.find(path, ns)
     if elem is not None:
@@ -127,7 +124,7 @@ def read(path: str | Path) -> AlakoroPatch:
     # Raiz pode ser DASAcquisition diretamente ou estar dentro de outro elemento
     acquisition = root
     if not acquisition.tag.endswith("DASAcquisition"):
-        acquisition = root.find(f".//prodml:DASAcquisition", ns)
+        acquisition = root.find(".//prodml:DASAcquisition", ns)
         if acquisition is None:
             # Tenta sem namespace
             acquisition = root.find(".//DASAcquisition")
@@ -145,15 +142,31 @@ def read(path: str | Path) -> AlakoroPatch:
     if not flat:
         raise ValueError("ProdML <values> element is empty")
 
-    n_t = int(_find_text(acquisition, [
-        ".//prodml:timeCount",
-        ".//prodml:DASMetadata/prodml:timeCount",
-    ], ns, default=len(flat), convert=int))
+    n_t = int(
+        _find_text(
+            acquisition,
+            [
+                ".//prodml:timeCount",
+                ".//prodml:DASMetadata/prodml:timeCount",
+            ],
+            ns,
+            default=len(flat),
+            convert=int,
+        )
+    )
 
-    n_c = int(_find_text(acquisition, [
-        ".//prodml:channelCount",
-        ".//prodml:DASMetadata/prodml:channelCount",
-    ], ns, default=1, convert=int))
+    n_c = int(
+        _find_text(
+            acquisition,
+            [
+                ".//prodml:channelCount",
+                ".//prodml:DASMetadata/prodml:channelCount",
+            ],
+            ns,
+            default=1,
+            convert=int,
+        )
+    )
 
     if n_t * n_c != len(flat):
         # Tenta ajustar se os metadados estiverem inconsistentes
@@ -161,47 +174,68 @@ def read(path: str | Path) -> AlakoroPatch:
         if n_t * n_c != len(flat):
             n_c = len(flat) // max(n_t, 1)
         if n_t * n_c != len(flat):
-            raise ValueError(
-                f"ProdML shape mismatch: timeCount*channelCount={n_t * n_c}, "
-                f"values={len(flat)}"
-            )
+            raise ValueError(f"ProdML shape mismatch: timeCount*channelCount={n_t * n_c}, " f"values={len(flat)}")
 
     data = np.array(flat, dtype=np.float64).reshape((n_t, n_c))
 
     # Metadados
-    dt_s = _find_text(acquisition, [
-        ".//prodml:samplingInterval",
-        ".//prodml:DASMetadata/prodml:samplingInterval",
-        ".//prodml:temporalSamplingInterval",
-    ], ns, default=1.0, convert=float)
+    dt_s = _find_text(
+        acquisition,
+        [
+            ".//prodml:samplingInterval",
+            ".//prodml:DASMetadata/prodml:samplingInterval",
+            ".//prodml:temporalSamplingInterval",
+        ],
+        ns,
+        default=1.0,
+        convert=float,
+    )
 
-    dx_m = _find_text(acquisition, [
-        ".//prodml:spatialSamplingInterval",
-        ".//prodml:DASMetadata/prodml:spatialSamplingInterval",
-        ".//prodml:channelSpacing",
-    ], ns, default=1.0, convert=float)
+    dx_m = _find_text(
+        acquisition,
+        [
+            ".//prodml:spatialSamplingInterval",
+            ".//prodml:DASMetadata/prodml:spatialSamplingInterval",
+            ".//prodml:channelSpacing",
+        ],
+        ns,
+        default=1.0,
+        convert=float,
+    )
 
-    gauge_length_m = _find_text(acquisition, [
-        ".//prodml:gaugeLength",
-        ".//prodml:DASMetadata/prodml:gaugeLength",
-    ], ns, default=0.0, convert=float)
+    gauge_length_m = _find_text(
+        acquisition,
+        [
+            ".//prodml:gaugeLength",
+            ".//prodml:DASMetadata/prodml:gaugeLength",
+        ],
+        ns,
+        default=0.0,
+        convert=float,
+    )
 
-    units = _find_text(acquisition, [
-        ".//prodml:dataUnits",
-        ".//prodml:DASMetadata/prodml:dataUnits",
-        ".//prodml:unitOfMeasure",
-    ], ns, default="", convert=str)
+    units = _find_text(
+        acquisition,
+        [
+            ".//prodml:dataUnits",
+            ".//prodml:DASMetadata/prodml:dataUnits",
+            ".//prodml:unitOfMeasure",
+        ],
+        ns,
+        default="",
+        convert=str,
+    )
 
-    modality = _find_text(acquisition, [
-        ".//prodml:modality",
-        ".//prodml:DASMetadata/prodml:modality",
-    ], ns, default="das", convert=str).lower()
-
-    start_time_str = _find_text(acquisition, [
-        ".//prodml:startTime",
-        ".//prodml:DASMetadata/prodml:startTime",
-        ".//prodml:acquisitionStartTime",
-    ], ns, default="", convert=str)
+    modality = _find_text(
+        acquisition,
+        [
+            ".//prodml:modality",
+            ".//prodml:DASMetadata/prodml:modality",
+        ],
+        ns,
+        default="das",
+        convert=str,
+    ).lower()
 
     well_id = ""
     well_elem = acquisition.find(".//prodml:well", ns)
@@ -228,24 +262,48 @@ def read(path: str | Path) -> AlakoroPatch:
         )
 
     # Metadados de deploy (IN:J-04)
-    deployment_type = _find_text(acquisition, [
-        ".//prodml:deploymentType",
-        ".//prodml:DASMetadata/prodml:deploymentType",
-    ], ns, default="", convert=str)
-    max_tension_kn = _find_text(acquisition, [
-        ".//prodml:maxTension",
-        ".//prodml:DASMetadata/prodml:maxTension",
-    ], ns, default=0.0, convert=float)
-    min_bend_radius_m = _find_text(acquisition, [
-        ".//prodml:minBendRadius",
-        ".//prodml:DASMetadata/prodml:minBendRadius",
-    ], ns, default=0.0, convert=float)
+    deployment_type = _find_text(
+        acquisition,
+        [
+            ".//prodml:deploymentType",
+            ".//prodml:DASMetadata/prodml:deploymentType",
+        ],
+        ns,
+        default="",
+        convert=str,
+    )
+    max_tension_kn = _find_text(
+        acquisition,
+        [
+            ".//prodml:maxTension",
+            ".//prodml:DASMetadata/prodml:maxTension",
+        ],
+        ns,
+        default=0.0,
+        convert=float,
+    )
+    min_bend_radius_m = _find_text(
+        acquisition,
+        [
+            ".//prodml:minBendRadius",
+            ".//prodml:DASMetadata/prodml:minBendRadius",
+        ],
+        ns,
+        default=0.0,
+        convert=float,
+    )
 
     fiber_limits: Optional[dict] = None
-    fl_text = _find_text(acquisition, [
-        ".//prodml:fiberLimits",
-        ".//prodml:DASMetadata/prodml:fiberLimits",
-    ], ns, default="", convert=str)
+    fl_text = _find_text(
+        acquisition,
+        [
+            ".//prodml:fiberLimits",
+            ".//prodml:DASMetadata/prodml:fiberLimits",
+        ],
+        ns,
+        default="",
+        convert=str,
+    )
     if fl_text:
         import json
 
@@ -256,18 +314,36 @@ def read(path: str | Path) -> AlakoroPatch:
             fiber_limits = None
 
     # CL-07-IN — flags de processamento Onda 2 (propagados nos attrs quando presentes)
-    acquisition_mode = _find_text(acquisition, [
-        ".//prodml:acquisitionMode",
-        ".//prodml:DASMetadata/prodml:acquisitionMode",
-    ], ns, default="", convert=str)
-    daf_correction_text = _find_text(acquisition, [
-        ".//prodml:dafCorrectionEnabled",
-        ".//prodml:DASMetadata/prodml:dafCorrectionEnabled",
-    ], ns, default="", convert=str)
-    end_mask_m = _find_text(acquisition, [
-        ".//prodml:endMaskM",
-        ".//prodml:DASMetadata/prodml:endMaskM",
-    ], ns, default=0.0, convert=float)
+    acquisition_mode = _find_text(
+        acquisition,
+        [
+            ".//prodml:acquisitionMode",
+            ".//prodml:DASMetadata/prodml:acquisitionMode",
+        ],
+        ns,
+        default="",
+        convert=str,
+    )
+    daf_correction_text = _find_text(
+        acquisition,
+        [
+            ".//prodml:dafCorrectionEnabled",
+            ".//prodml:DASMetadata/prodml:dafCorrectionEnabled",
+        ],
+        ns,
+        default="",
+        convert=str,
+    )
+    end_mask_m = _find_text(
+        acquisition,
+        [
+            ".//prodml:endMaskM",
+            ".//prodml:DASMetadata/prodml:endMaskM",
+        ],
+        ns,
+        default=0.0,
+        convert=float,
+    )
 
     extra_attrs: Dict[str, Any] = {}
     if gauge_length_m > 0:
@@ -284,7 +360,9 @@ def read(path: str | Path) -> AlakoroPatch:
         extra_attrs["acquisition_mode"] = acquisition_mode.lower()
     if daf_correction_text:
         extra_attrs["daf_correction_enabled"] = daf_correction_text.strip().lower() in (
-            "1", "true", "yes",
+            "1",
+            "true",
+            "yes",
         )
     if end_mask_m > 0:
         extra_attrs["end_mask_m"] = float(end_mask_m)
@@ -367,7 +445,6 @@ def write(
 
     # Namespace padrao ProdML v2.2
     prodml_ns = _KNOWN_PRODML_NAMESPACES[0]
-    eml_ns = _EML_NS
     xsi_ns = _XSI_NS
 
     root = ET.Element(_qname(prodml_ns, "DASAcquisition"))
@@ -440,9 +517,7 @@ def write(
     if "fiber_limits" in deployment_meta:
         import json
 
-        ET.SubElement(metadata, _qname(prodml_ns, "fiberLimits")).text = json.dumps(
-            deployment_meta["fiber_limits"]
-        )
+        ET.SubElement(metadata, _qname(prodml_ns, "fiberLimits")).text = json.dumps(deployment_meta["fiber_limits"])
 
     # Flags de processamento Onda 2 (CL-07-IN, opcionais)
     if acquisition_mode:

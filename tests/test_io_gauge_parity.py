@@ -142,9 +142,7 @@ def test_avro_extras_explicitos_tem_precedencia_sobre_passos():
 def test_avro_metadata_explicito_sobrescreve_derivacao():
     patch = _make_patch(gauge_length_m=10.0)
 
-    payload = patch.to_avro_bytes(
-        metadata={"sampling_rate_hz": 1000.0, "spatial_resolution_m": 1.0}
-    )
+    payload = patch.to_avro_bytes(metadata={"sampling_rate_hz": 1000.0, "spatial_resolution_m": 1.0})
     restored = AlakoroPatch.from_avro_bytes(payload)
 
     assert restored.attrs.gauge_length_m == pytest.approx(10.0)

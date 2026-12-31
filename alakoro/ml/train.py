@@ -7,13 +7,13 @@ Trainer com early stopping, LR scheduling, checkpointing e logging.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Optional, Tuple
 
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader
 
 
 class Trainer:
@@ -21,12 +21,14 @@ class Trainer:
     Treinador genérico para modelos PyTorch do Alakoro.
     """
 
-    def __init__(self,
-                 model: nn.Module,
-                 optimizer: Optional[torch.optim.Optimizer] = None,
-                 loss_fn: Optional[nn.Module] = None,
-                 device: Optional[torch.device] = None,
-                 log_interval: int = 10):
+    def __init__(
+        self,
+        model: nn.Module,
+        optimizer: Optional[torch.optim.Optimizer] = None,
+        loss_fn: Optional[nn.Module] = None,
+        device: Optional[torch.device] = None,
+        log_interval: int = 10,
+    ):
         self.model = model
         self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model.to(self.device)
@@ -37,13 +39,15 @@ class Trainer:
 
         self.history: Dict[str, list] = {"train_loss": [], "val_loss": [], "val_metric": []}
 
-    def fit(self,
-            train_loader: DataLoader,
-            val_loader: Optional[DataLoader] = None,
-            epochs: int = 10,
-            early_stopping_patience: int = 5,
-            checkpoint_dir: Optional[str] = None,
-            metric_fn: Optional[Callable] = None) -> Dict[str, list]:
+    def fit(
+        self,
+        train_loader: DataLoader,
+        val_loader: Optional[DataLoader] = None,
+        epochs: int = 10,
+        early_stopping_patience: int = 5,
+        checkpoint_dir: Optional[str] = None,
+        metric_fn: Optional[Callable] = None,
+    ) -> Dict[str, list]:
         """
         Treina o modelo.
 
@@ -130,11 +134,14 @@ class Trainer:
     def save_checkpoint(self, path: Path):
         """Salva modelo, optimizer e histórico."""
         path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save({
-            "model_state_dict": self.model.state_dict(),
-            "optimizer_state_dict": self.optimizer.state_dict(),
-            "history": self.history,
-        }, str(path))
+        torch.save(
+            {
+                "model_state_dict": self.model.state_dict(),
+                "optimizer_state_dict": self.optimizer.state_dict(),
+                "history": self.history,
+            },
+            str(path),
+        )
 
     def load_checkpoint(self, path: Path):
         """Carrega modelo, optimizer e histórico."""

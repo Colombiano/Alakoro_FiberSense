@@ -17,12 +17,12 @@ try:
         decouple_strain_temperature_d,
         mask_trailing_meters_d,
     )
+
     _CPP_DISPONIVEL = True
 except ImportError:  # pragma: no cover - extensão opcional
     _CPP_DISPONIVEL = False
 
-pytestmark = pytest.mark.skipif(not _CPP_DISPONIVEL,
-                                reason="extensão C++ alakoro_core indisponível")
+pytestmark = pytest.mark.skipif(not _CPP_DISPONIVEL, reason="extensão C++ alakoro_core indisponível")
 
 
 class TestMetadadosOnda2:
@@ -74,8 +74,7 @@ class TestDecoupling:
     def test_recupera_sinal_e_coeficiente(self):
         strain, T, sinal = self._campo_acoplado()
         out = decouple_strain_temperature_d(strain, T, 24, 12, True)
-        assert set(out) == {"decoupled", "coefficient_map",
-                            "global_coefficient", "constrained"}
+        assert set(out) == {"decoupled", "coefficient_map", "global_coefficient", "constrained"}
         res = np.asarray(out["decoupled"])
         assert res.shape == strain.shape
         assert out["global_coefficient"] == pytest.approx(-2800.0, rel=0.05)
@@ -107,8 +106,7 @@ class TestDecoupling:
         strain, T, _ = self._campo_acoplado()
         a = decouple_strain_temperature_d(strain, T, 24, 12, True)
         b = decouple_strain_temperature_d(strain, T, 24, 12, True)
-        np.testing.assert_array_equal(np.asarray(a["decoupled"]),
-                                      np.asarray(b["decoupled"]))
+        np.testing.assert_array_equal(np.asarray(a["decoupled"]), np.asarray(b["decoupled"]))
 
     def test_janela_menor_8_rejeitada(self):
         strain, T, _ = self._campo_acoplado()
@@ -167,8 +165,8 @@ class TestVelocidadeEDiscriminacao:
         rng = np.random.default_rng(seed)
         t = np.arange(cls.N_T) / cls.FS
         z = np.arange(cls.N_Z, dtype=float)
-        atrasos = z / velocidade_m_s                       # (n_z,)
-        dt = t[:, None] - atrasos[None, :]                 # (n_t, n_z)
+        atrasos = z / velocidade_m_s  # (n_z,)
+        dt = t[:, None] - atrasos[None, :]  # (n_t, n_z)
         forma = np.exp(-0.5 * (dt / 0.02) ** 2) * np.sin(2.0 * np.pi * 80.0 * dt)
         return forma + rng.normal(0.0, 0.02, (cls.N_T, cls.N_Z))
 
@@ -193,10 +191,8 @@ class TestVelocidadeEDiscriminacao:
         descendo = self._das_evento_movel(+50.0, seed=3)
         subindo = self._das_evento_movel(-50.0, seed=3)
 
-        r_desc = self._por_tipo(engine.infer(dts, descendo, self._meta()),
-                                "slope_velocity")
-        r_sub = self._por_tipo(engine.infer(dts, subindo, self._meta()),
-                               "slope_velocity")
+        r_desc = self._por_tipo(engine.infer(dts, descendo, self._meta()), "slope_velocity")
+        r_sub = self._por_tipo(engine.infer(dts, subindo, self._meta()), "slope_velocity")
         assert r_desc, "evento descendente deve ser emitido"
         assert not r_sub, "evento ascendente (v < 0) deve ser rejeitado"
         v_desc = r_desc[0].apparent_velocity_ms
@@ -217,7 +213,6 @@ class TestVelocidadeEDiscriminacao:
         engine = CanonicalInferenceEngine()
         n_t, n_z = self.N_T, self.N_Z
         t = np.arange(n_t) / self.FS
-        z = np.arange(n_z, dtype=float)
 
         # Caso térmico: anomalia quente localizada, DAS SEM energia (zeros —
         # tem que zerar a condição (ii) e a velocidade, senão o ruído
@@ -225,8 +220,7 @@ class TestVelocidadeEDiscriminacao:
         dts_term = np.full((n_t, n_z), 60.0)
         dts_term[:, 80:120] += 8.0
         das_fraco = np.zeros((n_t, n_z))
-        res_t = self._por_tipo(engine.infer(dts_term, das_fraco, self._meta()),
-                               "flow_discrimination")
+        res_t = self._por_tipo(engine.infer(dts_term, das_fraco, self._meta()), "flow_discrimination")
         assert res_t, "esperado flow_discrimination no caso térmico"
         assert res_t[0].discrimination == "thermal"
 
@@ -235,7 +229,6 @@ class TestVelocidadeEDiscriminacao:
         das_hid = self._das_evento_movel(+50.0, seed=5)
         tom = 0.5 * np.sin(2.0 * np.pi * 30.0 * t)
         das_hid[:, 60:140] += tom[:, None]
-        res_h = self._por_tipo(engine.infer(dts_term, das_hid, self._meta()),
-                               "flow_discrimination")
+        res_h = self._por_tipo(engine.infer(dts_term, das_hid, self._meta()), "flow_discrimination")
         assert res_h, "esperado flow_discrimination no caso hidráulico"
         assert res_h[0].discrimination == "hydraulic"

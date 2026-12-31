@@ -173,16 +173,13 @@ class DataLoaderDialog(QDialog):
             QMessageBox.critical(
                 self,
                 "Erro / Error",
-                f"Não foi possível carregar:\n{self.file_edit.text()}\n\n"
-                "Could not load the selected file.",
+                f"Não foi possível carregar:\n{self.file_edit.text()}\n\n" "Could not load the selected file.",
             )
             self.status_label.setText("Falha no carregamento / Load failed")
             return
 
         self._patch = patch
-        self.status_label.setText(
-            f"✅ Carregado: {patch.shape} / Loaded: {patch.shape}"
-        )
+        self.status_label.setText(f"✅ Carregado: {patch.shape} / Loaded: {patch.shape}")
         self.accept()
 
     def _on_load_error(self, message: str):

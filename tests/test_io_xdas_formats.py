@@ -113,10 +113,7 @@ class TestXdasFormats:
 
 class TestHybridPipelineXdas:
     def test_pipeline_xdas_detrend(self, sample_alakoro_patch):
-        pipeline = (
-            HybridPipeline(sample_alakoro_patch)
-            .xdas("detrend", dim="time", type="linear")
-        )
+        pipeline = HybridPipeline(sample_alakoro_patch).xdas("detrend", dim="time", type="linear")
         result = pipeline.to_patch()
         assert result.shape == sample_alakoro_patch.shape
         assert "xdas.detrend" in pipeline.history

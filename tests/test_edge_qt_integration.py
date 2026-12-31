@@ -67,9 +67,7 @@ def patch_sintetico() -> AlakoroPatch:
     t = np.arange(N_T) * DT_S
     pulso = np.exp(-0.5 * ((t - 0.12) / 0.004) ** 2) * np.sin(2.0 * np.pi * 40.0 * t)
     dados += 5.0 * pulso[:, None]
-    return AlakoroPatch.from_array(
-        dados, modality="das", dt_s=DT_S, dx_m=DX_M, well_id="POCO-CL14"
-    )
+    return AlakoroPatch.from_array(dados, modality="das", dt_s=DT_S, dx_m=DX_M, well_id="POCO-CL14")
 
 
 @pytest.fixture(autouse=True)
@@ -278,11 +276,13 @@ def test_main_window_preserva_comportamento_de_outros_dicts(qtbot, patch_sinteti
     assert janela._patch is patch_sintetico
 
     dados_dts = np.full((N_T, N_C), 25.0)
-    janela._on_worker_finished({
-        "temperature_corrected": dados_dts,
-        "thermal_gradient": np.zeros((2, N_C)),
-        "anomalies": np.zeros((N_T, N_C), dtype=bool),
-    })
+    janela._on_worker_finished(
+        {
+            "temperature_corrected": dados_dts,
+            "thermal_gradient": np.zeros((2, N_C)),
+            "anomalies": np.zeros((N_T, N_C), dtype=bool),
+        }
+    )
     assert janela._display_data is dados_dts
     assert janela._patch is patch_sintetico
     assert janela._last_reduction == {"marcador": "anterior"}

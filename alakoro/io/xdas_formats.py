@@ -16,7 +16,6 @@ import xdas
 from .alakoro_spool import AlakoroPatch, AlakoroSpool
 from .xdas_adapter import (
     alakoro_to_xdas,
-    datacollection_to_spool,
     spool_to_datacollection,
     xdas_to_alakoro,
 )
@@ -124,8 +123,7 @@ def write_xdas(
         xdas_obj.to_netcdf(str(path), **kwargs)
     else:
         raise NotImplementedError(
-            f"Xdas engine '{engine}' write is not yet supported by Alakoro. "
-            "Currently only 'netcdf' is supported."
+            f"Xdas engine '{engine}' write is not yet supported by Alakoro. " "Currently only 'netcdf' is supported."
         )
 
     return path

@@ -2,9 +2,6 @@
 Testes da Fase 4 — Machine Learning.
 """
 
-import tempfile
-from pathlib import Path
-
 import numpy as np
 import pytest
 import torch
@@ -134,12 +131,10 @@ def test_evaluate_classifier():
 # CL-02 — Alinhamento multimodal antes do stack (ML:D-02)
 # =============================================================================
 
-def _make_modality_patch(n_t=64, n_d=16, dt_s=2.0, dx_m=1.0, modality="das",
-                         units=None):
+
+def _make_modality_patch(n_t=64, n_d=16, dt_s=2.0, dx_m=1.0, modality="das", units=None):
     data = np.random.default_rng(1).normal(size=(n_t, n_d)).astype(np.float64)
-    patch = DASDAEAdapter.array_to_patch(
-        data, modality=modality, dt_s=dt_s, dx_m=dx_m, units=units
-    )
+    patch = DASDAEAdapter.array_to_patch(data, modality=modality, dt_s=dt_s, dx_m=dx_m, units=units)
     return AlakoroPatch(patch, modality=modality)
 
 
@@ -171,10 +166,8 @@ def test_predict_flow_regrids_divergent_patches():
     chega com as dimensões realinhadas.
     """
     model = FlowRegressor(input_shape=(32, 16), n_zones=4)
-    das_patch = _make_modality_patch(n_t=64, n_d=16, dt_s=2.0, modality="das",
-                                     units="1/s")
-    dts_patch = _make_modality_patch(n_t=32, n_d=16, dt_s=4.0, modality="dts",
-                                     units="degC")
+    das_patch = _make_modality_patch(n_t=64, n_d=16, dt_s=2.0, modality="das", units="1/s")
+    dts_patch = _make_modality_patch(n_t=32, n_d=16, dt_s=4.0, modality="dts", units="degC")
     result = predict_flow(model, das_patch, dts_patch)
     assert len(result["zones"]) == 4
 

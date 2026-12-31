@@ -43,10 +43,7 @@ from alakoro.simulation import (
     WellGeometry,
 )
 
-EXEMPLO_LUA = (
-    Path(__file__).resolve().parents[1] / "examples"
-    / "calibracao_fip_water_breakthrough.lua"
-)
+EXEMPLO_LUA = Path(__file__).resolve().parents[1] / "examples" / "calibracao_fip_water_breakthrough.lua"
 
 
 def _serie_pq(ruido_mpa=0.0, seed=7):
@@ -63,14 +60,14 @@ def _serie_pq(ruido_mpa=0.0, seed=7):
 def generator():
     """Fixture enxuta: dx exatamente 1.0 m para conferir a largura do cluster."""
     well = WellGeometry(depth_top=0, depth_bottom=3000, n_channels=3001)
-    acq = AcquisitionConfig(sampling_rate_hz=1000, trace_interval_s=2.0,
-                            duration_s=120)
+    acq = AcquisitionConfig(sampling_rate_hz=1000, trace_interval_s=2.0, duration_s=120)
     return SignatureGenerator(well, acq, seed=7)
 
 
 # =============================================================================
 # detect_fip C++ (binding livre alakoro_core.detect_fip_d)
 # =============================================================================
+
 
 class TestDetectFipCpp:
     def test_binding_disponivel(self):
@@ -79,8 +76,7 @@ class TestDetectFipCpp:
     def test_sem_ruido_joelho_exato_r2_um(self):
         p, q = _serie_pq()
         r = alakoro_core.detect_fip_d(p, q)
-        assert set(r) == {"fip_mpa", "vazao_joelho_m3_min", "sse_total",
-                          "r2_ajuste", "confianca"}
+        assert set(r) == {"fip_mpa", "vazao_joelho_m3_min", "sse_total", "r2_ajuste", "confianca"}
         assert r["fip_mpa"] == pytest.approx(24.8, abs=1e-9)
         assert r["vazao_joelho_m3_min"] == pytest.approx(4.0, abs=1e-9)
         assert r["sse_total"] < 1e-6
@@ -98,10 +94,10 @@ class TestDetectFipCpp:
     @pytest.mark.parametrize(
         "p, q, min_pontos",
         [
-            ([1.0, 2.0, 3.0], [1.0, 2.0], 5),                      # tamanhos
-            ([np.nan] * 20, list(range(20)), 5),                   # NaN
-            (list(range(10)), list(range(10)), 5),                 # n insuficiente
-            (list(range(20)), list(range(20)), 1),                 # min_pontos < 2
+            ([1.0, 2.0, 3.0], [1.0, 2.0], 5),  # tamanhos
+            ([np.nan] * 20, list(range(20)), 5),  # NaN
+            (list(range(10)), list(range(10)), 5),  # n insuficiente
+            (list(range(20)), list(range(20)), 1),  # min_pontos < 2
         ],
     )
     def test_validacoes_value_error(self, p, q, min_pontos):
@@ -117,6 +113,7 @@ class TestDetectFipCpp:
 # =============================================================================
 # DetectorFIP (processing) — delegação C++, fallback NumPy e calibração
 # =============================================================================
+
 
 class TestDetectorFIP:
     def test_defaults_calibraveis(self):
@@ -151,15 +148,12 @@ class TestDetectorFIP:
         from alakoro.processing.calibration import aplica_calibracao
 
         detector = DetectorFIP()
-        aplicados = aplica_calibracao(
-            detector, {"thresholds": {"min_pontos_segmento": 3,
-                                      "confianca_minima": 0.55}})
+        aplicados = aplica_calibracao(detector, {"thresholds": {"min_pontos_segmento": 3, "confianca_minima": 0.55}})
         assert detector.min_pontos_segmento == 3
         assert detector.confianca_minima == 0.55
         assert aplicados["min_pontos_segmento"] == 3
         # chave sem atributo correspondente é ignorada (nada espúrio)
-        aplicados = aplica_calibracao(
-            detector, {"thresholds": {"limiar_delta_t_xf": 0.2}})
+        aplicados = aplica_calibracao(detector, {"thresholds": {"limiar_delta_t_xf": 0.2}})
         assert "limiar_delta_t_xf" not in aplicados
         assert not hasattr(detector, "limiar_delta_t_xf")
 
@@ -175,11 +169,10 @@ class TestDetectorFIP:
     @pytest.mark.parametrize(
         "p, q, min_pontos",
         [
-            ([1.0, 2.0, 3.0], [1.0, 2.0], None),                   # tamanhos
-            ([1.0, np.inf, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0],
-             [1.0] * 11, None),                                    # Inf
-            (list(range(10)), list(range(10)), None),              # n insuficiente
-            (list(range(20)), list(range(20)), 1),                 # min_pontos < 2
+            ([1.0, 2.0, 3.0], [1.0, 2.0], None),  # tamanhos
+            ([1.0, np.inf, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0], [1.0] * 11, None),  # Inf
+            (list(range(10)), list(range(10)), None),  # n insuficiente
+            (list(range(20)), list(range(20)), 1),  # min_pontos < 2
         ],
     )
     def test_validacoes_value_error(self, p, q, min_pontos):
@@ -194,10 +187,10 @@ class TestDetectorFIP:
 # InferenceEngine — evento water_breakthrough
 # =============================================================================
 
+
 class TestEngineWaterBreakthrough:
     def test_detecta_cluster_via_gerador(self, generator):
-        sig = generator.generate_water_breakthrough(
-            depth_center_m=1500.0, cluster_width_m=40.0, delta_t_c=-8.0)
+        sig = generator.generate_water_breakthrough(depth_center_m=1500.0, cluster_width_m=40.0, delta_t_c=-8.0)
         events = InferenceEngine().infer_from_signature(sig)
         wb = [e for e in events if e.event_type == "water_breakthrough"]
         assert wb, f"water_breakthrough não detectado: {[e.event_type for e in events]}"
@@ -214,8 +207,7 @@ class TestEngineWaterBreakthrough:
 
     def test_sem_cluster_sem_evento(self, generator):
         dts = np.full((generator.n_t, generator.n_z), 65.0)
-        events = InferenceEngine().infer(dts, sampling_rate_hz=1000.0,
-                                         depth_step_m=1.0)
+        events = InferenceEngine().infer(dts, sampling_rate_hz=1000.0, depth_step_m=1.0)
         assert not [e for e in events if e.event_type == "water_breakthrough"]
 
     def test_mapa_de_classes(self):
@@ -229,47 +221,47 @@ class TestEngineWaterBreakthrough:
 # InferenceEngine — evento FIP (séries P × Q)
 # =============================================================================
 
+
 class TestEngineFIP:
     def test_detecta_fip_via_gerador(self, generator):
         sig = generator.generate_fip_pressurization()
         engine = InferenceEngine()
-        events = engine.infer(np.zeros((10, 100)),
-                              pressao_mpa=sig["pressao_mpa"],
-                              vazao_m3_min=sig["vazao_m3_min"],
-                              sampling_rate_hz=1000.0)
+        events = engine.infer(
+            np.zeros((10, 100)),
+            pressao_mpa=sig["pressao_mpa"],
+            vazao_m3_min=sig["vazao_m3_min"],
+            sampling_rate_hz=1000.0,
+        )
         fip = [e for e in events if e.event_type == "fip"]
         assert fip, "evento fip não emitido com séries P × Q sem ruído"
         evento = fip[0]
         assert isinstance(evento, FractureInitiationPressureEvent)
-        assert evento.fip_pressure_mpa == pytest.approx(
-            sig["fip_esperado_mpa"], abs=0.3)
-        assert evento.fip_flow_m3_min == pytest.approx(
-            sig["q_joelho_esperado"], abs=0.5)
+        assert evento.fip_pressure_mpa == pytest.approx(sig["fip_esperado_mpa"], abs=0.3)
+        assert evento.fip_flow_m3_min == pytest.approx(sig["q_joelho_esperado"], abs=0.5)
         assert evento.depth_md is None  # evento de poço inteiro (NaN → None)
 
     def test_sem_kwargs_sem_evento_fip(self, generator):
         sig = generator.generate_joule_thomson()
-        events = InferenceEngine().infer(sig["dts"], sig["das"],
-                                         sampling_rate_hz=1000.0)
+        events = InferenceEngine().infer(sig["dts"], sig["das"], sampling_rate_hz=1000.0)
         assert not [e for e in events if e.event_type == "fip"]
 
     def test_infer_events_repassa_kwargs(self, generator):
         sig = generator.generate_fip_pressurization()
-        events = infer_events(np.zeros((10, 100)),
-                              pressao_mpa=sig["pressao_mpa"],
-                              vazao_m3_min=sig["vazao_m3_min"],
-                              sampling_rate_hz=1000.0)
+        events = infer_events(
+            np.zeros((10, 100)),
+            pressao_mpa=sig["pressao_mpa"],
+            vazao_m3_min=sig["vazao_m3_min"],
+            sampling_rate_hz=1000.0,
+        )
         assert [e for e in events if e.event_type == "fip"]
 
     def test_kwargs_somente_um_fornecido(self, generator):
         sig = generator.generate_fip_pressurization()
         engine = InferenceEngine()
         with pytest.raises(ValueError, match="juntos"):
-            engine.infer(np.zeros((10, 100)), pressao_mpa=sig["pressao_mpa"],
-                         sampling_rate_hz=1000.0)
+            engine.infer(np.zeros((10, 100)), pressao_mpa=sig["pressao_mpa"], sampling_rate_hz=1000.0)
         with pytest.raises(ValueError, match="juntos"):
-            engine.infer(np.zeros((10, 100)), vazao_m3_min=sig["vazao_m3_min"],
-                         sampling_rate_hz=1000.0)
+            engine.infer(np.zeros((10, 100)), vazao_m3_min=sig["vazao_m3_min"], sampling_rate_hz=1000.0)
 
     @pytest.mark.parametrize(
         "pressao, vazao, match",
@@ -282,8 +274,7 @@ class TestEngineFIP:
     def test_validacoes_das_series(self, pressao, vazao, match):
         engine = InferenceEngine()
         with pytest.raises(ValueError, match=match):
-            engine.infer(np.zeros((10, 100)), pressao_mpa=pressao,
-                         vazao_m3_min=vazao, sampling_rate_hz=1000.0)
+            engine.infer(np.zeros((10, 100)), pressao_mpa=pressao, vazao_m3_min=vazao, sampling_rate_hz=1000.0)
 
     def test_backend_antigo_orienta_rebuild(self, generator):
         """Backend C++ sem os kwargs (TypeError) → RuntimeError PT com rebuild."""
@@ -296,10 +287,12 @@ class TestEngineFIP:
         engine = InferenceEngine()
         engine._engine = _EngineAntigo()
         with pytest.raises(RuntimeError, match="pip install -e . --no-deps"):
-            engine.infer(np.zeros((10, 100)),
-                         pressao_mpa=sig["pressao_mpa"],
-                         vazao_m3_min=sig["vazao_m3_min"],
-                         sampling_rate_hz=1000.0)
+            engine.infer(
+                np.zeros((10, 100)),
+                pressao_mpa=sig["pressao_mpa"],
+                vazao_m3_min=sig["vazao_m3_min"],
+                sampling_rate_hz=1000.0,
+            )
 
     def test_limiares_calibraveis_de_classe(self):
         engine = InferenceEngine()
@@ -307,8 +300,7 @@ class TestEngineFIP:
         assert engine.fip_confianca_minima == 0.3
         from alakoro.processing.calibration import aplica_calibracao
 
-        aplica_calibracao(engine, {"thresholds": {"limiar_delta_t_xf": 0.15,
-                                                  "fip_confianca_minima": 0.5}})
+        aplica_calibracao(engine, {"thresholds": {"limiar_delta_t_xf": 0.15, "fip_confianca_minima": 0.5}})
         assert engine.limiar_delta_t_xf == 0.15
         assert engine.fip_confianca_minima == 0.5
 
@@ -316,6 +308,7 @@ class TestEngineFIP:
 # =============================================================================
 # Ontologia — eventos Fase 9 com/sem campos opcionais e triplas RDF
 # =============================================================================
+
 
 @pytest.fixture
 def model():
@@ -325,8 +318,8 @@ def model():
 class TestOntologiaFase9:
     def test_fip_event_com_campos(self, model):
         evento = FractureInitiationPressureEvent(
-            fip_pressure_mpa=24.8, fip_flow_m3_min=4.0, r2_ajuste=0.999,
-            confidence=0.95, severity="High")
+            fip_pressure_mpa=24.8, fip_flow_m3_min=4.0, r2_ajuste=0.999, confidence=0.95, severity="High"
+        )
         assert evento.event_type == "fip"
         assert evento.depth_md is None
         model.add(evento)
@@ -350,9 +343,12 @@ class TestOntologiaFase9:
 
     def test_water_breakthrough_com_campos(self, model):
         evento = WaterBreakthroughEvent(
-            delta_t_over_xf=0.25, cluster_width_m=40.0,
+            delta_t_over_xf=0.25,
+            cluster_width_m=40.0,
             cluster_depth_range_m=(1480.0, 1520.0),
-            confidence=0.95, depth_md=1500.0)
+            confidence=0.95,
+            depth_md=1500.0,
+        )
         assert evento.event_type == "water_breakthrough"
         model.add(evento)
         ttl = model.to_turtle()
@@ -384,6 +380,7 @@ class TestOntologiaFase9:
 # Geradores sintéticos — determinismo, shapes e amplitudes
 # =============================================================================
 
+
 class TestGeradoresFase9:
     def test_water_breakthrough_deterministico(self, generator):
         well = generator.well
@@ -397,8 +394,8 @@ class TestGeradoresFase9:
 
     def test_water_breakthrough_shape_e_amplitude(self, generator):
         sig = generator.generate_water_breakthrough(
-            depth_center_m=1500.0, cluster_width_m=40.0, delta_t_c=-8.0,
-            snr_db=None)  # sem ruído para conferir a amplitude exata
+            depth_center_m=1500.0, cluster_width_m=40.0, delta_t_c=-8.0, snr_db=None
+        )  # sem ruído para conferir a amplitude exata
         dts = sig["dts"]
         assert dts.shape == (generator.n_t, generator.n_z)
         assert sig["das"].shape == dts.shape
@@ -406,8 +403,7 @@ class TestGeradoresFase9:
         assert sig["parameters"]["depth_center_m"] == 1500.0
         assert sig["parameters"]["cluster_width_m"] == 40.0
 
-        temperatura_ref = (generator.T_SURFACE
-                           + generator.T_GRADIENT * 1500.0)
+        temperatura_ref = generator.T_SURFACE + generator.T_GRADIENT * 1500.0
         dev = dts - temperatura_ref
         canal_centro = int(np.argmin(np.abs(generator.depth - 1500.0)))
         # platô (último traço): núcleo ≈ delta_t_c, halo ≈ +0.6·|delta_t_c|
@@ -443,8 +439,8 @@ class TestGeradoresFase9:
 
     def test_fip_pressurization_valores_esperados(self, generator):
         sig = generator.generate_fip_pressurization(
-            q_break_m3_min=3.0, pre_slope_mpa_per_m3min=1.0,
-            post_slope_mpa_per_m3min=2.5, n_pontos=100)
+            q_break_m3_min=3.0, pre_slope_mpa_per_m3min=1.0, post_slope_mpa_per_m3min=2.5, n_pontos=100
+        )
         p, q = sig["pressao_mpa"], sig["vazao_m3_min"]
         assert p.shape == (100,) and q.shape == (100,)
         assert q.min() == 0.0 and q.max() == pytest.approx(6.0)
@@ -452,8 +448,7 @@ class TestGeradoresFase9:
         assert sig["fip_esperado_mpa"] == pytest.approx(20.0 + 1.0 * 3.0)
         assert sig["q_joelho_esperado"] == 3.0
         # sem ruído a curva bate com a definição por partes
-        esperado = np.where(q <= 3.0, 20.0 + 1.0 * q,
-                            20.0 + 1.0 * 3.0 + 2.5 * (q - 3.0))
+        esperado = np.where(q <= 3.0, 20.0 + 1.0 * q, 20.0 + 1.0 * 3.0 + 2.5 * (q - 3.0))
         assert np.allclose(p, esperado, atol=1e-12)
 
     def test_fip_pressurization_base_customizada(self, generator):
@@ -475,6 +470,7 @@ class TestGeradoresFase9:
 # =============================================================================
 # Calibração Lua (extra `calibration`) no exemplo novo
 # =============================================================================
+
 
 class TestCalibracaoLuaFIP:
     @pytest.fixture()
@@ -518,6 +514,7 @@ class TestCalibracaoLuaFIP:
 # =============================================================================
 # Docstrings do DetectorFIP (fora da tupla UNIDADES — ver docstring do módulo)
 # =============================================================================
+
 
 class TestDocstringsFIPDetector:
     def test_docstrings_presentes(self):

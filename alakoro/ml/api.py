@@ -8,7 +8,6 @@ distância/profundidade [m] (DAS em µε/s ou unidade sintética; DTS em °C).
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Dict, Optional, Tuple, Union
 
 import numpy as np
@@ -20,12 +19,14 @@ from alakoro.ml.models import EventCNN, FlowRegressor, UNet2D
 from alakoro.ml.physics_guard import GuardaFisica
 
 
-def predict_event(model: nn.Module,
-                  patch: Union[AlakoroPatch, np.ndarray],
-                  device: Optional[torch.device] = None,
-                  threshold: float = 0.5,
-                  guarda: Optional[GuardaFisica] = None,
-                  sample_rate_hz: Optional[float] = None) -> Dict[str, Union[bool, float, Tuple, Dict]]:
+def predict_event(
+    model: nn.Module,
+    patch: Union[AlakoroPatch, np.ndarray],
+    device: Optional[torch.device] = None,
+    threshold: float = 0.5,
+    guarda: Optional[GuardaFisica] = None,
+    sample_rate_hz: Optional[float] = None,
+) -> Dict[str, Union[bool, float, Tuple, Dict]]:
     """Prediz se um patch 2D contém um evento (classificação binária).
 
     Converte o patch para `float32` em `(1, 1, n_times, n_channels)`, aplica
@@ -104,17 +105,17 @@ def predict_event(model: nn.Module,
                 "predict_event com guarda exige sample_rate_hz (> 0) [Hz] para "
                 "derivar dt_s da guarda física (a localização é em amostras)"
             )
-        result["veredito_fisico"] = guarda.avalia(
-            result, data, 1.0 / float(sample_rate_hz), 1.0, e_termica=False
-        )
+        result["veredito_fisico"] = guarda.avalia(result, data, 1.0 / float(sample_rate_hz), 1.0, e_termica=False)
 
     return result
 
 
-def predict_segmentation(model: nn.Module,
-                         patch: Union[AlakoroPatch, np.ndarray],
-                         device: Optional[torch.device] = None,
-                         threshold: float = 0.5) -> np.ndarray:
+def predict_segmentation(
+    model: nn.Module,
+    patch: Union[AlakoroPatch, np.ndarray],
+    device: Optional[torch.device] = None,
+    threshold: float = 0.5,
+) -> np.ndarray:
     """Prediz máscara binária de segmentação espacial-temporal para um patch.
 
     Converte o patch para `float32` em `(1, 1, n_times, n_channels)` e aplica
@@ -175,10 +176,12 @@ def _extract_grids(patch) -> Optional[Tuple[np.ndarray, np.ndarray]]:
     return time.astype(np.float64), distance.astype(np.float64)
 
 
-def _align_for_fusion(das: np.ndarray,
-                      dts: np.ndarray,
-                      das_patch: Union[AlakoroPatch, np.ndarray],
-                      dts_patch: Union[AlakoroPatch, np.ndarray]) -> Tuple[np.ndarray, np.ndarray]:
+def _align_for_fusion(
+    das: np.ndarray,
+    dts: np.ndarray,
+    das_patch: Union[AlakoroPatch, np.ndarray],
+    dts_patch: Union[AlakoroPatch, np.ndarray],
+) -> Tuple[np.ndarray, np.ndarray]:
     """Alinha as grades temporais [s] e espaciais [m] de DAS e DTS antes do stack.
 
     Se as grades divergirem, realinha ambas por interpolação linear na grade
@@ -221,14 +224,16 @@ def _align_for_fusion(das: np.ndarray,
     return aligned.data["lfdas"], aligned.data["dts"]
 
 
-def predict_flow(model: nn.Module,
-                 das_patch: Union[AlakoroPatch, np.ndarray],
-                 dts_patch: Union[AlakoroPatch, np.ndarray],
-                 device: Optional[torch.device] = None,
-                 apply_decoupling: bool = False,
-                 decoupling_kwargs: Optional[dict] = None,
-                 guarda: Optional[GuardaFisica] = None,
-                 sample_rate_hz: Optional[float] = None) -> Dict[str, list]:
+def predict_flow(
+    model: nn.Module,
+    das_patch: Union[AlakoroPatch, np.ndarray],
+    dts_patch: Union[AlakoroPatch, np.ndarray],
+    device: Optional[torch.device] = None,
+    apply_decoupling: bool = False,
+    decoupling_kwargs: Optional[dict] = None,
+    guarda: Optional[GuardaFisica] = None,
+    sample_rate_hz: Optional[float] = None,
+) -> Dict[str, list]:
     """Prediz taxa de fluxo por zona a partir de pares DAS + DTS alinhados.
 
     As grades temporais [s] e espaciais [m] das duas modalidades são alinhadas
@@ -298,9 +303,7 @@ def predict_flow(model: nn.Module,
     if apply_decoupling:
         from alakoro.ml.decoupling import decouple_for_pipeline
 
-        decoupling_info = decouple_for_pipeline(
-            das, dts, **(decoupling_kwargs or {})
-        )
+        decoupling_info = decouple_for_pipeline(das, dts, **(decoupling_kwargs or {}))
         das = decoupling_info["decoupled"]
 
     # Empilha canais: (1, 2, time, distance)
@@ -312,10 +315,7 @@ def predict_flow(model: nn.Module,
         rates = output.squeeze().cpu().numpy()
 
     result: Dict[str, list] = {
-        "zones": [
-            {"zone": i, "rate": float(rate)}
-            for i, rate in enumerate(np.atleast_1d(rates))
-        ]
+        "zones": [{"zone": i, "rate": float(rate)} for i, rate in enumerate(np.atleast_1d(rates))]
     }
     if decoupling_info is not None:
         result["decoupling"] = {
@@ -338,17 +338,17 @@ def predict_flow(model: nn.Module,
             # eixo temporal, em índices de amostra do patch DTS alinhado.
             loc_z = min(n_z - 1, int((i + 0.5) * n_z / n_zones))
             pseudo_predicao = {"event": True, "location": (n_t // 2, loc_z)}
-            zona["veredito_fisico"] = guarda.avalia(
-                pseudo_predicao, dts, dt_s, 1.0, e_termica=True
-            )
+            zona["veredito_fisico"] = guarda.avalia(pseudo_predicao, dts, dt_s, 1.0, e_termica=True)
     return result
 
 
-def load_model_for_inference(model_class: str,
-                             checkpoint_path: str,
-                             input_shape: Tuple[int, int] = (128, 32),
-                             n_classes: int = 2,
-                             n_zones: int = 4) -> nn.Module:
+def load_model_for_inference(
+    model_class: str,
+    checkpoint_path: str,
+    input_shape: Tuple[int, int] = (128, 32),
+    n_classes: int = 2,
+    n_zones: int = 4,
+) -> nn.Module:
     """Carrega um checkpoint salvo pelo `Trainer` para inferência em CPU.
 
     Instancia a arquitetura com os mesmos hiperparâmetros de shape usados no

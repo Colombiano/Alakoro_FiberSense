@@ -24,10 +24,7 @@ def _rota_para_pontos_m(rota, passo_m):
 
 def _rumos_rad(rota):
     """Rumo de cada segmento [rad], mesma convenção do C++ (atan2(−Δlin, Δcol))."""
-    return [
-        math.atan2(-(l1 - l0), c1 - c0)
-        for (l0, c0), (l1, c1) in zip(rota, rota[1:])
-    ]
+    return [math.atan2(-(l1 - l0), c1 - c0) for (l0, c0), (l1, c1) in zip(rota, rota[1:])]
 
 
 def _delta_rumo_max_rad(rota):
@@ -79,9 +76,7 @@ def _assert_orcamento_curvatura(rota, passo_m, raio_m):
             continue
         theta = _delta_angular_setores(s_ant, s)
         n_min = math.ceil(raio_m * theta / passo_m - 1e-12)
-        assert t + 1e-9 >= n_min, (
-            f"curva de {theta:.4f} rad com t={t} passos retos < n_min={n_min}"
-        )
+        assert t + 1e-9 >= n_min, f"curva de {theta:.4f} rad com t={t} passos retos < n_min={n_min}"
         t = 1
 
 
@@ -97,8 +92,8 @@ def _grade_l(linhas=60, colunas=60):
     max|Δrumo| <= dx/R fica mensurável.
     """
     crit = np.zeros((linhas, colunas))
-    crit[20:46, 29] = 1.0    # braço vertical (coluna 29, linhas 20..45)
-    crit[20, 32:56] = 1.0    # braço horizontal com gap (linha 20, colunas 32..55)
+    crit[20:46, 29] = 1.0  # braço vertical (coluna 29, linhas 20..45)
+    crit[20, 32:56] = 1.0  # braço horizontal com gap (linha 20, colunas 32..55)
     return crit
 
 
@@ -112,13 +107,17 @@ class TestRoteamentoCorredor:
         destino = (29, 59)
 
         rota = planeja_rota_heranca(
-            crit, origem=origem, destino=destino, passo_m=passo_m,
-            peso_criticidade=0.9, comprimento_max_m=1000.0,
+            crit,
+            origem=origem,
+            destino=destino,
+            passo_m=passo_m,
+            peso_criticidade=0.9,
+            comprimento_max_m=1000.0,
         )
 
         assert rota[0] == origem
         assert rota[-1] == destino
-        assert all(28 <= l <= 30 for l, _ in rota), "rota saiu do corredor de criticidade alta"
+        assert all(28 <= lin <= 30 for lin, _ in rota), "rota saiu do corredor de criticidade alta"
         n_passos = len(rota) - 1
         medido = comprimento_polilinha(_rota_para_pontos_m(rota, passo_m))
         # Caminho reto ⇒ exato; tolerância de 1 célula como especificado.
@@ -132,7 +131,10 @@ class TestRoteamentoCorredor:
         destino = (30, 57)  # ~55 m reto; teto de 40 m torna o destino inalcançável
         with pytest.raises(RuntimeError, match="inalcançável"):
             planeja_rota_heranca(
-                crit, origem=origem, destino=destino, passo_m=passo_m,
+                crit,
+                origem=origem,
+                destino=destino,
+                passo_m=passo_m,
                 comprimento_max_m=40.0,
             )
 
@@ -140,10 +142,14 @@ class TestRoteamentoCorredor:
 class TestRaioMinimoCurvatura:
     def test_raio_grande_limita_mudanca_de_rumo_a_dtheta_max(self):
         passo_m = 1.0
-        raio_m = 1.2                      # dtheta_max = dx / R ≈ 0,833 rad (~47,7°)
+        raio_m = 1.2  # dtheta_max = dx / R ≈ 0,833 rad (~47,7°)
         rota = planeja_rota_heranca(
-            _grade_l(), origem=(45, 29), destino=(20, 55), passo_m=passo_m,
-            raio_minimo_curvatura_m=raio_m, peso_criticidade=0.9,
+            _grade_l(),
+            origem=(45, 29),
+            destino=(20, 55),
+            passo_m=passo_m,
+            raio_minimo_curvatura_m=raio_m,
+            peso_criticidade=0.9,
             comprimento_max_m=200.0,
         )
         assert rota[-1] == (20, 55), "destino não alcançado com raio grande"
@@ -152,8 +158,12 @@ class TestRaioMinimoCurvatura:
     def test_raio_pequeno_permite_curvas_mais_fechadas(self):
         passo_m = 1.0
         rota = planeja_rota_heranca(
-            _grade_l(), origem=(45, 29), destino=(20, 55), passo_m=passo_m,
-            raio_minimo_curvatura_m=0.5, peso_criticidade=0.9,
+            _grade_l(),
+            origem=(45, 29),
+            destino=(20, 55),
+            passo_m=passo_m,
+            raio_minimo_curvatura_m=0.5,
+            peso_criticidade=0.9,
             comprimento_max_m=200.0,
         )
         assert rota[-1] == (20, 55)
@@ -167,11 +177,15 @@ class TestRaioMinimoCurvatura:
         # neutro, peso_criticidade=0, então o caminho reto é o único ótimo).
         crit = np.zeros((20, 20))
         rota = planeja_rota_heranca(
-            crit, origem=(10, 2), destino=(10, 17), passo_m=1.0,
-            raio_minimo_curvatura_m=0.4, peso_criticidade=0.0,
+            crit,
+            origem=(10, 2),
+            destino=(10, 17),
+            passo_m=1.0,
+            raio_minimo_curvatura_m=0.4,
+            peso_criticidade=0.0,
             comprimento_max_m=100.0,
         )
-        assert all(l == 10 for l, _ in rota)
+        assert all(lin == 10 for lin, _ in rota)
         assert rota[-1] == (10, 17)
 
 
@@ -185,10 +199,14 @@ class TestContadorDePassosRetos:
     def test_destinos_fora_das_semirretas_sao_alcancados(self, destino):
         grade = np.zeros((30, 30))
         rota = planeja_rota_heranca(
-            grade, origem=(15, 15), destino=destino,
-            passo_m=self.PASSO, comprimento_max_m=1e6,
+            grade,
+            origem=(15, 15),
+            destino=destino,
+            passo_m=self.PASSO,
+            comprimento_max_m=1e6,
             raio_minimo_curvatura_m=self.RAIO,
-            peso_criticidade=0.5, peso_perpendicularidade=0.0,
+            peso_criticidade=0.5,
+            peso_perpendicularidade=0.0,
             max_iteracoes=5_000_000,
         )
         assert rota[0] == (15, 15)
@@ -203,10 +221,14 @@ class TestContadorDePassosRetos:
         # rota real (não [(15,15)] degenerada).
         grade = np.zeros((30, 30))
         rota = planeja_rota_heranca(
-            grade, origem=(15, 15), destino=(10, 0),
-            passo_m=self.PASSO, comprimento_max_m=1e6,
+            grade,
+            origem=(15, 15),
+            destino=(10, 0),
+            passo_m=self.PASSO,
+            comprimento_max_m=1e6,
             raio_minimo_curvatura_m=self.RAIO,
-            peso_criticidade=0.5, peso_perpendicularidade=0.0,
+            peso_criticidade=0.5,
+            peso_perpendicularidade=0.0,
             max_iteracoes=5_000_000,
         )
         assert len(rota) >= 2
@@ -220,12 +242,16 @@ class TestContadorDePassosRetos:
         crit = np.zeros((linhas, colunas))
         crit[28:31, :] = 1.0
         rota = planeja_rota_heranca(
-            crit, origem=(29, 0), destino=(29, 59), passo_m=passo_m,
-            raio_minimo_curvatura_m=0.35, peso_criticidade=0.9,
+            crit,
+            origem=(29, 0),
+            destino=(29, 59),
+            passo_m=passo_m,
+            raio_minimo_curvatura_m=0.35,
+            peso_criticidade=0.9,
             comprimento_max_m=1000.0,
         )
         assert rota[-1] == (29, 59)
-        assert all(28 <= l <= 30 for l, _ in rota)
+        assert all(28 <= lin <= 30 for lin, _ in rota)
         _assert_orcamento_curvatura(rota, passo_m, 0.35)
 
     def test_destino_so_com_curvas_proibidas_lanca_excecao(self):
@@ -234,29 +260,37 @@ class TestContadorDePassosRetos:
         grade = np.zeros((6, 6))
         with pytest.raises(RuntimeError, match="inalcançável"):
             planeja_rota_heranca(
-                grade, origem=(2, 2), destino=(0, 1),
-                passo_m=self.PASSO, comprimento_max_m=1e6,
+                grade,
+                origem=(2, 2),
+                destino=(0, 1),
+                passo_m=self.PASSO,
+                comprimento_max_m=1e6,
                 raio_minimo_curvatura_m=self.RAIO,
-                peso_criticidade=0.0, max_iteracoes=5_000_000,
+                peso_criticidade=0.0,
+                max_iteracoes=5_000_000,
             )
 
     def test_teto_de_comprimento_sem_rota_valida_lanca_excecao(self):
         grade = np.zeros((30, 30))
         with pytest.raises(RuntimeError, match="inalcançável"):
             planeja_rota_heranca(
-                grade, origem=(15, 15), destino=(10, 0),
-                passo_m=self.PASSO, comprimento_max_m=1.6,
+                grade,
+                origem=(15, 15),
+                destino=(10, 0),
+                passo_m=self.PASSO,
+                comprimento_max_m=1.6,
                 raio_minimo_curvatura_m=self.RAIO,
-                peso_criticidade=0.0, max_iteracoes=5_000_000,
+                peso_criticidade=0.0,
+                max_iteracoes=5_000_000,
             )
 
     def test_teto_contador_maior_que_64_lanca_valueerror_com_dica(self):
         grade = np.zeros((30, 30))
-        with pytest.raises(
-            ValueError, match="aumente passo_m ou reduza raio_minimo_curvatura_m"
-        ):
+        with pytest.raises(ValueError, match="aumente passo_m ou reduza raio_minimo_curvatura_m"):
             planeja_rota_heranca(
-                grade, origem=(15, 15), destino=(10, 0),
+                grade,
+                origem=(15, 15),
+                destino=(10, 0),
                 passo_m=0.003,  # T = ceil(0.35·(π/4)/0.003) = 92 > 64
                 raio_minimo_curvatura_m=0.35,
                 peso_criticidade=0.0,
@@ -278,28 +312,38 @@ class TestPerpendicularidadeFissuras:
         origem, destino = (0, 0), (0, 39)
 
         rota_sem_bonus = planeja_rota_heranca(
-            crit, origem=origem, destino=destino, passo_m=passo_m,
+            crit,
+            origem=origem,
+            destino=destino,
+            passo_m=passo_m,
             peso_perpendicularidade=0.0,
-            orientacao_fissuras=orient, densidade_fissuras=dens,
+            orientacao_fissuras=orient,
+            densidade_fissuras=dens,
         )
-        assert all(l == 0 for l, _ in rota_sem_bonus)
+        assert all(lin == 0 for lin, _ in rota_sem_bonus)
 
         rota_com_bonus = planeja_rota_heranca(
-            crit, origem=origem, destino=destino, passo_m=passo_m,
+            crit,
+            origem=origem,
+            destino=destino,
+            passo_m=passo_m,
             peso_perpendicularidade=0.9,
-            orientacao_fissuras=orient, densidade_fissuras=dens,
+            orientacao_fissuras=orient,
+            densidade_fissuras=dens,
         )
         assert rota_com_bonus[0] == origem
         assert rota_com_bonus[-1] == destino
-        assert any(l == 1 for l, _ in rota_com_bonus), (
-            "bônus de perpendicularidade não puxou o cruzamento para a linha de fissuras verticais"
-        )
+        assert any(
+            lin == 1 for lin, _ in rota_com_bonus
+        ), "bônus de perpendicularidade não puxou o cruzamento para a linha de fissuras verticais"
 
     def test_mapa_sozinho_rejeitado(self):
         crit = np.zeros((10, 10))
         with pytest.raises(ValueError):
             planeja_rota_heranca(
-                crit, origem=(0, 0), destino=(9, 9),
+                crit,
+                origem=(0, 0),
+                destino=(9, 9),
                 orientacao_fissuras=np.zeros((10, 10)),
             )
 
@@ -309,14 +353,18 @@ class TestCoberturaSemDestino:
         linhas = colunas = 60
         passo_m = 1.0
         crit = np.zeros((linhas, colunas))
-        crit[6:15, 44:53] = 1.0   # blob A: criticidade máxima (~48 m da origem)
+        crit[6:15, 44:53] = 1.0  # blob A: criticidade máxima (~48 m da origem)
         crit[44:53, 44:53] = 0.6  # blob B: criticidade média
         origem = (29, 4)
         comprimento_max_m = 75.0
 
         rota = planeja_rota_heranca(
-            crit, origem=origem, destino=None, passo_m=passo_m,
-            comprimento_max_m=comprimento_max_m, peso_criticidade=1.0,
+            crit,
+            origem=origem,
+            destino=None,
+            passo_m=passo_m,
+            comprimento_max_m=comprimento_max_m,
+            peso_criticidade=1.0,
         )
 
         assert rota[0] == origem
@@ -360,7 +408,9 @@ class TestValidacaoDeEntrada:
     def test_shape_de_mapa_de_fissura_diferente_rejeitado(self):
         with pytest.raises(ValueError):
             planeja_rota_heranca(
-                self._grade_basica(), origem=(0, 0), destino=(19, 19),
+                self._grade_basica(),
+                origem=(0, 0),
+                destino=(19, 19),
                 orientacao_fissuras=np.zeros((19, 20)),
                 densidade_fissuras=np.zeros((20, 20)),
             )
@@ -370,8 +420,11 @@ class TestValidacaoDeEntrada:
         dens[5, 5] = 1.5
         with pytest.raises(ValueError, match="densidade"):
             planeja_rota_heranca(
-                self._grade_basica(), origem=(0, 0), destino=(19, 19),
-                orientacao_fissuras=np.zeros((20, 20)), densidade_fissuras=dens,
+                self._grade_basica(),
+                origem=(0, 0),
+                destino=(19, 19),
+                orientacao_fissuras=np.zeros((20, 20)),
+                densidade_fissuras=dens,
             )
 
     @pytest.mark.parametrize(
@@ -394,7 +447,9 @@ class TestValidacaoDeEntrada:
     def test_teto_de_iteracoes_lanca_runtime_error(self):
         with pytest.raises(RuntimeError, match="teto"):
             planeja_rota_heranca(
-                np.zeros((60, 60)), origem=(0, 0), destino=(59, 59),
+                np.zeros((60, 60)),
+                origem=(0, 0),
+                destino=(59, 59),
                 max_iteracoes=3,
             )
 
@@ -435,8 +490,6 @@ class TestCalibracaoLua:
         assert cfg.passo_m == 0.05
         assert cfg.peso_perpendicularidade == 0.6
         kwargs = cfg.para_parametros()
-        rota = planeja_rota_heranca(
-            np.zeros((10, 10)), origem=(0, 0), destino=(9, 9), **kwargs
-        )
+        rota = planeja_rota_heranca(np.zeros((10, 10)), origem=(0, 0), destino=(9, 9), **kwargs)
         assert rota[0] == (0, 0)
         assert rota[-1] == (9, 9)

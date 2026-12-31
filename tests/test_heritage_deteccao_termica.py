@@ -28,7 +28,7 @@ def _imagem_com_risco_diagonal(tamanho=200, inicio=30, fim=170, largura=1):
     linhas = np.linspace(inicio, fim - 1, fim - inicio).astype(int)
     meio = largura // 2
     for r, c in zip(linhas, linhas):
-        imagem[r - meio: r - meio + largura, c] = 0.2
+        imagem[r - meio : r - meio + largura, c] = 0.2  # noqa: E203
     return imagem, linhas
 
 
@@ -59,8 +59,10 @@ class TestDeteccaoFissuras:
 
         # A máscara cobre o risco: fração de amostras com vizinhança ativa.
         cobertura = np.mean(
-            [res["mascara"][max(r - 1, 0): r + 2, max(c - 1, 0): c + 2].any()
-             for r, c in zip(linhas, linhas)]
+            [
+                res["mascara"][max(r - 1, 0) : r + 2, max(c - 1, 0) : c + 2].any()  # noqa: E203
+                for r, c in zip(linhas, linhas)
+            ]
         )
         assert cobertura >= 0.90, f"máscara cobriu apenas {cobertura:.0%} do risco"
 
@@ -86,9 +88,9 @@ class TestDeteccaoFissuras:
         orient = orient[np.isfinite(orient)]
         assert orient.size > 0
         desvios = _dist_angular_mod_pi(orient, np.pi / 4.0)
-        assert np.median(desvios) < np.radians(15.0), (
-            f"tangente mediana desviou {np.degrees(np.median(desvios)):.1f}° da diagonal"
-        )
+        assert np.median(desvios) < np.radians(
+            15.0
+        ), f"tangente mediana desviou {np.degrees(np.median(desvios)):.1f}° da diagonal"
         # Contrato de densidade: [0,1], máximo ~1 sobre a fissura.
         assert np.all(res["densidade"] >= 0.0) and np.all(res["densidade"] <= 1.0)
         assert res["densidade"].max() > 0.8
@@ -97,7 +99,7 @@ class TestDeteccaoFissuras:
 
     def test_fissura_horizontal_e_vertical_sao_detectadas(self):
         imagem = np.full((120, 120), 0.85)
-        imagem[40, 30:90] = 0.2   # horizontal
+        imagem[40, 30:90] = 0.2  # horizontal
         imagem[60:100, 80] = 0.2  # vertical
         res = detecta_fissuras(imagem, GSD_1MM)
         assert res["mascara"][40, 60] and res["mascara"][80, 80]
@@ -109,9 +111,7 @@ class TestDeteccaoFissuras:
     def test_blackhat_nao_dispara_em_gradiente_suave_de_fundo(self):
         gradiente = np.linspace(0.3, 0.9, 200 * 200).reshape(200, 200)
         res = detecta_fissuras(gradiente, GSD_1MM)
-        assert res["mascara"].mean() < 0.001, (
-            f"gradiente suave gerou {res['mascara'].mean():.2%} de máscara"
-        )
+        assert res["mascara"].mean() < 0.001, f"gradiente suave gerou {res['mascara'].mean():.2%} de máscara"
         assert res["comprimento_total_m"] == 0.0
 
     def test_imagem_sem_fissuras_mascara_quase_vazia_sem_excecao(self):
@@ -137,12 +137,12 @@ class TestDeteccaoFissuras:
     @pytest.mark.parametrize(
         "imagem,gsd",
         [
-            (np.zeros((5, 5, 3)), GSD_1MM),          # 3D
-            (np.zeros((0, 5)), GSD_1MM),             # vazio
-            (np.full((5, 5), 1.5), GSD_1MM),         # fora de [0,1]
-            (np.full((5, 5), np.nan), GSD_1MM),      # NaN (CL-01)
-            (np.zeros((5, 5)), 0.0),                 # GSD inválido
-            (np.zeros((5, 5)), -0.001),              # GSD negativo
+            (np.zeros((5, 5, 3)), GSD_1MM),  # 3D
+            (np.zeros((0, 5)), GSD_1MM),  # vazio
+            (np.full((5, 5), 1.5), GSD_1MM),  # fora de [0,1]
+            (np.full((5, 5), np.nan), GSD_1MM),  # NaN (CL-01)
+            (np.zeros((5, 5)), 0.0),  # GSD inválido
+            (np.zeros((5, 5)), -0.001),  # GSD negativo
         ],
     )
     def test_entradas_invalidas_rejeitadas(self, imagem, gsd):
@@ -183,9 +183,9 @@ class TestTermografia:
         # anomalias fortes. Agora o fallback é o desvio máximo [°C].
         cena = np.full((1200, 1600), 20.0)
         rr, cc = np.mgrid[0:1200, 0:1600]
-        cena[(rr - 500) ** 2 + (cc - 450) ** 2 < 60 ** 2] = 17.5  # bolha fria ~0,6% dos px
+        cena[(rr - 500) ** 2 + (cc - 450) ** 2 < 60**2] = 17.5  # bolha fria ~0,6% dos px
         anomalia = mapa_anomalia_termal(cena)
-        mascara_bolha = (rr - 500) ** 2 + (cc - 450) ** 2 < 30 ** 2
+        mascara_bolha = (rr - 500) ** 2 + (cc - 450) ** 2 < 30**2
         assert anomalia[mascara_bolha].min() >= 0.9
         assert anomalia.max() == pytest.approx(1.0)
         assert anomalia[100:200, 100:200].mean() < 0.05  # fundo ~0
@@ -195,13 +195,13 @@ class TestTermografia:
         # Mesma regressão via o caminho completo repro (carrega_termal 16-bit).
         cena = np.full((1200, 1600), 20.0)
         rr, cc = np.mgrid[0:1200, 0:1600]
-        cena[(rr - 500) ** 2 + (cc - 450) ** 2 < 60 ** 2] = 17.5
+        cena[(rr - 500) ** 2 + (cc - 450) ** 2 < 60**2] = 17.5
         dn = np.clip((cena + 40.0) / 0.01, 0, 65535).astype(np.uint16)
         caminho = tmp_path / "fachada.png"
         Image.fromarray(dn).save(caminho)
         temperatura = carrega_termal(caminho, escala_c_por_dn=0.01, offset_c=-40.0)
         anomalia = mapa_anomalia_termal(temperatura)
-        assert anomalia[(rr - 500) ** 2 + (cc - 450) ** 2 < 30 ** 2].min() >= 0.9
+        assert anomalia[(rr - 500) ** 2 + (cc - 450) ** 2 < 30**2].min() >= 0.9
 
     def test_carrega_termal_16bit_png_aplica_escala_e_offset(self, tmp_path):
         dn = np.full((32, 32), 29315, dtype=np.uint16)  # 29315 DN × 0.01 − 273.15 = 20 °C
@@ -231,15 +231,13 @@ class TestCriticidade:
         orientacao = np.zeros((60, 60))
         densidade[10:20, 10:50] = 1.0
         orientacao[10:20, 10:50] = np.pi / 4.0  # bloco diagonal (45°)
-        densidade[30:40, 10:50] = 1.0           # bloco horizontal (0°)
+        densidade[30:40, 10:50] = 1.0  # bloco horizontal (0°)
         return densidade, orientacao
 
     def test_fissura_diagonal_pesa_mais_que_horizontal(self):
         densidade, orientacao = self._densidade_com_blocos()
         pesos = PesosCriticidade(peso_fissura=0.5, peso_termal=0.0, peso_regiao=0.0)
-        crit = combina_criticidade(
-            densidade=densidade, orientacao_rad=orientacao, pesos=pesos
-        )
+        crit = combina_criticidade(densidade=densidade, orientacao_rad=orientacao, pesos=pesos)
         assert crit[10:20, 10:50].mean() == pytest.approx(0.75, abs=1e-9)
         assert crit[30:40, 10:50].mean() == pytest.approx(0.5, abs=1e-9)
         assert crit[10:20, 10:50].mean() > crit[30:40, 10:50].mean()
@@ -247,7 +245,8 @@ class TestCriticidade:
     def test_regras_sobrescrevem_fator_diagonal(self):
         densidade, orientacao = self._densidade_com_blocos()
         crit = combina_criticidade(
-            densidade=densidade, orientacao_rad=orientacao,
+            densidade=densidade,
+            orientacao_rad=orientacao,
             pesos=PesosCriticidade(peso_fissura=0.5, peso_termal=0.0, peso_regiao=0.0),
             regras={"fator_diagonal": 2.0},
         )
@@ -259,8 +258,10 @@ class TestCriticidade:
         anomalia[30:40, 10:50] = 1.0  # anomalia só sob o bloco horizontal
         pesos = PesosCriticidade(peso_fissura=0.5, peso_termal=0.3, peso_regiao=0.0)
         crit = combina_criticidade(
-            densidade=densidade, orientacao_rad=orientacao,
-            anomalia_termal=anomalia, pesos=pesos,
+            densidade=densidade,
+            orientacao_rad=orientacao,
+            anomalia_termal=anomalia,
+            pesos=pesos,
         )
         assert crit[30:40, 10:50].mean() == pytest.approx(0.8, abs=1e-9)
         assert crit[10:20, 10:50].mean() == pytest.approx(0.75, abs=1e-9)
@@ -285,9 +286,7 @@ class TestCriticidade:
         orientacao[0, 0] = np.nan
         anomalia = np.zeros((20, 20))
         anomalia[0, 0] = np.nan
-        crit = combina_criticidade(
-            densidade=densidade, orientacao_rad=orientacao, anomalia_termal=anomalia
-        )
+        crit = combina_criticidade(densidade=densidade, orientacao_rad=orientacao, anomalia_termal=anomalia)
         assert np.all(np.isfinite(crit))
         assert crit[0, 0] < 1.0  # fator de orientação neutro no NaN
 
@@ -316,17 +315,13 @@ class TestCriticidade:
     def test_fator_diagonal_menor_que_1_rejeitado(self):
         densidade = np.zeros((10, 10))
         with pytest.raises(ValueError, match="fator_diagonal"):
-            combina_criticidade(
-                densidade=densidade, regras={"fator_diagonal": 0.5}
-            )
+            combina_criticidade(densidade=densidade, regras={"fator_diagonal": 0.5})
 
     def test_pesos_calibraveis_via_aplica_calibracao(self):
         from alakoro.processing.calibration import aplica_calibracao
 
         pesos = PesosCriticidade()
-        aplicados = aplica_calibracao(
-            pesos, {"thresholds": {"peso_termal": 0.5, "fator_diagonal": 1.8}}
-        )
+        aplicados = aplica_calibracao(pesos, {"thresholds": {"peso_termal": 0.5, "fator_diagonal": 1.8}})
         assert aplicados["peso_termal"] == 0.5
         assert pesos.peso_termal == 0.5
         assert pesos.fator_diagonal == 1.8

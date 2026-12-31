@@ -15,7 +15,6 @@ Roda headless: QT_QPA_PLATFORM=offscreen (não usado aqui, mas padrão da suíte
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -28,6 +27,7 @@ precisa_gdal = pytest.mark.skipif(not HAS_GDAL, reason="GDAL não instalado")
 
 
 # ─── Fixtures ────────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def cena():
@@ -54,6 +54,7 @@ def _geojson_rota(n=5):
 
 # ─── grava_geotiff ───────────────────────────────────────────────────────────
 
+
 @precisa_gdal
 def test_geotiff_roundtrip_gsd_crs_e_imagem(tmp_path, cena):
     """Roundtrip completo: grava e relê com carrega_ortofoto (GSD/CRS/imagem)."""
@@ -79,8 +80,8 @@ def test_geotiff_geotransform_origem_vmax_e_pixel(tmp_path, cena):
     ds = gdal.Open(str(saida))
     gt = ds.GetGeoTransform()
     n_linhas = imagem.shape[0]
-    assert gt[0] == pytest.approx(-0.4)   # umin
-    assert gt[1] == pytest.approx(0.02)   # res (x)
+    assert gt[0] == pytest.approx(-0.4)  # umin
+    assert gt[1] == pytest.approx(0.02)  # res (x)
     assert gt[3] == pytest.approx(-0.25 + n_linhas * 0.02)  # vmax
     assert gt[5] == pytest.approx(-0.02)  # −res (y)
     ds = None
@@ -125,6 +126,7 @@ def test_geotiff_validacoes_entrada(tmp_path, imagem, transformacao, crs):
 
 
 # ─── grava_geopackage ────────────────────────────────────────────────────────
+
 
 @precisa_gdal
 def test_geopackage_roundtrip_geometria_crs_campos(tmp_path):
@@ -171,11 +173,16 @@ def test_geopackage_sem_gdal_erro_orientado(tmp_path, monkeypatch):
     "geojson",
     [
         {"type": "FeatureCollection", "features": []},
-        {"type": "FeatureCollection", "features": [{"type": "Feature",
-          "geometry": {"type": "Point", "coordinates": [0.0, 0.0]},
-          "properties": {}}]},
-        {"type": "FeatureCollection", "features": [{"type": "Feature",
-          "geometry": {"type": "LineString", "coordinates": []}, "properties": {}}]},
+        {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [0.0, 0.0]}, "properties": {}}
+            ],
+        },
+        {
+            "type": "FeatureCollection",
+            "features": [{"type": "Feature", "geometry": {"type": "LineString", "coordinates": []}, "properties": {}}],
+        },
     ],
 )
 def test_geopackage_validacoes_entrada(tmp_path, geojson):

@@ -149,10 +149,7 @@ class BatchDialog(QDialog):
 
         # Coleta arquivos compatíveis
         extensions = set(_EXTENSION_HINTS.keys()) | {".nc", ".npy", ".csv", ".dasdae"}
-        files = [
-            str(p) for p in Path(input_dir).iterdir()
-            if p.is_file() and p.suffix.lower() in extensions
-        ]
+        files = [str(p) for p in Path(input_dir).iterdir() if p.is_file() and p.suffix.lower() in extensions]
         files.sort()
 
         if not files:

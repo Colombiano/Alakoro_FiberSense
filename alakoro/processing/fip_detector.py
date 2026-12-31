@@ -28,8 +28,7 @@ except ImportError:  # pragma: no cover - fallback NumPy puro / pure NumPy fallb
 __all__ = ["DetectorFIP"]
 
 
-def _ajustar_reta(m: int, sx: float, sy: float, sxx: float, sxy: float,
-                  syy: float) -> tuple:
+def _ajustar_reta(m: int, sx: float, sy: float, sxx: float, sxy: float, syy: float) -> tuple:
     """Ajusta y = a + b·x por mínimos quadrados sobre somas acumuladas.
 
     Réplica de ``frac_pressure::detail::ajustar_reta`` (núcleo C++20): se o
@@ -57,13 +56,11 @@ def _ajustar_reta(m: int, sx: float, sy: float, sxx: float, sxy: float,
     else:
         b = (fm * sxy - sx * sy) / denom
         a = (sy - b * sx) / fm
-    sse = (syy - 2.0 * a * sy - 2.0 * b * sxy
-           + fm * a * a + 2.0 * a * b * sx + b * b * sxx)
+    sse = syy - 2.0 * a * sy - 2.0 * b * sxy + fm * a * a + 2.0 * a * b * sx + b * b * sxx
     return a, b, max(float(sse), 0.0)
 
 
-def _detectar_fip_numpy(pressao_mpa: np.ndarray, vazao_m3_min: np.ndarray,
-                        min_pontos_segmento: int = 5) -> dict:
+def _detectar_fip_numpy(pressao_mpa: np.ndarray, vazao_m3_min: np.ndarray, min_pontos_segmento: int = 5) -> dict:
     """Fallback NumPy puro do ``detect_fip`` (paridade com o C++20, O(n)).
 
     Varre os splits s ∈ [min_pontos, n − min_pontos] e ajusta duas retas
@@ -105,12 +102,22 @@ def _detectar_fip_numpy(pressao_mpa: np.ndarray, vazao_m3_min: np.ndarray,
     reta1 = (0.0, 0.0, 0.0)
     reta2 = (0.0, 0.0, 0.0)
     for s in range(min_pontos, n - min_pontos + 1):
-        r1 = _ajustar_reta(s, pre_x[s] - pre_x[0], pre_y[s] - pre_y[0],
-                           pre_xx[s] - pre_xx[0], pre_xy[s] - pre_xy[0],
-                           pre_yy[s] - pre_yy[0])
-        r2 = _ajustar_reta(n - s, pre_x[n] - pre_x[s], pre_y[n] - pre_y[s],
-                           pre_xx[n] - pre_xx[s], pre_xy[n] - pre_xy[s],
-                           pre_yy[n] - pre_yy[s])
+        r1 = _ajustar_reta(
+            s,
+            pre_x[s] - pre_x[0],
+            pre_y[s] - pre_y[0],
+            pre_xx[s] - pre_xx[0],
+            pre_xy[s] - pre_xy[0],
+            pre_yy[s] - pre_yy[0],
+        )
+        r2 = _ajustar_reta(
+            n - s,
+            pre_x[n] - pre_x[s],
+            pre_y[n] - pre_y[s],
+            pre_xx[n] - pre_xx[s],
+            pre_xy[n] - pre_xy[s],
+            pre_yy[n] - pre_yy[s],
+        )
         sse = r1[2] + r2[2]
         if sse < melhor_sse:
             melhor_sse = sse
@@ -120,8 +127,7 @@ def _detectar_fip_numpy(pressao_mpa: np.ndarray, vazao_m3_min: np.ndarray,
     x_joelho = (x[melhor_split - 1] + x[melhor_split]) / 2.0
     fip = (reta1[0] + reta1[1] * x_joelho + reta2[0] + reta2[1] * x_joelho) / 2.0
 
-    a1, b1, sse1 = _ajustar_reta(n, pre_x[n], pre_y[n], pre_xx[n],
-                                 pre_xy[n], pre_yy[n])
+    a1, b1, sse1 = _ajustar_reta(n, pre_x[n], pre_y[n], pre_xx[n], pre_xy[n], pre_yy[n])
     media_y = pre_y[n] / n
     sst = max(pre_yy[n] - n * media_y * media_y, 0.0)
 
@@ -171,8 +177,7 @@ class DetectorFIP:
     min_pontos_segmento: int = 5
     confianca_minima: float = 0.3
 
-    def detectar(self, pressao_mpa: Sequence[float],
-                 vazao_m3_min: Sequence[float]) -> dict:
+    def detectar(self, pressao_mpa: Sequence[float], vazao_m3_min: Sequence[float]) -> dict:
         """Detecta a FIP no joelho da curva pressão [MPa] × vazão [m³/min].
 
         Parameters
@@ -205,31 +210,25 @@ class DetectorFIP:
             return _cpp_detect_fip(pressao, vazao, int(min_pontos))
         return _detectar_fip_numpy(pressao, vazao, int(min_pontos))
 
-    def _validar(self, pressao_mpa: Sequence[float],
-                 vazao_m3_min: Sequence[float]) -> tuple:
+    def _validar(self, pressao_mpa: Sequence[float], vazao_m3_min: Sequence[float]) -> tuple:
         """Valida as entradas (CL-01) e retorna arrays finitos + min_pontos."""
         pressao = np.asarray(pressao_mpa, dtype=np.float64)
         vazao = np.asarray(vazao_m3_min, dtype=np.float64)
         if pressao.ndim != 1 or vazao.ndim != 1:
             raise ValueError(
-                f"pressao_mpa e vazao_m3_min devem ser sequências 1D; "
-                f"recebidos ndim={pressao.ndim} e {vazao.ndim}"
+                f"pressao_mpa e vazao_m3_min devem ser sequências 1D; " f"recebidos ndim={pressao.ndim} e {vazao.ndim}"
             )
         if pressao.shape != vazao.shape:
             raise ValueError(
-                "pressao_mpa e vazao_m3_min devem ter o mesmo tamanho; "
-                f"recebidos {pressao.size} e {vazao.size}"
+                "pressao_mpa e vazao_m3_min devem ter o mesmo tamanho; " f"recebidos {pressao.size} e {vazao.size}"
             )
         if not np.all(np.isfinite(pressao)) or not np.all(np.isfinite(vazao)):
             raise ValueError(
-                "pressao_mpa e vazao_m3_min devem conter apenas valores "
-                "finitos (sem NaN/Inf, validação CL-01)"
+                "pressao_mpa e vazao_m3_min devem conter apenas valores " "finitos (sem NaN/Inf, validação CL-01)"
             )
         min_pontos = int(self.min_pontos_segmento)
         if min_pontos < 2:
-            raise ValueError(
-                f"min_pontos_segmento deve ser >= 2, recebido {self.min_pontos_segmento!r}"
-            )
+            raise ValueError(f"min_pontos_segmento deve ser >= 2, recebido {self.min_pontos_segmento!r}")
         if pressao.size < 2 * min_pontos + 1:
             raise ValueError(
                 f"número de pontos insuficiente para a FIP: n = {pressao.size} "

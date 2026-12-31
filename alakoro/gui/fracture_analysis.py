@@ -272,8 +272,7 @@ class JanelaAnaliseFraturamento(QMainWindow):
         taxa_arr = _como_campo_2d(strain_rate, "strain_rate")
         if strain_arr.shape != taxa_arr.shape:
             raise ValueError(
-                f"strain e strain_rate devem ter o mesmo shape; "
-                f"recebido {strain_arr.shape} e {taxa_arr.shape}"
+                f"strain e strain_rate devem ter o mesmo shape; " f"recebido {strain_arr.shape} e {taxa_arr.shape}"
             )
         if not isinstance(relatorio, Mapping):
             raise TypeError("relatorio deve ser um dicionário com a chave 'patterns'")
@@ -302,9 +301,7 @@ class JanelaAnaliseFraturamento(QMainWindow):
             if not isinstance(det, Mapping):
                 raise ValueError("cada item de relatorio['patterns'] deve ser um dicionário")
             codigo = str(det.get("pattern", "desconhecido"))
-            self.mascaras_por_padrao[codigo] = construir_mascara_deteccao(
-                det, n_times, n_channels, dt_s, dx_m
-            )
+            self.mascaras_por_padrao[codigo] = construir_mascara_deteccao(det, n_times, n_channels, dt_s, dx_m)
 
         self.ultimo_relatorio = dict(relatorio)
         self.lista_resultados.blockSignals(True)

@@ -6,18 +6,19 @@ Converte dados Alakoro ↔ Patch/Spool do DASCore.
 """
 
 import numpy as np
-import dascore as dc
 from dascore import Patch
 from dascore.core.attrs import PatchAttrs
 from typing import Dict, Optional
 
 
-def alakoro_to_patch(data: np.ndarray,
-                     start_time: str = "2026-01-01T00:00:00",
-                     dt_s: float = 2.0,
-                     dx_m: float = 1.0,
-                     modality: str = "DAS",
-                     units: Optional[str] = None) -> Patch:
+def alakoro_to_patch(
+    data: np.ndarray,
+    start_time: str = "2026-01-01T00:00:00",
+    dt_s: float = 2.0,
+    dx_m: float = 1.0,
+    modality: str = "DAS",
+    units: Optional[str] = None,
+) -> Patch:
     """Converte array Alakoro (time, distance) em Patch DASCore."""
     n_t, n_z = data.shape
     time = (np.arange(n_t) * dt_s * 1_000_000_000).astype("timedelta64[ns]")

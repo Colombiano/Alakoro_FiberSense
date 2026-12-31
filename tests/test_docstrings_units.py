@@ -47,8 +47,7 @@ def _doc(obj) -> str:
 
 def _tem_secao(texto: str, secao: str) -> bool:
     return f"\n{secao}\n" in f"\n{texto}" and any(
-        linha.strip("-") == "" and len(linha.strip()) >= 3
-        for linha in texto.splitlines()
+        linha.strip("-") == "" and len(linha.strip()) >= 3 for linha in texto.splitlines()
     )
 
 
@@ -69,7 +68,9 @@ class TestDocstringsSimulation:
             _validar_numpy(cls, cls.__name__, parametros=False)
         _validar_numpy(WellGeometry.depth_array.fget, "WellGeometry.depth_array", parametros=False, retorno=True)
         _validar_numpy(WellGeometry.dx_m.fget, "WellGeometry.dx_m", parametros=False, retorno=True)
-        _validar_numpy(AcquisitionConfig.n_time_samples.fget, "AcquisitionConfig.n_time_samples", parametros=False, retorno=True)
+        _validar_numpy(
+            AcquisitionConfig.n_time_samples.fget, "AcquisitionConfig.n_time_samples", parametros=False, retorno=True
+        )
 
     def test_acquisition_config_documenta_todos_os_campos(self):
         texto = _doc(AcquisitionConfig)
@@ -100,7 +101,9 @@ class TestDocstringsValidator:
         _validar_numpy(SignatureValidator, "SignatureValidator", parametros=False)
         _validar_numpy(SignatureValidator.__init__, "SignatureValidator.__init__")
         _validar_numpy(SignatureValidator.validate_signature, "validate_signature", parametros=True, retorno=True)
-        texto = _validar_numpy(SignatureValidator.run_full_validation, "run_full_validation", parametros=True, retorno=True)
+        texto = _validar_numpy(
+            SignatureValidator.run_full_validation, "run_full_validation", parametros=True, retorno=True
+        )
         assert "90" in texto
 
     def test_checks_com_faixas_e_unidades(self):
@@ -166,7 +169,12 @@ class TestDocstringsML:
         assert "treinamento" in _doc(ml_models.FlowRegressor.forward)
 
     def test_api_publica_ml(self):
-        for func in (ml_api.predict_event, ml_api.predict_segmentation, ml_api.predict_flow, ml_api.load_model_for_inference):
+        for func in (
+            ml_api.predict_event,
+            ml_api.predict_segmentation,
+            ml_api.predict_flow,
+            ml_api.load_model_for_inference,
+        ):
             _validar_numpy(func, func.__name__, parametros=True, retorno=True, unidade=False)
         assert "0.5" in _doc(ml_api.predict_event)
         assert "m" in _doc(ml_api.predict_flow)
@@ -226,6 +234,6 @@ class TestFormatacaoNapoleon:
                     for i, linha in enumerate(linhas[:-1]):
                         if linha.strip() in SECOES_NUMPY:
                             sub = linhas[i + 1].strip()
-                            assert sub == "-" * len(linha.strip()), (
-                                f"{modulo.__name__}.{alvo.__qualname__}: sublinhado inválido em '{linha.strip()}'"
-                            )
+                            assert sub == "-" * len(
+                                linha.strip()
+                            ), f"{modulo.__name__}.{alvo.__qualname__}: sublinhado inválido em '{linha.strip()}'"

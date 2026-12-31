@@ -73,7 +73,12 @@ AMPLITUDE_TERMICA_FISSURA_PADRAO_K: float = 15.0  # ciclo térmico local na fiss
 #: Materiais do núcleo C++ (nomes em minúsculas, vide mse_material_traits_d) /
 #: C++ core materials (lowercase names, see mse_material_traits_d).
 MATERIAIS_NUCLEO: Tuple[str, ...] = (
-    "tijolo", "pedra", "argamassa", "concreto", "madeira_conifera", "madeira_tropical",
+    "tijolo",
+    "pedra",
+    "argamassa",
+    "concreto",
+    "madeira_conifera",
+    "madeira_tropical",
 )
 MATERIAL_NUCLEO_PADRAO: str = "tijolo"  # material default para α = 5e-7 m²/s (Owczarek 2021)
 
@@ -122,8 +127,7 @@ def delta_penetracao_m(alpha: float, omega: float = OMEGA_DIURNO_RAD_S) -> float
     return float(np.sqrt(2.0 * alpha / omega))
 
 
-def amplitude_analitica_k(x_m: np.ndarray, alpha: float, a0_k: float,
-                          omega: float = OMEGA_DIURNO_RAD_S) -> np.ndarray:
+def amplitude_analitica_k(x_m: np.ndarray, alpha: float, a0_k: float, omega: float = OMEGA_DIURNO_RAD_S) -> np.ndarray:
     """Amplitude da onda térmica harmônica A(x) = A₀·e^(−x/δ) / Harmonic thermal wave amplitude."""
     return a0_k * np.exp(-np.asarray(x_m, dtype=float) / delta_penetracao_m(alpha, omega))
 
@@ -176,8 +180,12 @@ class GeradorAssinaturasMSE:
     JANELA_PONTE_TERMICA_PADRAO_M: float = 2.0
     DURACAO_PADRAO_JANELA_DAS_S: float = 60.0
 
-    def __init__(self, geometria: Optional[GeometriaEstrutura] = None,
-                 acq: Optional[ConfigAquisicaoMSE] = None, seed: Optional[int] = 42):
+    def __init__(
+        self,
+        geometria: Optional[GeometriaEstrutura] = None,
+        acq: Optional[ConfigAquisicaoMSE] = None,
+        seed: Optional[int] = 42,
+    ):
         self.geometria = geometria or GeometriaEstrutura()
         self.acq = acq or ConfigAquisicaoMSE()
         self.n_z = int(self.acq.n_posicoes)
@@ -226,9 +234,15 @@ class GeradorAssinaturasMSE:
         kernel = np.ones(n_amostras) / n_amostras
         return np.convolve(perfil, kernel, mode="same")
 
-    def _perfil_espacial_fissura(self, posicao_fissura_m: float, abertura_mm: float,
-                                 comprimento_transferencia_m: float, l_sr_m: float,
-                                 gauge_m: float, usar_nucleo: bool = True) -> np.ndarray:
+    def _perfil_espacial_fissura(
+        self,
+        posicao_fissura_m: float,
+        abertura_mm: float,
+        comprimento_transferencia_m: float,
+        l_sr_m: float,
+        gauge_m: float,
+        usar_nucleo: bool = True,
+    ) -> np.ndarray:
         """Perfil espacial do pico de fissura (µε) em `self.posicoes` /
         Spatial crack-peak profile (µε) at `self.posicoes`.
 
@@ -245,10 +259,13 @@ class GeradorAssinaturasMSE:
             if fn is not None:
                 try:
                     perfil = np.asarray(
-                        fn(self.posicoes,
-                           np.array([posicao_fissura_m], dtype=float),
-                           np.array([abertura_mm], dtype=float),
-                           float(comprimento_transferencia_m), float(l_sr_m)),
+                        fn(
+                            self.posicoes,
+                            np.array([posicao_fissura_m], dtype=float),
+                            np.array([abertura_mm], dtype=float),
+                            float(comprimento_transferencia_m),
+                            float(l_sr_m),
+                        ),
                         dtype=float,
                     )
                     # O núcleo retorna strain absoluto (pico = w/L_t); o gerador
@@ -263,9 +280,16 @@ class GeradorAssinaturasMSE:
         forma = np.exp(-0.5 * ((self.posicoes - posicao_fissura_m) / l_sr_m) ** 2)
         return self._media_movel_gauge(forma, gauge_m)
 
-    def _campo_termico(self, n_t: int, fs_hz: float, alpha: float, a0_k: float,
-                       incluir_anual: bool, rugosidade_k: float,
-                       usar_nucleo: bool = True) -> np.ndarray:
+    def _campo_termico(
+        self,
+        n_t: int,
+        fs_hz: float,
+        alpha: float,
+        a0_k: float,
+        incluir_anual: bool,
+        rugosidade_k: float,
+        usar_nucleo: bool = True,
+    ) -> np.ndarray:
         """Campo térmico harmônico (n_t, n_z) da solução analítica 1D + ruído /
         Harmonic thermal field (n_t, n_z) from the 1D analytical solution + noise.
 
@@ -292,8 +316,7 @@ class GeradorAssinaturasMSE:
                 amplitudes = np.full(n_t, a0_k)
                 try:
                     campo = np.asarray(
-                        fn(material, self._profundidades, tempos_cpp, amplitudes,
-                           PERIODO_DIURNO_S, False),
+                        fn(material, self._profundidades, tempos_cpp, amplitudes, PERIODO_DIURNO_S, False),
                         dtype=float,
                     )
                 except (TypeError, ValueError):
@@ -313,9 +336,14 @@ class GeradorAssinaturasMSE:
             campo = campo + self._rng.normal(0.0, rugosidade_k, (n_t, self.n_z))
         return campo
 
-    def _finalizar(self, dts: Optional[np.ndarray], dss: Optional[np.ndarray],
-                   das: Optional[np.ndarray], signature_type: TipoAssinaturaMSE,
-                   parameters: Dict) -> Dict:
+    def _finalizar(
+        self,
+        dts: Optional[np.ndarray],
+        dss: Optional[np.ndarray],
+        das: Optional[np.ndarray],
+        signature_type: TipoAssinaturaMSE,
+        parameters: Dict,
+    ) -> Dict:
         """Monta o dicionário canônico de retorno / Builds the canonical return dict."""
         return {
             "dts": dts,
@@ -329,11 +357,17 @@ class GeradorAssinaturasMSE:
     # ASSINATURAS TÉRMICAS (DTS) / THERMAL SIGNATURES (DTS)
     # ─────────────────────────────────────────────────────────
 
-    def difusao_termica_parede(self, alpha: float = 5e-7, amplitude_superficial_k: float = 20.0,
-                               incluir_anual: bool = False, temperatura_base_c: float = 20.0,
-                               rugosidade_termica_k: float = 0.05, usar_nucleo: bool = True,
-                               material: Optional[str] = None,
-                               orientacao: str = "transversal") -> Dict:
+    def difusao_termica_parede(
+        self,
+        alpha: float = 5e-7,
+        amplitude_superficial_k: float = 20.0,
+        incluir_anual: bool = False,
+        temperatura_base_c: float = 20.0,
+        rugosidade_termica_k: float = 0.05,
+        usar_nucleo: bool = True,
+        material: Optional[str] = None,
+        orientacao: str = "transversal",
+    ) -> Dict:
         """Difusão térmica 1D em parede de alvenaria ou viga de madeira.
 
         Superposição harmônica do ciclo diário (T = 86400 s; opcionalmente o
@@ -373,11 +407,20 @@ class GeradorAssinaturasMSE:
         if material is not None:
             alpha = difusividade_por_orientacao(resolver_material(material), orientacao)
         n_t = self.acq.n_amostras_dts
-        campo = self._campo_termico(n_t, self.acq.fs_dts_hz, alpha, amplitude_superficial_k,
-                                    incluir_anual, rugosidade_termica_k, usar_nucleo=usar_nucleo)
+        campo = self._campo_termico(
+            n_t,
+            self.acq.fs_dts_hz,
+            alpha,
+            amplitude_superficial_k,
+            incluir_anual,
+            rugosidade_termica_k,
+            usar_nucleo=usar_nucleo,
+        )
         dts = temperatura_base_c + campo
         return self._finalizar(
-            dts=dts, dss=None, das=None,
+            dts=dts,
+            dss=None,
+            das=None,
             signature_type=TipoAssinaturaMSE.DIFUSAO_TERMICA_PAREDE,
             parameters={
                 "alpha_m2_s": alpha,
@@ -389,13 +432,20 @@ class GeradorAssinaturasMSE:
             },
         )
 
-    def ponte_termica_fissura(self, posicao_fissura_m: float, offset_k: float = 3.0,
-                              alpha: float = 5e-7, amplitude_superficial_k: float = 20.0,
-                              incluir_anual: bool = False, janela_m: float = JANELA_PONTE_TERMICA_PADRAO_M,
-                              amplificacao_local: float = 2.0, reducao_defasagem: float = 0.5,
-                              temperatura_base_c: float = 20.0,
-                              rugosidade_termica_k: float = 0.05,
-                              usar_nucleo: bool = True) -> Dict:
+    def ponte_termica_fissura(
+        self,
+        posicao_fissura_m: float,
+        offset_k: float = 3.0,
+        alpha: float = 5e-7,
+        amplitude_superficial_k: float = 20.0,
+        incluir_anual: bool = False,
+        janela_m: float = JANELA_PONTE_TERMICA_PADRAO_M,
+        amplificacao_local: float = 2.0,
+        reducao_defasagem: float = 0.5,
+        temperatura_base_c: float = 20.0,
+        rugosidade_termica_k: float = 0.05,
+        usar_nucleo: bool = True,
+    ) -> Dict:
         """Ponte térmica associada a fissura aberta / Thermal bridge of an open crack.
 
         Campo térmico de parede (vide `difusao_termica_parede`) acrescido de:
@@ -425,8 +475,9 @@ class GeradorAssinaturasMSE:
         n_t = self.acq.n_amostras_dts
         fs = self.acq.fs_dts_hz
         t = self._eixo_tempo(fs, n_t)
-        campo = self._campo_termico(n_t, fs, alpha, amplitude_superficial_k,
-                                    incluir_anual, rugosidade_termica_k, usar_nucleo=usar_nucleo)
+        campo = self._campo_termico(
+            n_t, fs, alpha, amplitude_superficial_k, incluir_anual, rugosidade_termica_k, usar_nucleo=usar_nucleo
+        )
         omega = OMEGA_DIURNO_RAD_S
         delta_d = delta_penetracao_m(alpha, omega)
         perfil = np.exp(-0.5 * ((self.posicoes - posicao_fissura_m) / (janela_m / 2.0)) ** 2)
@@ -436,7 +487,9 @@ class GeradorAssinaturasMSE:
         campo = campo + offset_k * perfil[None, :]
         dts = temperatura_base_c + campo
         return self._finalizar(
-            dts=dts, dss=None, das=None,
+            dts=dts,
+            dss=None,
+            das=None,
             signature_type=TipoAssinaturaMSE.PONTE_TERMICA_FISSURA,
             parameters={
                 "posicao_fissura_m": posicao_fissura_m,
@@ -452,20 +505,30 @@ class GeradorAssinaturasMSE:
     # ASSINATURAS DE DEFORMAÇÃO (DSS/Brillouin) / STRAIN SIGNATURES (DSS)
     # ─────────────────────────────────────────────────────────
 
-    def fissura_dss(self, posicao_fissura_m: float, abertura_mm: float = 0.4,
-                    taxa_creep_ue_dia: float = 10.0, comprimento_transferencia_m: float = 0.1,
-                    l_sr_m: float = L_SR_PADRAO_M, gauge_m: float = 0.5,
-                    incluir_termico: bool = True, temperatura_ref_c: float = 20.0,
-                    coef_expansao_termica: float = CTE_TIJOLO_PADRAO,
-                    ciclo_sazonal: bool = False,
-                    amplitude_termica_fissura_k: float = AMPLITUDE_TERMICA_FISSURA_PADRAO_K,
-                    amplitude_termica_cabo_k: float = 20.0,
-                    alpha: float = 5e-7, rugosidade_dss_ue: float = 5.0,
-                    usar_nucleo: bool = True,
-                    material: Optional[str] = None, orientacao: str = "longitudinal",
-                    ur_pct: Optional[np.ndarray] = None, tau_higro_s: Optional[float] = None,
-                    ur_referencia_pct: float = 65.0,
-                    fator_mecanossorptivo_ue_dia_pct: float = 0.05) -> Dict:
+    def fissura_dss(
+        self,
+        posicao_fissura_m: float,
+        abertura_mm: float = 0.4,
+        taxa_creep_ue_dia: float = 10.0,
+        comprimento_transferencia_m: float = 0.1,
+        l_sr_m: float = L_SR_PADRAO_M,
+        gauge_m: float = 0.5,
+        incluir_termico: bool = True,
+        temperatura_ref_c: float = 20.0,
+        coef_expansao_termica: float = CTE_TIJOLO_PADRAO,
+        ciclo_sazonal: bool = False,
+        amplitude_termica_fissura_k: float = AMPLITUDE_TERMICA_FISSURA_PADRAO_K,
+        amplitude_termica_cabo_k: float = 20.0,
+        alpha: float = 5e-7,
+        rugosidade_dss_ue: float = 5.0,
+        usar_nucleo: bool = True,
+        material: Optional[str] = None,
+        orientacao: str = "longitudinal",
+        ur_pct: Optional[np.ndarray] = None,
+        tau_higro_s: Optional[float] = None,
+        ur_referencia_pct: float = 65.0,
+        fator_mecanossorptivo_ue_dia_pct: float = 0.05,
+    ) -> Dict:
         """Abertura de fissura ativa medida por DSS (Brillouin), em alvenaria ou madeira.
 
         Fissura ativa = pico localizado ε ≈ w/L_t (Glisic & Inaudi 2012), com
@@ -511,9 +574,9 @@ class GeradorAssinaturasMSE:
         fs = self.acq.fs_dss_hz
         t = self._eixo_tempo(fs, n_t)
         pico_ue = abertura_mm * 1e-3 / comprimento_transferencia_m * 1e6
-        forma = self._perfil_espacial_fissura(posicao_fissura_m, abertura_mm,
-                                              comprimento_transferencia_m, l_sr_m,
-                                              gauge_m, usar_nucleo=usar_nucleo)
+        forma = self._perfil_espacial_fissura(
+            posicao_fissura_m, abertura_mm, comprimento_transferencia_m, l_sr_m, gauge_m, usar_nucleo=usar_nucleo
+        )
         dias = t / 86400.0
         beta_ur = beta_higro_ue_rh(props, orientacao)
         tau_efetivo = float(tau_higro_s) if tau_higro_s is not None else float(props.tau_higro_padrao_s)
@@ -521,8 +584,9 @@ class GeradorAssinaturasMSE:
             ur_arr = np.asarray(ur_pct, dtype=float)
             if ur_arr.ndim != 1 or ur_arr.shape[0] != n_t:
                 raise ValueError(f"ur_pct deve ter shape ({n_t},); recebido {ur_arr.shape}")
-            higro_1d = calcular_strain_higroscopico(ur_arr, 1.0 / fs, tau_efetivo, beta_ur,
-                                                    ur_referencia_pct=ur_referencia_pct)
+            higro_1d = calcular_strain_higroscopico(
+                ur_arr, 1.0 / fs, tau_efetivo, beta_ur, ur_referencia_pct=ur_referencia_pct
+            )
             amplitude_ur = float(np.nanmax(ur_arr) - np.nanmin(ur_arr))
             creep_extra = taxa_creep_ue_dia * fator_mecanossorptivo_ue_dia_pct * amplitude_ur * dias
             componente_higro = (higro_1d + creep_extra)[:, None] * forma[None, :]
@@ -541,14 +605,15 @@ class GeradorAssinaturasMSE:
         dss = dss + componente_termico_local + componente_higro
         componente_cabo = np.zeros((n_t, self.n_z))
         if incluir_termico:
-            campo_t = self._campo_termico(n_t, fs, alpha, amplitude_termica_cabo_k,
-                                          ciclo_sazonal, rugosidade_k=0.05)
+            campo_t = self._campo_termico(n_t, fs, alpha, amplitude_termica_cabo_k, ciclo_sazonal, rugosidade_k=0.05)
             componente_cabo = self.CROSS_BRILLOUIN * campo_t * 1e6
             dss = dss + componente_cabo
         if rugosidade_dss_ue > 0.0:
             dss = dss + self._rng.normal(0.0, rugosidade_dss_ue, (n_t, self.n_z))
         return self._finalizar(
-            dts=None, dss=dss, das=None,
+            dts=None,
+            dss=dss,
+            das=None,
             signature_type=TipoAssinaturaMSE.FISSURA_DSS,
             parameters={
                 "posicao_fissura_m": posicao_fissura_m,
@@ -572,11 +637,16 @@ class GeradorAssinaturasMSE:
             },
         )
 
-    def recalque_diferencial(self, taxa_ue_dia: float = 5.0, n_episodios: int = 3,
-                             taxa_episodio_ue_dia: float = 25.0,
-                             posicao_episodio_m: Optional[float] = None,
-                             largura_episodio_m: Optional[float] = None,
-                             extremidade: str = "fim", rugosidade_dss_ue: float = 5.0) -> Dict:
+    def recalque_diferencial(
+        self,
+        taxa_ue_dia: float = 5.0,
+        n_episodios: int = 3,
+        taxa_episodio_ue_dia: float = 25.0,
+        posicao_episodio_m: Optional[float] = None,
+        largura_episodio_m: Optional[float] = None,
+        extremidade: str = "fim",
+        rugosidade_dss_ue: float = 5.0,
+    ) -> Dict:
         """Recalque diferencial de fundação / Differential foundation settlement.
 
         Deriva lenta de deformação espacialmente gradiente (maior numa
@@ -627,7 +697,9 @@ class GeradorAssinaturasMSE:
         if rugosidade_dss_ue > 0.0:
             dss = dss + self._rng.normal(0.0, rugosidade_dss_ue, (n_t, self.n_z))
         return self._finalizar(
-            dts=None, dss=dss, das=None,
+            dts=None,
+            dss=dss,
+            das=None,
             signature_type=TipoAssinaturaMSE.RECALQUE_DIFERENCIAL,
             parameters={
                 "taxa_ue_dia": taxa_ue_dia,
@@ -644,9 +716,11 @@ class GeradorAssinaturasMSE:
     def _vento(self, t: np.ndarray, amplitude_ue: float = 0.5) -> np.ndarray:
         """Vento: conteúdo contínuo < 1–5 Hz / Wind: continuous content below 1–5 Hz."""
         fases = self._rng.uniform(0.0, 2.0 * np.pi, 3)
-        sinal = (np.sin(2.0 * np.pi * 0.7 * t + fases[0])
-                 + 0.6 * np.sin(2.0 * np.pi * 1.7 * t + fases[1])
-                 + 0.4 * np.sin(2.0 * np.pi * 3.1 * t + fases[2]))
+        sinal = (
+            np.sin(2.0 * np.pi * 0.7 * t + fases[0])
+            + 0.6 * np.sin(2.0 * np.pi * 1.7 * t + fases[1])
+            + 0.4 * np.sin(2.0 * np.pi * 3.1 * t + fases[2])
+        )
         return amplitude_ue * sinal[:, None]
 
     def _trafego(self, t: np.ndarray, fs: float, amplitude_ue: float = 1.0) -> np.ndarray:
@@ -660,8 +734,7 @@ class GeradorAssinaturasMSE:
         centro = (z0 + velocidade * t) % comprimento
         envelope = np.exp(-0.5 * ((self.posicoes[None, :] - centro[:, None]) / largura) ** 2)
         f2 = float(self._rng.uniform(50.0, min(500.0, 0.45 * fs)))
-        return amplitude_ue * (np.sin(2.0 * np.pi * f_k * t)
-                               + 0.3 * np.sin(2.0 * np.pi * f2 * t))[:, None] * envelope
+        return amplitude_ue * (np.sin(2.0 * np.pi * f_k * t) + 0.3 * np.sin(2.0 * np.pi * f2 * t))[:, None] * envelope
 
     def _pedestres(self, t: np.ndarray, fs: float, amplitude_ue: float = 0.8) -> np.ndarray:
         """Pedestres: rajadas periódicas 50–300 Hz / Pedestrians: periodic 50–300 Hz bursts."""
@@ -698,13 +771,24 @@ class GeradorAssinaturasMSE:
             n_decay = min(n_t - i0, int(3.0 / (amortecimento * omega) * fs) + 1)
             if n_decay <= 0:
                 continue
-            tt = t[i0:i0 + n_decay] - t_k
-            sinal[i0:i0 + n_decay, :] += (amplitude_ue * np.sin(omega * tt)
-                                          * np.exp(-amortecimento * omega * tt))[:, None]
+            tt = t[i0 : i0 + n_decay] - t_k  # noqa: E203
+            sinal[i0 : i0 + n_decay, :] += (  # noqa: E203
+                amplitude_ue * np.sin(omega * tt) * np.exp(-amortecimento * omega * tt)
+            )[:, None]
         return sinal
 
-    def _adicionar_impulso_ae(self, das: np.ndarray, forma: np.ndarray, i0: int, n_t: int,
-                              fs: float, f_k: float, dur_k: float, amp_k: float, fn) -> bool:
+    def _adicionar_impulso_ae(
+        self,
+        das: np.ndarray,
+        forma: np.ndarray,
+        i0: int,
+        n_t: int,
+        fs: float,
+        f_k: float,
+        dur_k: float,
+        amp_k: float,
+        fn,
+    ) -> bool:
         """Sobrepõe o transiente AE via núcleo C++; True se aplicado /
         Overlays the AE transient via the C++ core; True when applied.
 
@@ -728,9 +812,18 @@ class GeradorAssinaturasMSE:
         das[i0:, :] += evento[:, None] * forma[None, :]
         return True
 
-    def _adicionar_ringing_modal(self, das: np.ndarray, forma: np.ndarray, i0: int, n_t: int,
-                                 fs: float, f_r: float, amortecimento: float,
-                                 amp_k: float, fn) -> bool:
+    def _adicionar_ringing_modal(
+        self,
+        das: np.ndarray,
+        forma: np.ndarray,
+        i0: int,
+        n_t: int,
+        fs: float,
+        f_r: float,
+        amortecimento: float,
+        amp_k: float,
+        fn,
+    ) -> bool:
         """Sobrepõe o ringing modal via núcleo C++; True se aplicado /
         Overlays the modal ringing via the C++ core; True when applied.
 
@@ -746,23 +839,28 @@ class GeradorAssinaturasMSE:
             anel = np.asarray(fn(n_ring, fs, f_r, amortecimento, 2.0 * amp_k), dtype=float)
         except (TypeError, ValueError):
             return False
-        das[i0:i0 + n_ring, :] += anel[:, None] * forma[None, :]
+        das[i0 : i0 + n_ring, :] += anel[:, None] * forma[None, :]  # noqa: E203
         return True
 
-    def emissao_acustica_fissura(self, posicao_fissura_m: float, n_eventos: int = 8,
-                                 faixa_hz: Tuple[float, float] = (50.0, 500.0),
-                                 duracao_s: Tuple[float, float] = (0.01, 0.2),
-                                 degrau_ue=100.0,
-                                 amplitude_burst_ue: Tuple[float, float] = (0.5, 2.0),
-                                 faixa_modal_hz: Tuple[float, float] = (1.0, 5.0),
-                                 amortecimento_modal: float = 0.03,
-                                 duracao_janela_s: Optional[float] = None,
-                                 l_sr_m: float = L_SR_PADRAO_M, gauge_m: float = 0.5,
-                                 rugosidade_das_ue: float = 0.5,
-                                 incluir_ruido_ambiental: bool = False,
-                                 usar_nucleo: bool = True,
-                                 resposta_das_realista: bool = False,
-                                 comprimento_gauge_das_m: float = 2.0) -> Dict:
+    def emissao_acustica_fissura(
+        self,
+        posicao_fissura_m: float,
+        n_eventos: int = 8,
+        faixa_hz: Tuple[float, float] = (50.0, 500.0),
+        duracao_s: Tuple[float, float] = (0.01, 0.2),
+        degrau_ue=100.0,
+        amplitude_burst_ue: Tuple[float, float] = (0.5, 2.0),
+        faixa_modal_hz: Tuple[float, float] = (1.0, 5.0),
+        amortecimento_modal: float = 0.03,
+        duracao_janela_s: Optional[float] = None,
+        l_sr_m: float = L_SR_PADRAO_M,
+        gauge_m: float = 0.5,
+        rugosidade_das_ue: float = 0.5,
+        incluir_ruido_ambiental: bool = False,
+        usar_nucleo: bool = True,
+        resposta_das_realista: bool = False,
+        comprimento_gauge_das_m: float = 2.0,
+    ) -> Dict:
         """Emissão acústica de fissura ativa (DAS) / Active crack acoustic emission (DAS).
 
         Eventos impulsivos na banda 50–500 Hz (conteúdo até 1–2 kHz), com
@@ -843,9 +941,9 @@ class GeradorAssinaturasMSE:
                 omega_r = 2.0 * np.pi * f_r
                 n_ring = min(n_t - i0, int(5.0 / (amortecimento_modal * omega_r) * fs) + 1)
                 if n_ring > 0:
-                    tr = t[i0:i0 + n_ring] - t_k
+                    tr = t[i0 : i0 + n_ring] - t_k  # noqa: E203
                     anel = (2.0 * amp_k) * np.sin(omega_r * tr) * np.exp(-amortecimento_modal * omega_r * tr)
-                    das[i0:i0 + n_ring, :] += anel[:, None] * forma[None, :]
+                    das[i0 : i0 + n_ring, :] += anel[:, None] * forma[None, :]  # noqa: E203
             degrau_k = float(degrau_ue) if np.isscalar(degrau_ue) else float(self._rng.uniform(*degrau_ue))
             i_degrau = min(n_t - 1, i0 + int(dur_k * fs))
             passos[i_degrau] += degrau_k
@@ -861,7 +959,9 @@ class GeradorAssinaturasMSE:
         if rugosidade_das_ue > 0.0:
             das = das + self._rng.normal(0.0, rugosidade_das_ue, (n_t, self.n_z))
         return self._finalizar(
-            dts=None, dss=None, das=das,
+            dts=None,
+            dss=None,
+            das=das,
             signature_type=TipoAssinaturaMSE.EMISSAO_ACUSTICA_FISSURA,
             parameters={
                 "posicao_fissura_m": posicao_fissura_m,
@@ -877,10 +977,16 @@ class GeradorAssinaturasMSE:
             },
         )
 
-    def vibracao_modal(self, f1: float = 1.5, razao_torcao: float = 2.2,
-                       amortecimento: float = 0.03, amplitude_modal_ue: float = 2.0,
-                       duracao_janela_s: Optional[float] = None,
-                       vento: bool = True, trafego_fraco: bool = True) -> Dict:
+    def vibracao_modal(
+        self,
+        f1: float = 1.5,
+        razao_torcao: float = 2.2,
+        amortecimento: float = 0.03,
+        amplitude_modal_ue: float = 2.0,
+        duracao_janela_s: Optional[float] = None,
+        vento: bool = True,
+        trafego_fraco: bool = True,
+    ) -> Dict:
         """Vibração modal de torre de alvenaria / Masonry-tower modal vibration.
 
         Fundo modal contínuo: flexão fundamental f1 (1–5 Hz) e modo de
@@ -911,8 +1017,9 @@ class GeradorAssinaturasMSE:
         fase2 = float(self._rng.uniform(0.0, 2.0 * np.pi))
         env1 = 0.6 + 0.4 * np.sin(2.0 * np.pi * 0.07 * t + fase1)
         env2 = 0.6 + 0.4 * np.sin(2.0 * np.pi * 0.05 * t + fase2)
-        resposta = amplitude_modal_ue * (env1 * np.sin(2.0 * np.pi * f1 * t)
-                                         + 0.7 * env2 * np.sin(2.0 * np.pi * f1 * razao_torcao * t))
+        resposta = amplitude_modal_ue * (
+            env1 * np.sin(2.0 * np.pi * f1 * t) + 0.7 * env2 * np.sin(2.0 * np.pi * f1 * razao_torcao * t)
+        )
         das = das + resposta[:, None]
         if vento:
             das = das + self._vento(t)
@@ -920,7 +1027,9 @@ class GeradorAssinaturasMSE:
             das = das + self._trafego(t, fs, amplitude_ue=0.2)
         das = das + self._rng.normal(0.0, 0.1, (n_t, self.n_z))
         return self._finalizar(
-            dts=None, dss=None, das=das,
+            dts=None,
+            dss=None,
+            das=das,
             signature_type=TipoAssinaturaMSE.VIBRACAO_MODAL,
             parameters={
                 "f1_hz": f1,
@@ -931,10 +1040,15 @@ class GeradorAssinaturasMSE:
             },
         )
 
-    def ruido_ambiental(self, trafego: bool = True, pedestres: bool = False,
-                        vento: bool = True, sinos: bool = False,
-                        duracao_janela_s: Optional[float] = None,
-                        rugosidade_base_ue: float = 0.3) -> Dict:
+    def ruido_ambiental(
+        self,
+        trafego: bool = True,
+        pedestres: bool = False,
+        vento: bool = True,
+        sinos: bool = False,
+        duracao_janela_s: Optional[float] = None,
+        rugosidade_base_ue: float = 0.3,
+    ) -> Dict:
         """Ruído ambiente urbano / Urban ambient noise.
 
         Combina os fundos característicos: tráfego (10–40 Hz + energia
@@ -969,7 +1083,9 @@ class GeradorAssinaturasMSE:
         if rugosidade_base_ue > 0.0:
             das = das + self._rng.normal(0.0, rugosidade_base_ue, (n_t, self.n_z))
         return self._finalizar(
-            dts=None, dss=None, das=das,
+            dts=None,
+            dss=None,
+            das=das,
             signature_type=TipoAssinaturaMSE.RUIDO_AMBIENTAL,
             parameters={
                 "trafego": bool(trafego),
@@ -984,22 +1100,47 @@ class GeradorAssinaturasMSE:
     # CENÁRIO MULTIMODAL / MULTIMODAL SCENARIO
     # ─────────────────────────────────────────────────────────
 
-    _CHAVES_DTS = ("alpha", "amplitude_superficial_k", "incluir_anual", "janela_m",
-                   "amplificacao_local", "reducao_defasagem", "rugosidade_termica_k")
-    _CHAVES_DSS = ("comprimento_transferencia_m", "temperatura_ref_c", "ciclo_sazonal",
-                   "amplitude_termica_fissura_k", "amplitude_termica_cabo_k",
-                   "taxa_creep_ue_dia", "rugosidade_dss_ue")
-    _CHAVES_DAS = ("faixa_hz", "duracao_s", "degrau_ue", "amplitude_burst_ue",
-                   "faixa_modal_hz", "amortecimento_modal", "rugosidade_das_ue",
-                   "incluir_ruido_ambiental")
+    _CHAVES_DTS = (
+        "alpha",
+        "amplitude_superficial_k",
+        "incluir_anual",
+        "janela_m",
+        "amplificacao_local",
+        "reducao_defasagem",
+        "rugosidade_termica_k",
+    )
+    _CHAVES_DSS = (
+        "comprimento_transferencia_m",
+        "temperatura_ref_c",
+        "ciclo_sazonal",
+        "amplitude_termica_fissura_k",
+        "amplitude_termica_cabo_k",
+        "taxa_creep_ue_dia",
+        "rugosidade_dss_ue",
+    )
+    _CHAVES_DAS = (
+        "faixa_hz",
+        "duracao_s",
+        "degrau_ue",
+        "amplitude_burst_ue",
+        "faixa_modal_hz",
+        "amortecimento_modal",
+        "rugosidade_das_ue",
+        "incluir_ruido_ambiental",
+    )
 
-    def cenario_fissura_multimodal(self, posicao_fissura_m: float = 50.0,
-                                   abertura_mm: float = 0.4, taxa_creep_ue_dia: float = 10.0,
-                                   offset_ponte_k: float = 3.0, n_eventos_das: int = 8,
-                                   incluir_termico: bool = True,
-                                   coef_expansao_termica: float = CTE_TIJOLO_PADRAO,
-                                   duracao_janela_das_s: Optional[float] = None,
-                                   **kwargs) -> Dict:
+    def cenario_fissura_multimodal(
+        self,
+        posicao_fissura_m: float = 50.0,
+        abertura_mm: float = 0.4,
+        taxa_creep_ue_dia: float = 10.0,
+        offset_ponte_k: float = 3.0,
+        n_eventos_das: int = 8,
+        incluir_termico: bool = True,
+        coef_expansao_termica: float = CTE_TIJOLO_PADRAO,
+        duracao_janela_das_s: Optional[float] = None,
+        **kwargs,
+    ) -> Dict:
         """Cenário fissura multimodal na mesma posição / Multimodal crack scenario at the same position.
 
         Combina, de forma coerente e na mesma posição, as três assinaturas
@@ -1044,14 +1185,21 @@ class GeradorAssinaturasMSE:
         p_dss.update(comuns_z)
         p_das.update(comuns_z)
         res_dts = self.ponte_termica_fissura(posicao_fissura_m, offset_k=offset_ponte_k, **p_dts)
-        res_dss = self.fissura_dss(posicao_fissura_m, abertura_mm=abertura_mm,
-                                   taxa_creep_ue_dia=taxa_creep_ue_dia,
-                                   incluir_termico=incluir_termico,
-                                   coef_expansao_termica=coef_expansao_termica, **p_dss)
-        res_das = self.emissao_acustica_fissura(posicao_fissura_m, n_eventos=n_eventos_das,
-                                                duracao_janela_s=duracao_janela_das_s, **p_das)
+        res_dss = self.fissura_dss(
+            posicao_fissura_m,
+            abertura_mm=abertura_mm,
+            taxa_creep_ue_dia=taxa_creep_ue_dia,
+            incluir_termico=incluir_termico,
+            coef_expansao_termica=coef_expansao_termica,
+            **p_dss,
+        )
+        res_das = self.emissao_acustica_fissura(
+            posicao_fissura_m, n_eventos=n_eventos_das, duracao_janela_s=duracao_janela_das_s, **p_das
+        )
         return self._finalizar(
-            dts=res_dts["dts"], dss=res_dss["dss"], das=res_das["das"],
+            dts=res_dts["dts"],
+            dss=res_dss["dss"],
+            das=res_das["das"],
             signature_type=TipoAssinaturaMSE.CENARIO_FISSURA_MULTIMODAL,
             parameters={
                 "posicao_fissura_m": posicao_fissura_m,
@@ -1134,50 +1282,68 @@ class GeradorAssinaturasMSE:
 
         # UR: sótão/cobertura ventilada tem oscilação diária mais intensa que a nave interna.
         ur_pct = constroi_serie_ur(
-            n_t, fs, ur_base_pct=ur_base_pct,
+            n_t,
+            fs,
+            ur_base_pct=ur_base_pct,
             amplitude_diaria_pct=ur_amplitude_diaria_pct,
             amplitude_semanal_pct=ur_amplitude_semanal_pct,
             fase_diaria_rad=-0.5 * np.pi,
-            rng=self._rng, ruido_pct=0.4,
+            rng=self._rng,
+            ruido_pct=0.4,
         )
 
         # DSS: fissuras nas duas subestruturas + higroscopia na madeira + efeito do cabo.
         pico_alv = abertura_alvenaria_mm * 1e-3 / 0.1 * 1e6
-        forma_alv = self._perfil_espacial_fissura(posicao_fissura_alvenaria_m, abertura_alvenaria_mm,
-                                                  0.1, self.L_SR_PADRAO_M, 0.5)
+        forma_alv = self._perfil_espacial_fissura(
+            posicao_fissura_alvenaria_m, abertura_alvenaria_mm, 0.1, self.L_SR_PADRAO_M, 0.5
+        )
         pico_mad = abertura_madeira_mm * 1e-3 / 0.15 * 1e6
-        forma_mad = self._perfil_espacial_fissura(posicao_fissura_madeira_m, abertura_madeira_mm,
-                                                  0.15, self.L_SR_PADRAO_M, 0.5)
+        forma_mad = self._perfil_espacial_fissura(
+            posicao_fissura_madeira_m, abertura_madeira_mm, 0.15, self.L_SR_PADRAO_M, 0.5
+        )
         dias = t / 86400.0
         cte_mad_ue_k = cte_por_orientacao(props_mad, orientacao_madeira) * 1e6
         beta_ur = beta_higro_ue_rh(props_mad, orientacao_madeira)
         higro_1d = calcular_strain_higroscopico(
-            ur_pct, 1.0 / fs, props_mad.tau_higro_padrao_s, beta_ur, ur_referencia_pct=ur_base_pct,
+            ur_pct,
+            1.0 / fs,
+            props_mad.tau_higro_padrao_s,
+            beta_ur,
+            ur_referencia_pct=ur_base_pct,
         )
-        mecanossorptivo_1d = (taxa_creep_madeira_ue_dia * 0.05
-                              * float(np.nanmax(ur_pct) - np.nanmin(ur_pct)) * dias)
+        mecanossorptivo_1d = taxa_creep_madeira_ue_dia * 0.05 * float(np.nanmax(ur_pct) - np.nanmin(ur_pct)) * dias
         termico_local_mad = cte_mad_ue_k * 15.0 * np.sin(OMEGA_DIURNO_RAD_S * t)
 
-        mecanico_ue = (
-            (pico_alv + taxa_creep_alvenaria_ue_dia * dias)[:, None] * forma_alv[None, :]
-            + (pico_mad + taxa_creep_madeira_ue_dia * dias + mecanossorptivo_1d)[:, None] * forma_mad[None, :]
-        )
+        mecanico_ue = (pico_alv + taxa_creep_alvenaria_ue_dia * dias)[:, None] * forma_alv[None, :] + (
+            pico_mad + taxa_creep_madeira_ue_dia * dias + mecanossorptivo_1d
+        )[:, None] * forma_mad[None, :]
         higro_ue = higro_1d[:, None] * forma_mad[None, :]
         cabo_ue = self.CROSS_BRILLOUIN * campo_t * 1e6 if incluir_termico else np.zeros_like(dts)
-        dss = (mecanico_ue + higro_ue
-               + (5.6 * 15.0 * np.sin(OMEGA_DIURNO_RAD_S * t))[:, None] * forma_alv[None, :]
-               + termico_local_mad[:, None] * forma_mad[None, :]
-               + cabo_ue + self._rng.normal(0.0, 4.0, (n_t, self.n_z)))
+        dss = (
+            mecanico_ue
+            + higro_ue
+            + (5.6 * 15.0 * np.sin(OMEGA_DIURNO_RAD_S * t))[:, None] * forma_alv[None, :]
+            + termico_local_mad[:, None] * forma_mad[None, :]
+            + cabo_ue
+            + self._rng.normal(0.0, 4.0, (n_t, self.n_z))
+        )
 
         # DAS: emissão acústica localizada na viga de madeira com filtro de gauge.
         res_das = self.emissao_acustica_fissura(
-            posicao_fissura_madeira_m, n_eventos=n_eventos_das,
-            faixa_hz=(60.0, 400.0), degrau_ue=35.0, amplitude_burst_ue=(15.0, 30.0),
-            faixa_modal_hz=(1.5, 4.5), duracao_janela_s=duracao_janela_das_s,
-            rugosidade_das_ue=0.5, resposta_das_realista=resposta_das_realista,
+            posicao_fissura_madeira_m,
+            n_eventos=n_eventos_das,
+            faixa_hz=(60.0, 400.0),
+            degrau_ue=35.0,
+            amplitude_burst_ue=(15.0, 30.0),
+            faixa_modal_hz=(1.5, 4.5),
+            duracao_janela_s=duracao_janela_das_s,
+            rugosidade_das_ue=0.5,
+            resposta_das_realista=resposta_das_realista,
         )
         return self._finalizar(
-            dts=dts, dss=dss, das=res_das["das"],
+            dts=dts,
+            dss=dss,
+            das=res_das["das"],
             signature_type=TipoAssinaturaMSE.CENARIO_IGREJA_COLONIAL_MISTA,
             parameters={
                 "posicao_fissura_alvenaria_m": posicao_fissura_alvenaria_m,

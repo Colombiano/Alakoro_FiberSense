@@ -13,8 +13,6 @@ from .dasdae import (
     DASDAEAdapter,
     alakoro_to_dascore,
     dascore_to_alakoro,
-    alakoro_to_xdas,
-    xdas_to_alakoro,
 )
 from .escape_hatches import (
     to_numpy,

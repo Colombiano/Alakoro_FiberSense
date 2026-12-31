@@ -4,12 +4,19 @@ Ontology Tests
 """
 
 import pytest
-from datetime import datetime
 
 from alakoro.ontology import (
-    OntologyModel, Well, Wellbore, Completion, FiberOpticCable,
-    Interrogator, DASMeasurement, DTSMeasurement, DSSMeasurement,
-    JouleThomsonEvent, LeakEvent, FlowEvent, WarmBackEvent,
+    OntologyModel,
+    Well,
+    Wellbore,
+    Completion,
+    FiberOpticCable,
+    Interrogator,
+    DASMeasurement,
+    DTSMeasurement,
+    DSSMeasurement,
+    JouleThomsonEvent,
+    LeakEvent,
     SignatureOntologyBridge,
 )
 from alakoro.simulation import SignatureGenerator, WellGeometry, AcquisitionConfig

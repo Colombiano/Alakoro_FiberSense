@@ -115,13 +115,16 @@ class JanelaVisualizacaoMSE(QMainWindow):
 
     COR_MATERIAL_MADEIRA: Tuple[int, int, int] = (255, 190, 60)
 
-    def __init__(self, resultado: Optional[Dict] = None,
-                 posicoes_fissura_m: Optional[Sequence[float]] = None,
-                 eixo_espacial_m: Optional[np.ndarray] = None,
-                 parent: Optional[QWidget] = None,
-                 eventos: Optional[Sequence] = None,
-                 geometria: Optional[GeometriaEstrutura] = None,
-                 mostrar_mecanico: bool = False):
+    def __init__(
+        self,
+        resultado: Optional[Dict] = None,
+        posicoes_fissura_m: Optional[Sequence[float]] = None,
+        eixo_espacial_m: Optional[np.ndarray] = None,
+        parent: Optional[QWidget] = None,
+        eventos: Optional[Sequence] = None,
+        geometria: Optional[GeometriaEstrutura] = None,
+        mostrar_mecanico: bool = False,
+    ):
         super().__init__(parent)
         self.setWindowTitle("Alakoro FiberSense — Visualização MSE (DTS / DSS / DAS)")
 
@@ -183,10 +186,13 @@ class JanelaVisualizacaoMSE(QMainWindow):
     # API PÚBLICA / PUBLIC API
     # ─────────────────────────────────────────────────────────
 
-    def atualizar_resultado(self, resultado: Dict,
-                            posicoes_fissura_m: Optional[Sequence[float]] = None,
-                            eventos: Optional[Sequence] = None,
-                            geometria: Optional[GeometriaEstrutura] = None) -> None:
+    def atualizar_resultado(
+        self,
+        resultado: Dict,
+        posicoes_fissura_m: Optional[Sequence[float]] = None,
+        eventos: Optional[Sequence] = None,
+        geometria: Optional[GeometriaEstrutura] = None,
+    ) -> None:
         """Atualiza heatmaps, eventos, materiais, modo mecânico e legenda /
         Refreshes heatmaps, events, material bands, mechanical mode and legend."""
         if geometria is not None:
@@ -267,9 +273,7 @@ class JanelaVisualizacaoMSE(QMainWindow):
         if marcado and self._dss_mecanico_ue is not None:
             self.viewer_dss.set_data(self._dss_mecanico_ue, title=self.TITULO_DSS_MECANICO)
         else:
-            self.viewer_dss.set_data(
-                np.asarray(self._resultado["dss"], dtype=float), title=self.TITULO_DSS_BRUTO
-            )
+            self.viewer_dss.set_data(np.asarray(self._resultado["dss"], dtype=float), title=self.TITULO_DSS_BRUTO)
 
     @staticmethod
     def _campo_evento(evento: Any, campo: str) -> Any:
@@ -368,8 +372,7 @@ class JanelaVisualizacaoMSE(QMainWindow):
     # ─────────────────────────────────────────────────────────
 
     @staticmethod
-    def _extrair_posicoes_fissura(resultado: Dict,
-                                  posicoes_fissura_m: Optional[Sequence[float]]) -> List[float]:
+    def _extrair_posicoes_fissura(resultado: Dict, posicoes_fissura_m: Optional[Sequence[float]]) -> List[float]:
         """Resolve a lista de posições de fissura (argumento > parâmetros) /
         Resolves the crack-position list (argument > parameters)."""
         if posicoes_fissura_m is not None:
@@ -443,10 +446,21 @@ class JanelaVisualizacaoMSE(QMainWindow):
             return bool(resolver_material(material, usar_cpp=False).is_ortotropico)
         except ValueError:
             nome = str(material).strip().lower()
-            return any(termo in nome for termo in (
-                "madeira", "cedro", "ipê", "ipe", "pinho", "peroba",
-                "jatobá", "jatoba", "maçaranduba", "macaranduba",
-            ))
+            return any(
+                termo in nome
+                for termo in (
+                    "madeira",
+                    "cedro",
+                    "ipê",
+                    "ipe",
+                    "pinho",
+                    "peroba",
+                    "jatobá",
+                    "jatoba",
+                    "maçaranduba",
+                    "macaranduba",
+                )
+            )
 
     @classmethod
     def _rotulo_material(cls, material: Optional[str]) -> str:
@@ -535,8 +549,7 @@ def main() -> None:
     gerador = GeradorAssinaturasMSE(seed=42)
     resultado = gerador.cenario_fissura_multimodal(50.0, n_eventos_das=6)
     posicoes = [resultado["parameters"]["posicao_fissura_m"]]
-    janela = JanelaVisualizacaoMSE(resultado, posicoes_fissura_m=posicoes,
-                                   eixo_espacial_m=gerador.posicoes)
+    janela = JanelaVisualizacaoMSE(resultado, posicoes_fissura_m=posicoes, eixo_espacial_m=gerador.posicoes)
     janela.resize(1500, 620)
     janela.show()
     sys.exit(app.exec())

@@ -22,13 +22,12 @@ try:
         detect_fracture_patterns_d,
         infer_events_d,
     )
+
     _CPP_DISPONIVEL = True
 except ImportError:  # pragma: no cover - extensão opcional
     _CPP_DISPONIVEL = False
 
-pytestmark = pytest.mark.skipif(
-    not _CPP_DISPONIVEL, reason="extensão C++ alakoro_core indisponível"
-)
+pytestmark = pytest.mark.skipif(not _CPP_DISPONIVEL, reason="extensão C++ alakoro_core indisponível")
 
 # Grade sintética enxuta e determinística: 14 s a 10 Hz, 80 canais de 1 m.
 FS = 10.0
@@ -93,27 +92,19 @@ def _cenario_heart(t_hit=8.0, z_hit=40.0, vel=4.0, amp=0.5, duracao=5.0):
         t = T[it]
         z_sup = z_hit - vel * (t_hit - t)
         z_inf = z_hit + vel * (t_hit - t)
-        rate[it] = amp * (
-            np.exp(-0.5 * ((Z - z_sup) / 0.8) ** 2)
-            + np.exp(-0.5 * ((Z - z_inf) / 0.8) ** 2)
-        )
+        rate[it] = amp * (np.exp(-0.5 * ((Z - z_sup) / 0.8) ** 2) + np.exp(-0.5 * ((Z - z_inf) / 0.8) ** 2))
     return rate
 
 
 def _cenario_blue_wings(t_hit=8.0, z_hit=40.0, vel=3.0, amp=0.4):
     """Hit central em tração seguido de flancos compressivos divergentes."""
     rate = np.zeros((N_T, N_Z), dtype=np.float64)
-    rate += 2.0 * np.exp(-0.5 * ((T[:, None] - t_hit) / 0.4) ** 2) * np.exp(
-        -0.5 * ((Z[None, :] - z_hit) / 1.5) ** 2
-    )
+    rate += 2.0 * np.exp(-0.5 * ((T[:, None] - t_hit) / 0.4) ** 2) * np.exp(-0.5 * ((Z[None, :] - z_hit) / 1.5) ** 2)
     for it in range(int(round((t_hit + 0.3) * FS)), N_T - 5):
         t = T[it]
         z_esq = z_hit - vel * (t - t_hit)
         z_dir = z_hit + vel * (t - t_hit)
-        rate[it] -= amp * (
-            np.exp(-0.5 * ((Z - z_esq) / 0.9) ** 2)
-            + np.exp(-0.5 * ((Z - z_dir) / 0.9) ** 2)
-        )
+        rate[it] -= amp * (np.exp(-0.5 * ((Z - z_esq) / 0.9) ** 2) + np.exp(-0.5 * ((Z - z_dir) / 0.9) ** 2))
     return rate
 
 
@@ -133,9 +124,7 @@ class TestComputeStrainRate:
             assert taxa.dtype == np.float64
             assert taxa.shape == strain.shape
             assert taxa.flags["C_CONTIGUOUS"]
-            np.testing.assert_allclose(
-                taxa, np.broadcast_to(inclinacoes, strain.shape), atol=1e-12
-            )
+            np.testing.assert_allclose(taxa, np.broadcast_to(inclinacoes, strain.shape), atol=1e-12)
 
     def test_degrau_preserva_variacao_total_e_simetria(self):
         dt = 0.5
@@ -174,15 +163,15 @@ class TestComputeStrainRate:
         dt = 0.2
         t = np.arange(30, dtype=np.float64) * dt
         strain = np.zeros((30, 6), dtype=np.float64)
-        strain[:, 0] = 5.0 * t + 1.0       # rampa válida
-        strain[:, 1] = 2.0 * t             # rampa com falhas não finitas
+        strain[:, 0] = 5.0 * t + 1.0  # rampa válida
+        strain[:, 1] = 2.0 * t  # rampa com falhas não finitas
         strain[7, 1] = np.nan
         strain[15, 1] = np.inf
         strain[22, 1] = -np.inf
-        strain[:, 2] = 42.0                # canal morto constante
-        strain[:, 3] = 0.0                 # canal morto zerado
-        strain[:, 4] = np.nan              # canal totalmente inválido
-        strain[:, 5] = -np.inf             # canal totalmente não finito
+        strain[:, 2] = 42.0  # canal morto constante
+        strain[:, 3] = 0.0  # canal morto zerado
+        strain[:, 4] = np.nan  # canal totalmente inválido
+        strain[:, 5] = -np.inf  # canal totalmente não finito
 
         for suav in (0, 2):
             taxa = compute_strain_rate_d(strain, dt, suav)
@@ -435,8 +424,8 @@ class TestDetectoresSinteticos:
 
     def test_post_shutin_reversal_preservando_strain_acumulado(self):
         rate = np.zeros((N_T, N_Z), dtype=np.float64)
-        rate[20:80, 36:45] = 0.10   # injeção até t=8 s: ε sobe até +0,6
-        rate[80:, 36:45] = -0.05    # pós-shut-in: dε/dt inverte, ε permanece > 0 (+0,3)
+        rate[20:80, 36:45] = 0.10  # injeção até t=8 s: ε sobe até +0,6
+        rate[80:, 36:45] = -0.05  # pós-shut-in: dε/dt inverte, ε permanece > 0 (+0,3)
         strain = _strain_a_partir_da_taxa(rate, seed=6)
         assert np.all(strain[:, 36:45].mean(axis=1)[80:] > 0.0)
 
@@ -457,8 +446,8 @@ class TestDetectoresSinteticos:
             dt = 1.0 / fs
             nt = int(round(14.0 * fs))
             rate = np.zeros((nt, N_Z), dtype=np.float64)
-            rate[int(round(2.0 * fs)):int(round(8.0 * fs)), 38:43] = 0.2
-            rate[int(round(8.0 * fs)):, 38:43] = -0.1
+            rate[int(round(2.0 * fs)) : int(round(8.0 * fs)), 38:43] = 0.2  # noqa: E203
+            rate[int(round(8.0 * fs)) :, 38:43] = -0.1  # noqa: E203
             rng = np.random.default_rng(7)
             strain = np.cumsum(rate, axis=0) * dt + rng.normal(0.0, 0.0005, rate.shape)
 
@@ -537,7 +526,7 @@ class TestValidacaoENegativos:
     def test_banda_com_largura_incompativel_com_gauge_rejeitada(self, largura_m):
         rate = np.zeros((N_T, N_Z), dtype=np.float64)
         c0 = 40 - largura_m // 2
-        rate[20:120, c0:c0 + largura_m] = 0.25
+        rate[20:120, c0 : c0 + largura_m] = 0.25  # noqa: E203
         strain = _strain_a_partir_da_taxa(rate, seed=8)
         dets = detect_fracture_patterns_d(strain, _meta())
         assert not _por_padrao(dets, "convergence_band")
@@ -547,7 +536,7 @@ class TestValidacaoENegativos:
         # Para gauge = 5 m, a faixa aceita padrão é [1,75 m, 15,0 m].
         rate = np.zeros((N_T, N_Z), dtype=np.float64)
         c0 = 40 - largura_m // 2
-        rate[20:120, c0:c0 + largura_m] = 0.25
+        rate[20:120, c0 : c0 + largura_m] = 0.25  # noqa: E203
         strain = _strain_a_partir_da_taxa(rate, seed=8)
         dets = detect_fracture_patterns_d(strain, _meta())
         bandas = _por_padrao(dets, "convergence_band")
@@ -583,8 +572,7 @@ class TestValidacaoENegativos:
         for it in range(30, 100):
             z_centro = 20.0 + 3.0 * (T[it] - 3.0)
             rate[it] = 0.5 * (
-                np.exp(-0.5 * ((Z - z_centro) / 0.8) ** 2)
-                + np.exp(-0.5 * ((Z - (z_centro + 20.0)) / 0.8) ** 2)
+                np.exp(-0.5 * ((Z - z_centro) / 0.8) ** 2) + np.exp(-0.5 * ((Z - (z_centro + 20.0)) / 0.8) ** 2)
             )
         strain = _strain_a_partir_da_taxa(rate, seed=9)
         dets = detect_fracture_patterns_d(strain, _meta())

@@ -52,6 +52,20 @@ import numpy as np
 from scipy.ndimage import median_filter
 from scipy.signal import butter, hilbert, sosfiltfilt, welch
 
+from ..ontology.events import (
+    AberturaFissuraTermicaEvento,
+    AnomaliaTermicaEvento,
+    DanoModalEvento,
+    Event,
+    EventoAcusticoFissura,
+    PropagacaoFissuraEvento,
+    RecalqueEvento,
+)
+from .hygrothermal import DecomposicaoDSS, decompoe_deformacao_dss
+from .materials import resolver_material
+from .signatures import OMEGA_DIURNO_RAD_S, RAZAO_OMEGA_ANUAL, funcao_nucleo_mse
+from .structures import ConfigAquisicaoMSE, GeometriaEstrutura
+
 _SEGUNDOS_POR_DIA: float = 86400.0
 
 
@@ -67,20 +81,6 @@ def _sem_avisos_nan():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         yield
-
-from ..ontology.events import (
-    AberturaFissuraTermicaEvento,
-    AnomaliaTermicaEvento,
-    DanoModalEvento,
-    Event,
-    EventoAcusticoFissura,
-    PropagacaoFissuraEvento,
-    RecalqueEvento,
-)
-from .hygrothermal import DecomposicaoDSS, decompoe_deformacao_dss
-from .materials import resolver_material
-from .signatures import OMEGA_DIURNO_RAD_S, RAZAO_OMEGA_ANUAL, funcao_nucleo_mse
-from .structures import ConfigAquisicaoMSE, GeometriaEstrutura
 
 
 class MotorInferenciaMSE:
@@ -158,9 +158,12 @@ class MotorInferenciaMSE:
     # Fusão multimodal por corroboração espacial
     RAIO_FUSAO_M: float = 2.0
 
-    def __init__(self, geometria: Optional[GeometriaEstrutura] = None,
-                 acq: Optional[ConfigAquisicaoMSE] = None,
-                 passo_espacial_m: Optional[float] = None):
+    def __init__(
+        self,
+        geometria: Optional[GeometriaEstrutura] = None,
+        acq: Optional[ConfigAquisicaoMSE] = None,
+        passo_espacial_m: Optional[float] = None,
+    ):
         self.geometria = geometria
         self.acq = acq
         if passo_espacial_m is None and acq is not None:
@@ -171,14 +174,19 @@ class MotorInferenciaMSE:
     # API PRINCIPAL / MAIN API
     # ─────────────────────────────────────────────────────────
 
-    def inferir(self, dts: Optional[np.ndarray] = None, dss: Optional[np.ndarray] = None,
-                das: Optional[np.ndarray] = None, fs_das_hz: Optional[float] = None,
-                fs_dss_hz: Optional[float] = None,
-                ur_pct: Optional[np.ndarray] = None,
-                material: Optional[str] = None,
-                orientacao: str = "longitudinal",
-                beta_ue_rh: Optional[float] = None,
-                tau_higro_s: Optional[float] = None) -> List[Event]:
+    def inferir(
+        self,
+        dts: Optional[np.ndarray] = None,
+        dss: Optional[np.ndarray] = None,
+        das: Optional[np.ndarray] = None,
+        fs_das_hz: Optional[float] = None,
+        fs_dss_hz: Optional[float] = None,
+        ur_pct: Optional[np.ndarray] = None,
+        material: Optional[str] = None,
+        orientacao: str = "longitudinal",
+        beta_ue_rh: Optional[float] = None,
+        tau_higro_s: Optional[float] = None,
+    ) -> List[Event]:
         """Executa as regras de inferência sobre as modalidades disponíveis.
 
         Parameters
@@ -228,16 +236,32 @@ class MotorInferenciaMSE:
             tem_madeira = any(resolver_material(m, usar_cpp=False).is_ortotropico for m in materiais)
             if ur_pct is not None or tem_madeira:
                 dec = self.decompoe_dss(
-                    dss, dts=dts_dss, ur_pct=ur_pct, fs_dss_hz=fs_dss,
-                    material=materiais, orientacao=orientacao, beta_ue_rh=beta_ue_rh,
+                    dss,
+                    dts=dts_dss,
+                    ur_pct=ur_pct,
+                    fs_dss_hz=fs_dss,
+                    material=materiais,
+                    orientacao=orientacao,
+                    beta_ue_rh=beta_ue_rh,
                     tau_higro_s=tau_higro_s,
                 )
-                eventos.extend(self._detectar_fissura_dss(
-                    dec.mecanico_ue, fs_dss, dts=dts_dss, dss_bruto=dss_bruto, materiais=materiais,
-                ))
-                eventos.extend(self._detectar_recalque(
-                    dec.mecanico_ue, fs_dss, materiais=materiais, ur_bruto=ur_pct,
-                ))
+                eventos.extend(
+                    self._detectar_fissura_dss(
+                        dec.mecanico_ue,
+                        fs_dss,
+                        dts=dts_dss,
+                        dss_bruto=dss_bruto,
+                        materiais=materiais,
+                    )
+                )
+                eventos.extend(
+                    self._detectar_recalque(
+                        dec.mecanico_ue,
+                        fs_dss,
+                        materiais=materiais,
+                        ur_bruto=ur_pct,
+                    )
+                )
             else:
                 if dts_dss is not None:
                     dss, _ = self.corrige_temperatura_dss(dss, dts_dss)
@@ -267,11 +291,17 @@ class MotorInferenciaMSE:
             return self.geometria.material_em(self._posicoes(n_z))
         return ["tijolo"] * n_z
 
-    def decompoe_dss(self, dss: np.ndarray, dts: Optional[np.ndarray] = None,
-                     ur_pct: Optional[np.ndarray] = None, fs_dss_hz: Optional[float] = None,
-                     material: Optional[object] = None, orientacao: str = "longitudinal",
-                     beta_ue_rh: Optional[float] = None,
-                     tau_higro_s: Optional[float] = None) -> DecomposicaoDSS:
+    def decompoe_dss(
+        self,
+        dss: np.ndarray,
+        dts: Optional[np.ndarray] = None,
+        ur_pct: Optional[np.ndarray] = None,
+        fs_dss_hz: Optional[float] = None,
+        material: Optional[object] = None,
+        orientacao: str = "longitudinal",
+        beta_ue_rh: Optional[float] = None,
+        tau_higro_s: Optional[float] = None,
+    ) -> DecomposicaoDSS:
         """Decompõe DSS em ε_cabo_termico + ε_higroscopico + ε_mecanico.
 
         Usa os materiais/orientações da geometria quando não especificados.
@@ -294,12 +324,20 @@ class MotorInferenciaMSE:
                 raise ValueError("dts e dss devem ter o mesmo número de canais")
             dts_dss = self._interpolar_para_eixo(self._sanitizar("dts", dts_arr), dss.shape[0])
         return decompoe_deformacao_dss(
-            dss, dts=dts_dss, ur_pct=ur_pct, material=materiais, orientacao=orientacoes,
-            tau_higro_s=tau, fs_dss_hz=fs_dss, beta_ue_rh=beta_ue_rh, beta_ur_max=self.BETA_UR_MAX,
+            dss,
+            dts=dts_dss,
+            ur_pct=ur_pct,
+            material=materiais,
+            orientacao=orientacoes,
+            tau_higro_s=tau,
+            fs_dss_hz=fs_dss,
+            beta_ue_rh=beta_ue_rh,
+            beta_ur_max=self.BETA_UR_MAX,
         )
 
-    def corrige_temperatura_dss(self, dss: np.ndarray, dts: np.ndarray,
-                                coef: float = 20e-6) -> Tuple[np.ndarray, float]:
+    def corrige_temperatura_dss(
+        self, dss: np.ndarray, dts: np.ndarray, coef: float = 20e-6
+    ) -> Tuple[np.ndarray, float]:
         """Remove o strain aparente térmico do DSS (cross-sensibilidade Brillouin) /
         Removes apparent thermal strain from DSS (Brillouin cross-sensitivity).
 
@@ -328,10 +366,14 @@ class MotorInferenciaMSE:
     # REGRAS POR MODALIDADE / PER-MODALITY RULES
     # ─────────────────────────────────────────────────────────
 
-    def _detectar_fissura_dss(self, dss: np.ndarray, fs_dss_hz: float,
-                              dts: Optional[np.ndarray] = None,
-                              dss_bruto: Optional[np.ndarray] = None,
-                              materiais: Optional[List[str]] = None) -> List[Event]:
+    def _detectar_fissura_dss(
+        self,
+        dss: np.ndarray,
+        fs_dss_hz: float,
+        dts: Optional[np.ndarray] = None,
+        dss_bruto: Optional[np.ndarray] = None,
+        materiais: Optional[List[str]] = None,
+    ) -> List[Event]:
         """Pico de deformação por proeminência espacial sobre baseline robusto /
         Strain peak by spatial prominence over a robust baseline.
 
@@ -381,26 +423,33 @@ class MotorInferenciaMSE:
             excesso = float(energia[i_pk] - fundo)
             taxa = self._taxa_coluna_ue_dia(residuo[:, i_pk], fs_dss_hz)
             abertura = float(max(np.nanmax(np.abs(residuo[:, i_pk])), abs(float(nivel_dc[i_pk]))))
-            eventos.append(PropagacaoFissuraEvento(
-                posicao_fissura_m=float(posicoes[i_pk]),
-                abertura_ue=abertura,
-                taxa_ue_dia=taxa,
-                confidence=float(min(0.99, 0.5 + excesso / (2.0 * limiar))),
-                severity="High" if excesso > 2.0 * limiar else "Medium",
-            ))
+            eventos.append(
+                PropagacaoFissuraEvento(
+                    posicao_fissura_m=float(posicoes[i_pk]),
+                    abertura_ue=abertura,
+                    taxa_ue_dia=taxa,
+                    confidence=float(min(0.99, 0.5 + excesso / (2.0 * limiar))),
+                    severity="High" if excesso > 2.0 * limiar else "Medium",
+                )
+            )
             if dts is not None:
                 cte_max = None
                 if materiais is not None and resolver_material(materiais[i_pk], usar_cpp=False).is_ortotropico:
                     cte_max = max(self.CTE_MAX_UE_K, self.CTE_MAX_MADEIRA_TRANSV_UE_K)
-                evento_termico = self._abertura_termica(residuo_espacial[:, i_pk], dts[:, i_pk],
-                                                        float(posicoes[i_pk]), cte_max_ue_k=cte_max)
+                evento_termico = self._abertura_termica(
+                    residuo_espacial[:, i_pk], dts[:, i_pk], float(posicoes[i_pk]), cte_max_ue_k=cte_max
+                )
                 if evento_termico is not None:
                     eventos.append(evento_termico)
         return eventos
 
-    def _detectar_recalque(self, dss: np.ndarray, fs_dss_hz: float,
-                           materiais: Optional[List[str]] = None,
-                           ur_bruto: Optional[np.ndarray] = None) -> List[RecalqueEvento]:
+    def _detectar_recalque(
+        self,
+        dss: np.ndarray,
+        fs_dss_hz: float,
+        materiais: Optional[List[str]] = None,
+        ur_bruto: Optional[np.ndarray] = None,
+    ) -> List[RecalqueEvento]:
         """Recalque diferencial: gradiente espacial sustentado da taxa de deformação.
 
         Para cada posição, a taxa temporal (µε/dia) é estimada por ajuste
@@ -433,28 +482,34 @@ class MotorInferenciaMSE:
         if materiais is None:
             limiares_z = np.full(n_z, limiar)
         else:
-            pisos = np.array([
-                self.LIMIAR_RECALQUE_MADEIRA_UE_DIA if resolver_material(m, usar_cpp=False).is_ortotropico
-                else self.LIMIAR_RECALQUE_UE_DIA
-                for m in materiais
-            ])
+            pisos = np.array(
+                [
+                    (
+                        self.LIMIAR_RECALQUE_MADEIRA_UE_DIA
+                        if resolver_material(m, usar_cpp=False).is_ortotropico
+                        else self.LIMIAR_RECALQUE_UE_DIA
+                    )
+                    for m in materiais
+                ]
+            )
             limiares_z = np.maximum(limiar, np.maximum(pisos, self.FATOR_MAD_REC * mad))
         posicoes = self._posicoes(n_z)
         eventos = []
-        grupos = self._grupos_com_fenda(self._grupos_contiguos(np.where(excesso > limiares_z)[0]),
-                                        fenda_max=3)
+        grupos = self._grupos_com_fenda(self._grupos_contiguos(np.where(excesso > limiares_z)[0]), fenda_max=3)
         ur_2d = self._prepara_ur_para_correlacao(ur_bruto, dss.shape) if ur_bruto is not None else None
         for grupo in grupos:
             i_pk = grupo[int(np.argmax(excesso[grupo]))]
             if ur_2d is not None and self._taxa_explicada_por_ur(dss, ur_2d, i_pk, excesso[i_pk], limiares_z[i_pk]):
                 continue
             limiar_i = float(limiares_z[i_pk])
-            eventos.append(RecalqueEvento(
-                posicao_m=float(posicoes[i_pk]),
-                taxa_ue_dia=float(suavizado[i_pk]),
-                confidence=float(min(0.99, 0.5 + excesso[i_pk] / (2.0 * limiar_i))),
-                severity="High" if excesso[i_pk] > 2.0 * limiar_i else "Medium",
-            ))
+            eventos.append(
+                RecalqueEvento(
+                    posicao_m=float(posicoes[i_pk]),
+                    taxa_ue_dia=float(suavizado[i_pk]),
+                    confidence=float(min(0.99, 0.5 + excesso[i_pk] / (2.0 * limiar_i))),
+                    severity="High" if excesso[i_pk] > 2.0 * limiar_i else "Medium",
+                )
+            )
         return eventos
 
     @staticmethod
@@ -468,8 +523,9 @@ class MotorInferenciaMSE:
             return ur[:, None] * np.ones((1, n_z))
         return ur
 
-    def _taxa_explicada_por_ur(self, dss_mec: np.ndarray, ur_2d: np.ndarray, i_pk: int,
-                               excesso: float, limiar: float) -> bool:
+    def _taxa_explicada_por_ur(
+        self, dss_mec: np.ndarray, ur_2d: np.ndarray, i_pk: int, excesso: float, limiar: float
+    ) -> bool:
         """Verifica se a taxa candidata a recalque ainda correlaciona com a UR ambiente."""
         if i_pk >= ur_2d.shape[1] or excesso > 2.0 * limiar:
             return False
@@ -496,8 +552,7 @@ class MotorInferenciaMSE:
         das_proc = das.copy()
         das_proc[:, colunas_nan] = 0.0
         f_lo, f_hi = self.FAIXA_DAS_HZ
-        if (self.FILTRAR_BANDA_DAS and 0.0 < f_lo < f_hi < 0.5 * fs_hz
-                and n_t > 12 * int(round(fs_hz / max(f_lo, 1.0)))):
+        if self.FILTRAR_BANDA_DAS and 0.0 < f_lo < f_hi < 0.5 * fs_hz and n_t > 12 * int(round(fs_hz / max(f_lo, 1.0))):
             sos = butter(4, [f_lo, f_hi], btype="bandpass", fs=fs_hz, output="sos")
             das_proc = sosfiltfilt(sos, das_proc, axis=0)
         envelope = np.abs(hilbert(das_proc, axis=0))
@@ -505,8 +560,11 @@ class MotorInferenciaMSE:
         n_lta = max(n_sta + 1, int(round(self.JANELA_LTA_S * fs_hz)))
         razao_map: Optional[np.ndarray] = None
         if self.JANELA_ESPACIAL_AE_M is not None and self.JANELA_ESPACIAL_AE_M > 0.0:
-            dx_m = (self.geometria.comprimento_fibra_m / max(1, n_z - 1)
-                    if self.geometria is not None else self.passo_espacial_m)
+            dx_m = (
+                self.geometria.comprimento_fibra_m / max(1, n_z - 1)
+                if self.geometria is not None
+                else self.passo_espacial_m
+            )
             janela_canais = max(1, int(round(self.JANELA_ESPACIAL_AE_M / max(dx_m, 1e-9))))
             razao_map = self._sta_lta_espacial(envelope, janela_canais, n_sta, n_lta)
             razao = np.nanmax(razao_map, axis=1)
@@ -543,17 +601,18 @@ class MotorInferenciaMSE:
             tem_degrau = degrau > self.LIMIAR_DEGRAU_UE
             if tem_degrau:
                 confianca += 0.25
-            eventos.append(EventoAcusticoFissura(
-                posicao_m=float(posicoes[i_z]),
-                energia=energia,
-                taxa_eventos_h=float(taxa_h),
-                confidence=float(min(0.99, confianca)),
-                severity="High" if tem_degrau else "Medium",
-            ))
+            eventos.append(
+                EventoAcusticoFissura(
+                    posicao_m=float(posicoes[i_z]),
+                    energia=energia,
+                    taxa_eventos_h=float(taxa_h),
+                    confidence=float(min(0.99, confianca)),
+                    severity="High" if tem_degrau else "Medium",
+                )
+            )
         return eventos
 
-    def _sta_lta_espacial(self, envelope: np.ndarray, janela_canais: int,
-                          n_sta: int, n_lta: int) -> np.ndarray:
+    def _sta_lta_espacial(self, envelope: np.ndarray, janela_canais: int, n_sta: int, n_lta: int) -> np.ndarray:
         """Mapa STA/LTA por janela espacial via C++20 ou fallback NumPy."""
         n_t, n_z = envelope.shape
         if n_t < n_lta + n_sta:
@@ -602,7 +661,7 @@ class MotorInferenciaMSE:
         n_janela_efetiva = max(n_janela, int(round((8.0 / max(self.FAIXA_MODAL_HZ[0], 0.05)) * fs_hz)))
         terço = n_t // 3
         pico_inicial = self._analisar_pico_modal_welch(serie[:terço], fs_hz, n_janela_efetiva)
-        pico_final = self._analisar_pico_modal_welch(serie[2 * terço:], fs_hz, n_janela_efetiva)
+        pico_final = self._analisar_pico_modal_welch(serie[2 * terço :], fs_hz, n_janela_efetiva)  # noqa: E203
         if pico_inicial is None or pico_final is None:
             return []
         f_inicial, snr_inicial, _ = pico_inicial
@@ -612,15 +671,17 @@ class MotorInferenciaMSE:
         variacao_pct = 100.0 * (f_final - f_inicial) / f_inicial
         if abs(variacao_pct) <= self.LIMIAR_DESVIO_MODAL_PCT:
             return []
-        return [DanoModalEvento(
-            frequencia_hz=float(f_final),
-            variacao_relativa_pct=float(variacao_pct),
-            confidence=float(min(0.99, 0.5 + abs(variacao_pct) / 5.0)),
-            severity="High" if abs(variacao_pct) > 2.0 else "Medium",
-            posicao_m=pos_ref,
-            snr_pico_db=float(min(snr_inicial, snr_final)),
-            fwhm_hz=float(fwhm_final),
-        )]
+        return [
+            DanoModalEvento(
+                frequencia_hz=float(f_final),
+                variacao_relativa_pct=float(variacao_pct),
+                confidence=float(min(0.99, 0.5 + abs(variacao_pct) / 5.0)),
+                severity="High" if abs(variacao_pct) > 2.0 else "Medium",
+                posicao_m=pos_ref,
+                snr_pico_db=float(min(snr_inicial, snr_final)),
+                fwhm_hz=float(fwhm_final),
+            )
+        ]
 
     def _detectar_anomalia_termica(self, dts: np.ndarray) -> List[AnomaliaTermicaEvento]:
         """Offset local persistente no DTS / Persistent local offset in DTS.
@@ -641,12 +702,14 @@ class MotorInferenciaMSE:
         eventos = []
         for grupo in self._grupos_contiguos(np.where(np.abs(offset) > self.LIMIAR_OFFSET_TERMICO_K)[0]):
             i_pk = grupo[int(np.nanargmax(np.abs(offset[grupo])))]
-            eventos.append(AnomaliaTermicaEvento(
-                posicao_m=float(posicoes[i_pk]),
-                offset_k=float(offset[i_pk]),
-                confidence=float(min(0.99, abs(offset[i_pk]) / (2.0 * self.LIMIAR_OFFSET_TERMICO_K))),
-                severity="Medium",
-            ))
+            eventos.append(
+                AnomaliaTermicaEvento(
+                    posicao_m=float(posicoes[i_pk]),
+                    offset_k=float(offset[i_pk]),
+                    confidence=float(min(0.99, abs(offset[i_pk]) / (2.0 * self.LIMIAR_OFFSET_TERMICO_K))),
+                    severity="Medium",
+                )
+            )
         return eventos
 
     # ─────────────────────────────────────────────────────────
@@ -663,8 +726,7 @@ class MotorInferenciaMSE:
         comum e a confiança dos eventos de fissura sobe para ≥ 0.9 com
         severidade "High". Executado in-place ao final de `inferir`.
         """
-        posicionados = [(ev, pos) for ev in eventos
-                        for pos in [self._posicao_evento(ev)] if pos is not None]
+        posicionados = [(ev, pos) for ev in eventos for pos in [self._posicao_evento(ev)] if pos is not None]
         n = len(posicionados)
         visitado = [False] * n
         for i in range(n):
@@ -675,8 +737,7 @@ class MotorInferenciaMSE:
             for j in range(i + 1, n):
                 if visitado[j]:
                     continue
-                if any(abs(posicionados[j][1] - posicionados[k][1]) <= self.RAIO_FUSAO_M
-                       for k in grupo):
+                if any(abs(posicionados[j][1] - posicionados[k][1]) <= self.RAIO_FUSAO_M for k in grupo):
                     grupo.append(j)
                     visitado[j] = True
             membros = [posicionados[k][0] for k in grupo]
@@ -719,8 +780,7 @@ class MotorInferenciaMSE:
         eixo_alvo = np.linspace(0.0, 1.0, n_alvo)
         return np.apply_along_axis(lambda col: np.interp(eixo_alvo, eixo_origem, col), 0, arr)
 
-    def _taxa_tendencia_ue_dia(self, coluna: np.ndarray, t_s: np.ndarray,
-                               filtrar: bool = True) -> float:
+    def _taxa_tendencia_ue_dia(self, coluna: np.ndarray, t_s: np.ndarray, filtrar: bool = True) -> float:
         """Taxa de tendência (µε/dia) com o harmônico diário ajustado em conjunto /
         Trend rate (µε/dia) with the daily harmonic jointly fitted.
 
@@ -787,9 +847,9 @@ class MotorInferenciaMSE:
             s, b = np.polyfit(x, y, 1)
         return float(s), float(b)
 
-    def _abertura_termica(self, residual: np.ndarray, dts_coluna: np.ndarray,
-                          posicao_m: float,
-                          cte_max_ue_k: Optional[float] = None) -> Optional[AberturaFissuraTermicaEvento]:
+    def _abertura_termica(
+        self, residual: np.ndarray, dts_coluna: np.ndarray, posicao_m: float, cte_max_ue_k: Optional[float] = None
+    ) -> Optional[AberturaFissuraTermicaEvento]:
         """Regressão do residual da fissura vs ΔT local / Crack residual vs local ΔT regression.
 
         Inclinação na faixa [CTE_MIN_UE_K, cte_max_ue_k] µε/K (padrão CTE_MAX_UE_K
@@ -819,8 +879,7 @@ class MotorInferenciaMSE:
             )
         return None
 
-    def _pico_modal_welch(self, segmento: np.ndarray, fs_hz: float,
-                          n_janela: int) -> Optional[float]:
+    def _pico_modal_welch(self, segmento: np.ndarray, fs_hz: float, n_janela: int) -> Optional[float]:
         """Frequência do pico dominante do PSD de Welch na faixa modal (API legada)."""
         nperseg = min(int(n_janela), segmento.shape[0])
         if nperseg < 16:
@@ -831,8 +890,9 @@ class MotorInferenciaMSE:
             return None
         return float(freqs[faixa][int(np.argmax(psd[faixa]))])
 
-    def _analisar_pico_modal_welch(self, segmento: np.ndarray, fs_hz: float,
-                                   n_janela: int) -> Optional[Tuple[float, float, float]]:
+    def _analisar_pico_modal_welch(
+        self, segmento: np.ndarray, fs_hz: float, n_janela: int
+    ) -> Optional[Tuple[float, float, float]]:
         """Pico modal confiável: retorna (f_interp_hz, snr_db, fwhm_hz) ou None.
 
         Rejeita picos de ruído/ruído tonal exigindo:
@@ -866,8 +926,11 @@ class MotorInferenciaMSE:
         if p_pk <= 0.0 or f_pk <= 0.0:
             return None
 
-        viz = ((freqs >= max(f_lo, 0.5 * f_pk)) & (freqs <= min(f_hi, 2.0 * f_pk))
-               & (np.abs(freqs - f_pk) > max(0.15 * f_pk, 2.0 * df)))
+        viz = (
+            (freqs >= max(f_lo, 0.5 * f_pk))
+            & (freqs <= min(f_hi, 2.0 * f_pk))
+            & (np.abs(freqs - f_pk) > max(0.15 * f_pk, 2.0 * df))
+        )
         piso = float(np.median(psd[viz])) if viz.any() else float(np.median(psd[faixa]))
         snr_db = 10.0 * float(np.log10(p_pk / max(piso, 1e-24)))
         if snr_db < self.SNR_MIN_PICO_MODAL_DB:
@@ -887,7 +950,7 @@ class MotorInferenciaMSE:
 
         f_interp = f_pk
         if 0 < i_pk < psd.shape[0] - 1:
-            y0, y1, y2 = np.log(np.maximum(psd[i_pk - 1:i_pk + 2], 1e-30))
+            y0, y1, y2 = np.log(np.maximum(psd[i_pk - 1 : i_pk + 2], 1e-30))  # noqa: E203
             denom = float(y0 - 2.0 * y1 + y2)
             if denom < 0.0:
                 desloc = float(np.clip(0.5 * (y0 - y2) / denom, -0.5, 0.5))
@@ -944,12 +1007,12 @@ class MotorInferenciaMSE:
                 pass  # fallback NumPy
         n = traco.shape[0]
         acumulado = np.concatenate(([0.0], np.cumsum(traco)))
-        sta = (acumulado[n_sta:] - acumulado[:n + 1 - n_sta]) / n_sta
-        lta = (acumulado[n_lta:] - acumulado[:n + 1 - n_lta]) / n_lta
+        sta = (acumulado[n_sta:] - acumulado[: n + 1 - n_sta]) / n_sta
+        lta = (acumulado[n_lta:] - acumulado[: n + 1 - n_lta]) / n_lta
         razao = np.zeros(n)
         fim = n - n_lta + 1
         with np.errstate(invalid="ignore", divide="ignore"):
-            razao[n_sta:n_sta + fim] = sta[:fim] / np.maximum(lta[:fim], 1e-12)
+            razao[n_sta : n_sta + fim] = sta[:fim] / np.maximum(lta[:fim], 1e-12)  # noqa: E203
         return np.nan_to_num(razao, nan=0.0, posinf=0.0, neginf=0.0)
 
     @staticmethod

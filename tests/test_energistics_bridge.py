@@ -18,9 +18,7 @@ from alakoro.io import prodml, witsml
 
 def _make_patch(n_t=10, n_c=3) -> AlakoroPatch:
     data = np.random.randn(n_t, n_c)
-    dc_patch = DASDAEAdapter.array_to_patch(
-        data, modality="das", dt_s=0.001, dx_m=1.0, units="1/s"
-    )
+    dc_patch = DASDAEAdapter.array_to_patch(data, modality="das", dt_s=0.001, dx_m=1.0, units="1/s")
     return AlakoroPatch(dc_patch, well_id="W-01", modality="das")
 
 

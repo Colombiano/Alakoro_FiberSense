@@ -129,7 +129,7 @@ class ConfigModalPlaca:
     poisson: Optional[float] = None
     # Fase 5 — extensões de geometria/BC:
     mascara_dominio: Optional[np.ndarray] = None  # bool (ny+1, nx+1): False elimina o nó
-    mascara_apoio: Optional[np.ndarray] = None    # bool (ny+1, nx+1): True fixa w=0 no nó
+    mascara_apoio: Optional[np.ndarray] = None  # bool (ny+1, nx+1): True fixa w=0 no nó
 
     def __post_init__(self) -> None:
         if self.largura_m <= 0.0 or self.altura_m <= 0.0 or self.espessura_m <= 0.0:
@@ -143,10 +143,7 @@ class ConfigModalPlaca:
         if self.apoios not in ("simples", "engastado"):
             raise ValueError("apoios deve ser 'simples' ou 'engastado'")
         if self.material not in CATÁLOGO_MECÂNICO:
-            raise ValueError(
-                f"material desconhecido: {self.material!r}; opções: "
-                f"{sorted(CATÁLOGO_MECÂNICO)}"
-            )
+            raise ValueError(f"material desconhecido: {self.material!r}; opções: " f"{sorted(CATÁLOGO_MECÂNICO)}")
         props = CATÁLOGO_MECÂNICO[self.material]
         if self.young_pa is None:
             self.young_pa = float(props["young_pa"])
@@ -187,9 +184,7 @@ def _hermite(t: np.ndarray) -> Dict[str, np.ndarray]:
     }
 
 
-def _elemento_placa(
-    a: float, b: float, rigidez: float, poisson: float, rho_h: float
-) -> Tuple[np.ndarray, np.ndarray]:
+def _elemento_placa(a: float, b: float, rigidez: float, poisson: float, rho_h: float) -> Tuple[np.ndarray, np.ndarray]:
     """K_e (12×12) e M_e (12×12) do elemento retangular de placa fina.
 
     GDL locais por nó (ordem (-1,-1), (+1,-1), (+1,+1), (-1,+1)):
@@ -199,18 +194,14 @@ def _elemento_placa(
     # Pontos e pesos de Gauss-Legendre (4 pontos) em [-1, 1].
     pontos, pesos = np.polynomial.legendre.leggauss(4)
     hx = _hermite(pontos)
-    D = rigidez * np.array(
-        [[1.0, poisson, 0.0], [poisson, 1.0, 0.0], [0.0, 0.0, (1.0 - poisson) / 2.0]]
-    )
+    D = rigidez * np.array([[1.0, poisson, 0.0], [poisson, 1.0, 0.0], [0.0, 0.0, (1.0 - poisson) / 2.0]])
     # Funções de forma e derivadas por nó local: [(base_ξ, base_η), ...]
     nos = [("1", "1"), ("2", "1"), ("2", "2"), ("1", "2")]
     K_e = np.zeros((12, 12))
     M_e = np.zeros((12, 12))
     for i in range(4):
-        xi = pontos[i]
         hx_i = {k: v[i] for k, v in hx.items()}
         for j in range(4):
-            eta = pontos[j]
             hx_j = {k: v[j] for k, v in hx.items()}
             peso = pesos[i] * pesos[j] * (a * b / 4.0)
             # Monta S (1×12), B (3×12) avaliados em (xi, eta).
@@ -292,10 +283,7 @@ def _monta_grade(
     if cfg.mascara_apoio is not None:
         apoio = np.asarray(cfg.mascara_apoio, dtype=bool)
         if apoio.shape != (ny + 1, nx + 1):
-            raise ValueError(
-                f"mascara_apoio deve ter shape {(ny + 1, nx + 1)} "
-                f"[bool]; recebido: {apoio.shape}"
-            )
+            raise ValueError(f"mascara_apoio deve ter shape {(ny + 1, nx + 1)} " f"[bool]; recebido: {apoio.shape}")
         for j in range(ny + 1):
             for i in range(nx + 1):
                 if apoio[j, i]:
@@ -306,10 +294,7 @@ def _monta_grade(
     if cfg.mascara_dominio is not None:
         dominio = np.asarray(cfg.mascara_dominio, dtype=bool)
         if dominio.shape != (ny + 1, nx + 1):
-            raise ValueError(
-                f"mascara_dominio deve ter shape {(ny + 1, nx + 1)} "
-                f"[bool]; recebido: {dominio.shape}"
-            )
+            raise ValueError(f"mascara_dominio deve ter shape {(ny + 1, nx + 1)} " f"[bool]; recebido: {dominio.shape}")
         fora = np.argwhere(~dominio)
         for j, i in fora:
             g = gdl_no(int(i), int(j))
@@ -412,9 +397,7 @@ def modos_placa(cfg: ConfigModalPlaca) -> Dict[str, Any]:
 # ─── Validação analítica (placa simplesmente apoiada) ─────────────────────────
 
 
-def frequencias_teoricas_placa(
-    cfg: ConfigModalPlaca, pares: Sequence[Tuple[int, int]]
-) -> np.ndarray:
+def frequencias_teoricas_placa(cfg: ConfigModalPlaca, pares: Sequence[Tuple[int, int]]) -> np.ndarray:
     """Frequências exatas da placa simplesmente apoiada (Navier) [Hz].
 
     f_mn = (π/2) √(D/(ρh)) · [(m/a)² + (n/b)²], com
@@ -643,17 +626,11 @@ def curvatura_x_modos(modos: np.ndarray, largura_m: float, n_elementos_x: int) -
     dx = float(largura_m) / int(n_elementos_x)
     if dx <= 0.0:
         raise ValueError("largura_m/n_elementos_x devem dar dx > 0 [m]")
-    kappa = (
-        modos[1:-1, :-2, :]
-        - 2.0 * modos[1:-1, 1:-1, :]
-        + modos[1:-1, 2:, :]
-    ) / dx**2
+    kappa = (modos[1:-1, :-2, :] - 2.0 * modos[1:-1, 1:-1, :] + modos[1:-1, 2:, :]) / dx**2
     return np.abs(kappa)
 
 
-def mascara_dominio_da_valida(
-    valida: np.ndarray, n_elementos_x: int, n_elementos_y: int
-) -> np.ndarray:
+def mascara_dominio_da_valida(valida: np.ndarray, n_elementos_x: int, n_elementos_y: int) -> np.ndarray:
     """Reamostra a máscara `valida` do raster da projeção nos nós da grade.
 
     Parameters
@@ -675,16 +652,14 @@ def mascara_dominio_da_valida(
     # Amostragem por centro de célula: cada nó (j, i) mapeia para o pixel
     # central da célula correspondente no raster (coordenadas normalizadas).
     linhas = np.clip(
-        np.round(
-            (np.arange(n_linhas) + 0.5) / n_linhas * mascara.shape[0] - 0.5
-        ).astype(int),
-        0, mascara.shape[0] - 1,
+        np.round((np.arange(n_linhas) + 0.5) / n_linhas * mascara.shape[0] - 0.5).astype(int),
+        0,
+        mascara.shape[0] - 1,
     )
     colunas = np.clip(
-        np.round(
-            (np.arange(n_colunas) + 0.5) / n_colunas * mascara.shape[1] - 0.5
-        ).astype(int),
-        0, mascara.shape[1] - 1,
+        np.round((np.arange(n_colunas) + 0.5) / n_colunas * mascara.shape[1] - 0.5).astype(int),
+        0,
+        mascara.shape[1] - 1,
     )
     return mascara[linhas][:, colunas]
 
@@ -748,10 +723,7 @@ def analise_modal_fachada(
         ``coords_xy``, ``config`` e ``criterio``.
     """
     if criterio not in ("deslocamento", "curvatura"):
-        raise ValueError(
-            f"criterio deve ser 'deslocamento' ou 'curvatura'; recebido: "
-            f"{criterio!r}"
-        )
+        raise ValueError(f"criterio deve ser 'deslocamento' ou 'curvatura'; recebido: " f"{criterio!r}")
     cfg = ConfigModalPlaca(
         largura_m=largura_m,
         altura_m=altura_m,
@@ -767,7 +739,7 @@ def analise_modal_fachada(
     )
     resultado = modos_placa(cfg)
     modos = resultado["modos"]
-    nx, ny = cfg.n_elementos_x, cfg.n_elementos_y
+    nx = cfg.n_elementos_x
 
     coords = resultado["coords_xy"]
     # Candidatos: nós estritamente internos, fora das bordas, do domínio e
@@ -787,13 +759,11 @@ def analise_modal_fachada(
     phi = phi[validos]
     if len(internos) == 0:
         raise ValueError(
-            "máscaras eliminam todos os candidatos internos — refine a grade "
-            "ou revise as máscaras de domínio/apoio"
+            "máscaras eliminam todos os candidatos internos — refine a grade " "ou revise as máscaras de domínio/apoio"
         )
     if n_sensores > len(internos):
         raise ValueError(
-            f"n_sensores ({n_sensores}) excede os nós internos disponíveis "
-            f"({len(internos)}) — refine a grade"
+            f"n_sensores ({n_sensores}) excede os nós internos disponíveis " f"({len(internos)}) — refine a grade"
         )
     if n_sensores < cfg.n_modos:
         raise ValueError("n_sensores deve ser >= n_modos (EffI preserva k modos)")
@@ -802,15 +772,9 @@ def analise_modal_fachada(
 
     dx = cfg.largura_m / nx
     detectabilidade = (
-        atenuacao_gauge_modos(modos, dx, cfg.gauge_length_m)
-        if cfg.gauge_length_m > 0.0
-        else np.ones(modos.shape[2])
+        atenuacao_gauge_modos(modos, dx, cfg.gauge_length_m) if cfg.gauge_length_m > 0.0 else np.ones(modos.shape[2])
     )
-    pares = (
-        identifica_pares_mn(cfg, resultado)
-        if cfg.apoios == "simples"
-        else [None] * modos.shape[2]
-    )
+    pares = identifica_pares_mn(cfg, resultado) if cfg.apoios == "simples" else [None] * modos.shape[2]
     return {
         "pontos_otimos_xy": pontos,
         "frequencias_hz": resultado["frequencias_hz"],
@@ -860,9 +824,7 @@ def mascara_regioes_prioritarias(
     vmin = float(transformacao["vmin"])
     res = float(transformacao["resolucao_m_px"])
     mascara = np.zeros((n_linhas, n_colunas), dtype=bool)
-    linhas, colunas = np.meshgrid(
-        np.arange(n_linhas), np.arange(n_colunas), indexing="ij"
-    )
+    linhas, colunas = np.meshgrid(np.arange(n_linhas), np.arange(n_colunas), indexing="ij")
     u = umin + (colunas + 0.5) * res
     v = vmin + (linhas + 0.5) * res
     for x, y in pontos:

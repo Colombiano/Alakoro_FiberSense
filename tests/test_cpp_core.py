@@ -56,7 +56,7 @@ def test_numpy_zero_copy_view():
 
 def test_metadata_roundtrip():
     """Metadados devem ser acessíveis e modificáveis."""
-    from alakoro_core import DASData, AcquisitionMetadata
+    from alakoro_core import DASData
 
     data = DASData(n_times=10, n_channels=5)
     data.metadata.sampling_rate_hz = 1000.0

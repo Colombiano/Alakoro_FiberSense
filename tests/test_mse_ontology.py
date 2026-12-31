@@ -50,8 +50,7 @@ class TestEstruturas:
         fundacao = Fundacao(name="Fundacao-01", tipo_fundacao="corridas")
         cobertura = Cobertura(name="Cobertura-01", tipo_cobertura="duas_aguas", inclinacao_graus=35.0)
         abobada = Abobada(name="Abobada-01", tipo_abobada="berco", luz_m=8.0)
-        fissura = Fissura(name="Fissura-01", posicao_m=32.5, largura_mm=0.4,
-                          tipo="transversal", atividade="ativa")
+        fissura = Fissura(name="Fissura-01", posicao_m=32.5, largura_mm=0.4, tipo="transversal", atividade="ativa")
         alvenaria.add_fissura(fissura)
 
         estrutura.add_elemento(torre)
@@ -139,8 +138,7 @@ class TestEstruturas:
 
 class TestEventosMSE:
     def test_eventos_instanciveis_com_kwargs_proprios(self):
-        ev1 = PropagacaoFissuraEvento(posicao_fissura_m=32.5, abertura_ue=4200.0,
-                                      confidence=0.9, severity="High")
+        ev1 = PropagacaoFissuraEvento(posicao_fissura_m=32.5, abertura_ue=4200.0, confidence=0.9, severity="High")
         ev2 = AberturaFissuraTermicaEvento(posicao_m=32.5, variacao_termica_c=12.0, confidence=0.7)
         ev3 = EventoAcusticoFissura(posicao_m=32.5, energia=1.2e-3, taxa_eventos_h=6.0, confidence=0.8)
         ev4 = AnomaliaTermicaEvento(posicao_m=32.5, offset_k=3.0, confidence=0.85)

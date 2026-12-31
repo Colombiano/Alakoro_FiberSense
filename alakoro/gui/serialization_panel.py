@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-import numpy as np
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -212,8 +211,7 @@ class SerializationPanel(QWidget):
 
         if has_patch:
             self.export_info.setText(
-                f"Shape: {self._patch.shape}\n"
-                f"Modalidade / Modality: {self._patch.modality.upper()}"
+                f"Shape: {self._patch.shape}\n" f"Modalidade / Modality: {self._patch.modality.upper()}"
             )
         else:
             self.export_info.setText("Nenhum patch carregado / No patch loaded")
@@ -337,10 +335,7 @@ class SerializationPanel(QWidget):
                 else:
                     patch = self._import_protobuf(path)
 
-            self.import_info.setText(
-                f"Shape: {patch.shape}\n"
-                f"Modalidade / Modality: {patch.modality.upper()}"
-            )
+            self.import_info.setText(f"Shape: {patch.shape}\n" f"Modalidade / Modality: {patch.modality.upper()}")
             self.import_patch_requested.emit(patch)
             self._status(f"Importado / Imported: {path}")
             self._log("info", f"Importado: {path} -> {patch}")
@@ -358,12 +353,16 @@ class SerializationPanel(QWidget):
         return AlakoroPatch.from_array(
             record["array"],
             modality=record["modality"].lower(),
-            dt_s=1.0 / record["metadata"].get("sampling_rate_hz", 1.0)
-            if record["metadata"].get("sampling_rate_hz", 0) > 0
-            else 1.0,
-            dx_m=record["metadata"].get("spatial_resolution_m", 1.0)
-            if record["metadata"].get("spatial_resolution_m", 0) > 0
-            else 1.0,
+            dt_s=(
+                1.0 / record["metadata"].get("sampling_rate_hz", 1.0)
+                if record["metadata"].get("sampling_rate_hz", 0) > 0
+                else 1.0
+            ),
+            dx_m=(
+                record["metadata"].get("spatial_resolution_m", 1.0)
+                if record["metadata"].get("spatial_resolution_m", 0) > 0
+                else 1.0
+            ),
             units=record["metadata"].get("units", "1/s"),
         )
 
