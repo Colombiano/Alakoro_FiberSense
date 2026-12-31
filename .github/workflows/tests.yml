@@ -14,11 +14,17 @@ on:
 jobs:
   test:
     name: 🧪 Testar em Python ${{ matrix.python-version }}
-    runs-on: ubuntu-latest
+    # 3.9/3.10 não têm imagem no ubuntu-latest (26.04) — rodam no 22.04
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13']
+        include:
+          - { python-version: '3.9', os: ubuntu-22.04 }
+          - { python-version: '3.10', os: ubuntu-22.04 }
+          - { python-version: '3.11', os: ubuntu-latest }
+          - { python-version: '3.12', os: ubuntu-latest }
+          - { python-version: '3.13', os: ubuntu-latest }
 
     env:
       QT_QPA_PLATFORM: offscreen
@@ -118,7 +124,7 @@ jobs:
           path: ~/.cache/pip
           key: ${{ runner.os }}-lint-pip-${{ hashFiles('pyproject.toml') }}
       - name: 📦 Instalar ferramentas de lint
-        run: pip install flake8 black
+        run: pip install flake8==7.5.0 black==25.1.0
       - name: 🔍 Verificar estilo (flake8)
         run: flake8 alakoro/ tests/ --max-line-length=120 --ignore=E501,W503
       - name: 🎨 Verificar formatacao (black)

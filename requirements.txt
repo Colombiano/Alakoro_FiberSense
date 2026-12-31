@@ -18,7 +18,9 @@ rdflib>=7.0.0
 dascore>=0.1.20
 h5py>=3.7.0
 obspy>=1.3.0
-xdas>=0.2.0
+# xdas 0.2.9+ tem regressão upstream em SampledCoordinate.get_sampling_interval
+# (cast=True não converte timedelta64 → TypeError nos filtros). Ver pyproject.toml.
+xdas>=0.2.0,<0.2.9
 scikit-learn>=1.0.0
 protobuf>=4.24.0
 
@@ -31,9 +33,9 @@ fastavro>=1.9.0
 kafka-python>=2.0.0
 
 # ─── Extra: mse (pip install alakoro-fibersense[mse]) ───
-# Runtime Lua para cenários do módulo MSE (alakoro.mse.cenarios).
-# Descomente para rodar o teste test_mse_lua.py no CI:
-# lupa>=2.0
+# Runtime Lua para cenários do módulo MSE (alakoro.mse.cenarios) e dos
+# benchmarks/calibrações Lua (Fases 6-11). Ativo no CI desde a Fase 12.
+lupa>=2.0
 
 # ─── Extra: gui (pip install alakoro-fibersense[gui]) ───
 PySide6>=6.5.0
